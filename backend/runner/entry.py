@@ -1,10 +1,63 @@
 """Runs INSIDE the disposable container; never import a candidate module on the host."""
+import importlib
 import json
 import os
 import subprocess
 import tempfile
 from pathlib import Path
 import sys
+
+
+def payment(scenario):
+    from app.payments import handle_paid
+    from app.repository import Store
+    store = Store()
+    results = []
+    for step in scenario:
+        if "stock" in step:
+            store.stock["book"] = step["stock"]
+            continue
+        try:
+            result = handle_paid(store, step)
+            rejected = isinstance(result, dict) and result.get("accepted") is False
+        except Exception:
+            rejected = True
+        results.append([rejected, store.stock["book"], store.orders["O-1"]["status"],
+                        step["id"] in store.events])
+    return results
+
+
+def billing(scenario):
+    from app.billing import bill
+    order, user, coupon = scenario
+    audit = []
+    prices = [bill(order, user, coupon, audit) for _ in range(2)]
+    return [prices, order, user, len(audit),
+            all(isinstance(e, dict) and "user" not in e for e in audit)]
+
+
+def contacts(rows):
+    from app.importer import import_contacts
+    result = import_contacts(rows)
+    def rejected(group):
+        return [[row["line"], bool(row.get("reason"))] for row in result[group]]
+    return [result["saved"], rejected("duplicates"), rejected("invalid")]
+
+
+def approval(scenario):
+    from app.approval import approve
+    expense = {"id": "R-28", "owner": "candidate", "amount": scenario["amount"],
+               "status": "pending", "audit": []}
+    observed = []
+    for step in scenario["steps"]:
+        try:
+            updated = approve(expense, step["actor"], step["decision"], step.get("reason", ""))
+            if isinstance(updated, dict) and "status" in updated:
+                expense = updated
+        except Exception:
+            pass
+        observed.append([expense["status"], len(expense.get("audit", []))])
+    return observed
 
 
 def main():
@@ -41,7 +94,21 @@ def main():
                     return build.returncode
                 render = subprocess.run(["node", "/opt/codelab/preview.cjs", dist], input=json.dumps(req["input"]).encode())
                 return render.returncode
-        raise ValueError("未知的运行器操作。")
+        if envelope["runtime"] == "node":
+            if req["action"] == "call" and req.get("kwargs"):
+                raise ValueError("JavaScript 函数调用需要位置参数")
+            run = subprocess.run(["/opt/codelab/js/node_modules/.bin/tsx", "/opt/codelab/js/js-entry.mjs"],
+                                 input=json.dumps(req).encode())
+            return run.returncode
+        sys.path.insert(0, os.getcwd())
+        if req["action"] == "call":
+            fn = getattr(importlib.import_module(req["module"]), req["function"])
+            result = fn(*req.get("args", []), **req.get("kwargs", {}))
+        else:
+            fn = {"payment": payment, "billing": billing, "contacts": contacts, "approval": approval}[req["action"]]
+            result = fn(req["input"])
+        print(json.dumps(result, ensure_ascii=True, allow_nan=False))
+        return 0
 
 
 if __name__ == "__main__":

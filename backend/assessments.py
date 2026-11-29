@@ -59,6 +59,15 @@ def get_row(sid):
     fail(404, "提交不存在")
 
 
+def release_time(row):
+    if not row["exam_id"]:
+        return row["graded_at"]
+    exam = exams.exam_row(row["exam_id"])
+    if json.loads(exam["config"])["personal"]:
+        return row["graded_at"]
+    return exam["published_at"]
+
+
 def can_view_score(row):
     if not row["exam_id"]:
         return True
@@ -116,3 +125,42 @@ def submissions():
 @bp.get("/submissions/<sid>")
 def submission(sid):
     return ok(serialize(get_row(sid)))
+
+
+def weighted(scores, proportions):
+    return sum(s * w for s, w in zip(scores, proportions)) / 100
+
+
+@bp.get("/submissions/<sid>/report")
+def report(sid):
+    row = get_row(sid)
+    allowed = can_view_score(row)
+    submitted = serialize(row)
+    dims = json.loads(row["evidence"]) if allowed else []
+    scores = submitted["scores"]
+    job = db().execute("SELECT result,error,state FROM evaluation_jobs WHERE submission_id=?", (sid,)).fetchone()
+    details = json.loads(job["result"] or "{}") if allowed and job else {}
+    if job and evaluation.public_job_state(job["state"]) == "running" and details.get("dimensions"):
+        dims = details["dimensions"]
+    manual = bool(scores is not None and row["version"] > 1)
+    ai_dims = [d for d in dims if d["id"] in ("D3", "D4", "D5", "D6")]
+    method = None
+    if manual:
+        method = "manual"
+    elif ai_dims:
+        method = "hybrid" if any(d["id"] in ("D1", "D2") for d in dims) else "ai_static"
+    elif dims:
+        method = "objective"
+    has_ai = len(ai_dims) == 4 and not manual
+    note = job["error"] if allowed and not manual and job and job["state"] in ("review", "failed") else None
+    rubric = details.get("rubric_version", "rubric-1")
+    return ok({"submission_id": sid, "report_status": "completed" if scores is not None else "pending",
+               "status": row["status"], "score": round(weighted(scores, submitted["problemSnapshot"]["weights"]), 2) if scores is not None else None,
+               "dimensions": dims, "scoring_version": f"{rubric}/r{row['version']}" if allowed else None,
+               "grading_method": method, "grading_note": note, "score_visible": allowed,
+               "provenance": submitted.get("provenance") if allowed else None,
+               "model": (details.get("model") or submitted.get("model")) if has_ai else None,
+               "ai_points": round(sum(d["score"] * d["weight"] for d in ai_dims) / 100, 2) if has_ai else None,
+               "ai_points_possible": sum(d["weight"] for d in ai_dims) if has_ai else None,
+               "grade_version": row["version"],
+               "published_at": release_time(row)})

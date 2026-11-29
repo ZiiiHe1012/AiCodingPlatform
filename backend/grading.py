@@ -3,6 +3,10 @@ import json
 import re
 from . import model_client
 from .core import digest, obj
+from .sandbox import sandbox
+
+DIMENSIONS = ["需求达成", "健壮性与安全", "代码质量", "工程设计", "验证与测试", "分析与 AI 协作"]
+
 RUBRIC_VERSION = "engineering-v2"
 # Changing criteria or their weights requires a new rubric version.
 CRITERIA = {
@@ -11,6 +15,7 @@ CRITERIA = {
     "D5": {"coverage": ("测试覆盖正常、边界及失败情形", 60), "assertions": ("断言可发现缺陷并保护回归", 40)},
     "D6": {"rationale": ("解释需求、方案取舍与已知限制", 50), "verification": ("以证据核验实现及采纳的建议", 50)},
 }
+MAX_CONTEXT_BYTES = 160000
 
 
 def parse_private_tests(mapping):
@@ -165,3 +170,139 @@ def test_version(problem, private):
 
 def prompt_version():
     return digest(obj([model_client.RUBRIC_PROMPT, CRITERIA]))
+
+
+def objective_scores(project, problem, private, checkpoint):
+    cases = parse_private_tests(private) if private else builtin_cases(problem)
+    if not cases:
+        return []
+    passes = {"D1": [], "D2": []}
+    for dim, probe, expected in cases:
+        run = sandbox(project, probe, problem, checkpoint)
+        success = False
+        if run["code"] == 0:
+            try:
+                actual = json.loads(run["output"].splitlines()[-1])
+                if probe["action"] == "payment" and len(actual) == len(expected):
+                    actual = [[None if e is None else a for a, e in zip(row, ref)]
+                              if isinstance(row, list) and len(row) == len(ref) else row
+                              for row, ref in zip(actual, expected)]
+                success = json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True)
+            except (ValueError, IndexError, TypeError):
+                pass
+        passes[dim].append(success)
+    result = []
+    for i, (dim, results) in enumerate(passes.items()):
+        count = sum(results)
+        result.append({"id": dim, "score": round(count * 100 / len(results)),
+                       "weight": problem["weights"][i],
+                       "evidence": [{"description": f"隐藏行为验收通过 {count}/{len(results)} 项。"}]})
+    return result
+
+
+def validate_rubric(answer, project, weights, *, require_criteria=False):
+    rows = answer.get("dimensions") if isinstance(answer, dict) else None
+    if not isinstance(rows, list) or len(rows) != 4:
+        raise ValueError("模型评分缺少四个评审维度。")
+    validated = []
+    for i, row in enumerate(rows, 2):
+        if not isinstance(row, dict) or row.get("id") != f"D{i + 1}":
+            raise ValueError("模型评分的维度无效。")
+        dim = row["id"]
+        result = {"id": dim, "weight": weights[i]}
+        if require_criteria:
+            marks = row.get("criteria")
+            rubric = CRITERIA[dim]
+            if not isinstance(marks, dict) or set(marks) != set(rubric):
+                raise ValueError(f"{dim} 需要判据 {', '.join(rubric)}。")
+            if any(type(v) not in (int, float) or v not in (0, 25, 50, 75, 100) for v in marks.values()):
+                raise ValueError(f"{dim} 判据分必须使用 0、25、50、75、100。")
+            result["criteria"] = [{"id": key, "name": name, "weight": weight, "score": marks[key]}
+                                  for key, (name, weight) in rubric.items()]
+            result["score"] = sum(marks[k] * weight for k, (_, weight) in rubric.items()) / 100
+            advice = row.get("suggestion")
+            if not isinstance(advice, str) or not advice.strip() or len(advice) > 1200:
+                raise ValueError(f"{dim} 需要一条针对作答的具体改进建议。")
+            result["suggestion"] = advice.strip()
+        else:
+            score = row.get("score")
+            if type(score) not in (int, float) or not 0 <= score <= 100:
+                raise ValueError("模型返回的分值无效。")
+            result["score"] = score
+        refs = row.get("evidence")
+        if not isinstance(refs, list) or not 1 <= len(refs) <= 8:
+            raise ValueError("模型未提供评分证据。")
+        evidence = []
+        for ref in refs:
+            if not isinstance(ref, dict):
+                raise ValueError("模型返回的证据无效。")
+            path, line = ref.get("file"), ref.get("line")
+            if not isinstance(path, str) or path not in project or type(line) is not int:
+                raise ValueError(f"{dim} 需要引用 files 中的真实文件和整数行号。")
+            lines = project[path].splitlines()
+            if not 1 <= line <= len(lines) or not lines[line-1].strip():
+                raise ValueError(f"{dim} 引用的行号未对应文件中的非空行。")
+            desc, quote = ref.get("description"), ref.get("quote")
+            if not isinstance(desc, str) or not desc.strip() or not isinstance(quote, str):
+                raise ValueError("模型返回的证据缺少说明或引文。")
+            if not quote.strip() or quote.strip() not in lines[line-1]:
+                raise ValueError(f"{dim} 的引文必须是所指行的原文，请核对行号并去除编号前缀。")
+            evidence.append({"file": path, "line": line, "quote": quote.strip()[:500], "description": desc.strip()[:1000]})
+        result["evidence"] = evidence
+        validated.append(result)
+    return validated
+
+
+def review_project(snapshot, objective, trace, check, frozen, request_key):
+    """Score the subjective rubric. Only invalid model output gets up to two repair attempts."""
+    problem, project = snapshot["problemSnapshot"], snapshot["files"]
+    initial = problem.get("files", {})
+    prior = {path: content for path, content in initial.items() if project.get(path) != content}
+    if sum(map(len, project.values())) + sum(map(len, prior.values())) > MAX_CONTEXT_BYTES:
+        raise ValueError("提交快照超过模型评阅的上下文上限，需要人工评阅。")
+    # The submitted source is presented in full. Changed/deleted templates suffice to recover the baseline.
+    numbered = {path: "\n".join(f"{n} | {line}" for n, line in enumerate(content.splitlines(), 1))
+                for path, content in project.items()}
+    if not any(content.strip() for content in project.values()):
+        raise ValueError("提交快照缺少可引用的非空文件行，需要人工评阅。")
+    process = []
+    for item in trace:
+        event, detail = item["event"], item["detail"] or ""
+        if event in ("读取文件", "修改工作副本") and detail in project:
+            process.append({"event": event, "file": detail})
+        elif event in ("执行公开测试", "已完成", "运行错误"):
+            match = re.match(r"退出码 (-?\d+)\b", detail)
+            if match:
+                process.append({"event": event, "exit_code": int(match[1])})
+    material = {
+        "task": {k: problem[k] for k in ("id", "version", "title", "type", "stack", "description", "requirements",
+                                         "acceptance", "constraints", "deliverables", "entryFile") if k in problem},
+        "rubric_version": RUBRIC_VERSION,
+        "rubric": {dim: {k: {"description": label, "weight": weight} for k, (label, weight) in items.items()}
+                   for dim, items in CRITERIA.items()},
+        "files": numbered, "baseline_for_changed_or_deleted_files": prior,
+        "unchanged_files": sorted(k for k in project if k in initial and k not in prior),
+        "explanation": snapshot.get("explanation", ""),
+        "measured_objective_scores": {row["id"]: row["score"] for row in objective if row["id"] in ("D1", "D2")},
+        "recorded_operations": process,
+    }
+    content = obj(material)
+    if len(content.encode("utf-8")) > MAX_CONTEXT_BYTES:
+        raise ValueError("提交快照超过模型评阅的上下文上限，需要人工评阅。")
+    messages = [{"role": "system", "content": model_client.RUBRIC_PROMPT}, {"role": "user", "content": content}]
+    for attempt in range(3):
+        check()
+        try:
+            answer, _ = model_client.chat(messages, 3200, check, model=frozen, request_key=f"{request_key}-{attempt}")
+        except model_client.InvalidModelResponse as exc:
+            error = str(exc)
+        else:
+            if isinstance(answer, dict) and answer.get("review") is True:
+                raise ValueError("模型请求人工评阅，现有证据不足以确定四项评分。")
+            try:
+                return validate_rubric(answer, project, problem["weights"], require_criteria=True)
+            except ValueError as exc:
+                error = str(exc)
+        if attempt < 2:
+            messages = messages[:2] + [{"role": "user", "content": f"上一份评分未通过校验：{error} 请按规则重新返回完整 JSON。"}]
+    raise ValueError(f"评分经两次修复仍未通过校验：{error}")
