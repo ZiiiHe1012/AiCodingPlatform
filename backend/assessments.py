@@ -231,7 +231,7 @@ def adjustment(sid):
 
 def rows_for(exam):
     cfg = json.loads(exam["config"])
-    weights_by_problem = dict(zip(cfg["problemIds"], cfg["weights"]))
+    weights_by_problem = exams.problem_weights(cfg)
     participants = db().execute("""SELECT u.id,u.nickname,s.id AS sheet_id FROM participants p
         JOIN users u ON u.id=p.user_id LEFT JOIN sheets s ON s.exam_id=p.exam_id AND s.user_id=p.user_id
         WHERE p.exam_id=? ORDER BY u.id""", (exam["id"],))
