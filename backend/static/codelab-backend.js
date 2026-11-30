@@ -94,7 +94,7 @@ export function connectBackend(api, state, ApiError) {
       state.banks = banks.filter(b => b.id !== 'builtin').map(b => b.name);
     }
     if (['/classes','/exams/new'].includes(to.path)) state.classes = await request('/classes');
-    if (['/exams'].includes(to.path)) state.exams = await request('/exams');
+    if (['/exams','/grades'].includes(to.path)) state.exams = await request('/exams');
     const workspace = to.path.startsWith('/workspace/');
     const eid = workspace ? to.query.exam : (to.name !== 'exam-builder' && to.params.id && to.path.startsWith('/exams/') ? to.params.id : null);
     if (activeExam && (!workspace || activeExam!==eid)) endSession();

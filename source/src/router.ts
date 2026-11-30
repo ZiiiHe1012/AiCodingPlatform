@@ -56,6 +56,11 @@ const routes = [
     meta: { title: "考试详情" },
   },
   {
+    path: "/grades",
+    component: () => import("./pages/Grades.vue"),
+    meta: { title: "班级成绩", roles: ["teacher", "admin"] },
+  },
+  {
     path: "/banks",
     component: () => import("./pages/Banks.vue"),
     meta: { title: "我的题库" },
