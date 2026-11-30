@@ -32,6 +32,7 @@ const nav = [
       { path: "/", text: "个人主页", icon: "dashboard" },
       { path: "/problems", text: "探索题库", icon: "book", badge: "12" },
       { path: "/exams", text: "考试中心", icon: "calendar" },
+      { path: "/reports", text: "学习记录", icon: "chart" },
     ],
   },
   {
@@ -183,7 +184,7 @@ onBeforeUnmount(() => {
               label="管理员视角"
               value="admin" /></el-select
           ><button
-            v-if="false" class="icon-btn notification-btn"
+            class="icon-btn notification-btn"
             aria-label="查看通知"
             @click="notifications = true"
           >

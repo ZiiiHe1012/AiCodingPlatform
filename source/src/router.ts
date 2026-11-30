@@ -31,6 +31,11 @@ const routes = [
     meta: { title: "编程工作台" },
   },
   {
+    path: "/reports/:id?",
+    component: () => import("./pages/Report.vue"),
+    meta: { title: "成绩报告" },
+  },
+  {
     path: "/classes",
     component: () => import("./pages/Classes.vue"),
     meta: { title: "我的班级" },
