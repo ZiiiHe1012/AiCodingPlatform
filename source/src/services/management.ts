@@ -18,3 +18,29 @@ export function showError(error: unknown) {
   ElMessage.error(error instanceof Error ? error.message : "请求失败，请重试");
 }
 
+export interface FinalSubmission {
+  id: string;
+  problemId: string;
+  status: string;
+  version: number;
+  scores: number[] | null;
+}
+
+export interface GradeRow {
+  user_id: string;
+  nickname: string;
+  dimensions: number[] | null;
+  score: number | null;
+  status: string;
+  submissions: FinalSubmission[];
+}
+
+export interface ProcessRecord {
+  id: string;
+  kind: "grade" | "run" | "ai";
+  status: string;
+  problem_id: string;
+  user_id: string;
+  submission_id: string | null;
+  events: { at: string; event: string; detail: string }[];
+}

@@ -57,10 +57,13 @@ export function connectBackend(api, state, ApiError) {
     }
   }
   async function load(user) {
+    const [problems, exams, submissions, classes, banks] = await Promise.all([
+      projectList(), request('/exams'), request('/submissions'), request('/classes'), request('/banks')
+    ]);
     if (!localState) localState = Object.fromEntries(keys.map(k=>[k,copy(state[k])]));
     profile = user;
-    const [problems,banks] = await Promise.all([projectList(),request('/banks')]);
-    Object.assign(state,{problems,exams:await request('/exams'),submissions:await request('/submissions'),classes:await request('/classes'),banks:banks.filter(b=>b.id!=='builtin').map(b=>b.name),users:[],keys:[],audits:[],aiUsage:{}});
+    Object.assign(state,{problems,exams,submissions,classes,
+      banks:banks.filter(b=>b.id!=='builtin').map(b=>b.name),users:[],keys:[],audits:[],aiUsage:{}});
   }
   function upsert(rows,value) {
     const previous=rows.find(r=>r.id===value.id);
@@ -91,7 +94,7 @@ export function connectBackend(api, state, ApiError) {
       state.banks = banks.filter(b => b.id !== 'builtin').map(b => b.name);
     }
     if (['/classes','/exams/new'].includes(to.path)) state.classes = await request('/classes');
-    if (['/exams'].includes(to.path)) state.exams = await request('/exams');
+    if (['/exams','/grades'].includes(to.path)) state.exams = await request('/exams');
     const workspace = to.path.startsWith('/workspace/');
     const eid = workspace ? to.query.exam : (to.name !== 'exam-builder' && to.params.id && to.path.startsWith('/exams/') ? to.params.id : null);
     if (activeExam && (!workspace || activeExam!==eid)) endSession();
@@ -120,6 +123,14 @@ export function connectBackend(api, state, ApiError) {
       }
       const usage=await request('/ai/usage?scope='+encodeURIComponent(scope));
       state.aiUsage[profile.id+':'+scope]={requests:usage.requests,tokens:usage.tokens};
+    }
+    if (to.path.startsWith('/reports') || to.path==='/') {
+      state.submissions=await request('/submissions');
+      if (to.path.startsWith('/reports/') && to.params.id &&
+          !state.submissions.some(row => row.id === to.params.id)) {
+        try { upsert(state.submissions, await request('/submissions/'+encodeURIComponent(to.params.id))); }
+        catch (error) { if (error.status !== 404 && error.status !== 403) throw error; }
+      }
     }
     return profile;
   }
@@ -162,6 +173,7 @@ export function connectBackend(api, state, ApiError) {
         files,explanation,exam_id:eid,ai_history:history},{'Idempotency-Key':idempotencyKey}));
     },
     submission:id=>request('/submissions/'+id),
+    async review(id,reason) { await request('/submissions/'+id+'/reviews','POST',{reason}); upsert(state.submissions,await remote.submission(id)); },
     async createExam(exam) {
       const created=await request(exam.personal?'/mock-exams':'/exams','POST',exam);
       exam.id=created.id;
@@ -196,6 +208,7 @@ export function connectBackend(api, state, ApiError) {
       exam_id:activeExam,files,message,active_file},update),
     cancelJob:id=>request('/jobs/'+encodeURIComponent(id)+'/cancel','POST',{}),
     usage:scope=>request('/ai/usage?scope='+encodeURIComponent(scope)),
+    report:id=>request('/submissions/'+encodeURIComponent(id)+'/report'),
     async logout(){if(profile){await request('/auth/logout','POST',{});leave();}},
     async changePassword(old_password,new_password){await request('/users/me/password','POST',{old_password,new_password});leave();},
     async updateProfile(data){profile=await request('/users/me','PATCH',data);return profile;}

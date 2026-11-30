@@ -2,6 +2,8 @@ import type { RouteLocationNormalized } from "vue-router";
 import type { Profile } from "./accounts";
 import type { api, ApiError } from "./api";
 import type { state } from "../store";
+import type { AssessmentReport } from "./contracts";
+
 import type { Draft, ProjectFiles } from "../types";
 
 export interface WorkspaceInfo {
@@ -31,6 +33,7 @@ interface PlatformClient {
   cancelJob(id:string): Promise<unknown>;
   usage(scope:string): Promise<{requests:number; tokens:number}>;
   readonly live: boolean;
+  report(id: string): Promise<AssessmentReport>;
   route(to: RouteLocationNormalized, local: Profile | null): Promise<Profile | null>;
   logout(): Promise<void>;
   changePassword(oldPassword: string, newPassword: string): Promise<void>;

@@ -11,6 +11,7 @@ from . import capacity, model_client
 from .ai_settings import agent_max_steps
 from .core import audit, body, db, fail, files, ident, now, obj, ok, require, uid
 from . import grading
+from .grading import objective_scores
 from .sandbox import Interrupted, RunnerUnavailable, ServiceFault, TransientServiceFault, sandbox
 
 bp = Blueprint("evaluation", __name__)
@@ -47,6 +48,18 @@ def init_db(conn):
         answer TEXT, actual INTEGER, PRIMARY KEY(job_id,step));
       CREATE INDEX IF NOT EXISTS model_reservations ON evaluation_model_steps(user_id,scope);
     """)
+    # A retry issued by a still-open v1 administrator window writes the old
+    # spelling directly. Protect a v2 job within that same SQLite transaction.
+    conn.execute(f"""CREATE TRIGGER IF NOT EXISTS preserve_grade_queue_v2
+        AFTER UPDATE OF state ON evaluation_jobs
+        WHEN NEW.kind='grade' AND NEW.state='queued' AND OLD.state IN ('failed','review')
+          AND (json_extract(NEW.payload,'$.rubric_version')='{grading.RUBRIC_VERSION}'
+               OR json_extract(OLD.result,'$.rubric_version')='{grading.RUBRIC_VERSION}')
+        BEGIN
+          UPDATE evaluation_jobs SET state='{GRADE_QUEUED}',
+                 payload=json_set(NEW.payload,'$.rubric_version','{grading.RUBRIC_VERSION}','$.retry',OLD.attempts)
+          WHERE id=NEW.id;
+        END""")
 
 
 def init_app(app):
@@ -243,9 +256,8 @@ def process_records(eid):
 def _claim(jid):
     conn = db()
     conn.execute("BEGIN IMMEDIATE")
-    sql = """SELECT * FROM evaluation_jobs WHERE kind IN ('run','ai')
-             AND ((state='queued' AND lease<=?) OR (state='running' AND lease<?))"""
-    params = [time.time(), time.time()]
+    sql = """SELECT * FROM evaluation_jobs WHERE ((state IN ('queued',?) AND lease<=?) OR (state IN ('running',?) AND lease<?))"""
+    params = [GRADE_QUEUED, time.time(), GRADE_RUNNING, time.time()]
     if jid:
         sql += " AND id=?"
         params.append(jid)
@@ -254,8 +266,11 @@ def _claim(jid):
         conn.commit()
         return None
     token = ident("LEASE")
-    conn.execute("""UPDATE evaluation_jobs SET state='running',token=?,lease=?,attempts=attempts+1,
-                 updated=? WHERE id=?""", (token, time.time()+45, now(), row["id"]))
+    active_state = GRADE_RUNNING if row["kind"] == "grade" else "running"
+    conn.execute("""UPDATE evaluation_jobs SET state=?,token=?,lease=?,attempts=attempts+1,
+                 updated=? WHERE id=?""", (active_state, token, time.time()+45, now(), row["id"]))
+    if row["kind"] == "grade":
+        conn.execute("UPDATE submissions SET status='TESTING' WHERE id=?", (row["submission_id"],))
     conn.execute("DELETE FROM evaluation_model_steps WHERE job_id=? AND actual IS NULL", (row["id"],))
     _log(row["id"], "执行开始", "恢复中断任务" if public_job_state(row["state"]) == "running" else "")
     conn.commit()
@@ -474,20 +489,129 @@ def _agent(row, token, data, check):
             "changes": changes, "tokens": total}
 
 
+def _save_grade_stage(row, token, result, label):
+    """Keep validated evidence across worker restarts and explicit retries."""
+    conn = db()
+    changed = conn.execute("""UPDATE evaluation_jobs SET result=?,updated=?
+            WHERE id=? AND token=? AND state=?""",
+            (obj(result), now(), row["id"], token, GRADE_RUNNING)).rowcount
+    if not changed:
+        conn.rollback()
+        raise Interrupted("评分任务已由其他工作进程接管。")
+    _log(row["id"], label)
+    conn.commit()
+
+
+def _grade(row, token, check):
+    from .catalog import get_private_tests
+    conn = db()
+    sub = conn.execute("SELECT payload FROM submissions WHERE id=?", (row["submission_id"],)).fetchone()
+    snapshot = json.loads(sub["payload"])
+    problem = snapshot["problemSnapshot"]
+    result = json.loads(row["result"] or "{}")
+    settings = json.loads(row["payload"])
+    rubric = settings.get("rubric_version", grading.RUBRIC_VERSION)
+    result.setdefault("rubric_version", rubric)
+    provenance = snapshot.get("provenance", {})
+    prior = result.get("dimensions", [])
+    objective = [d for d in prior if d["id"] in ("D1", "D2")]
+    subjective = [d for d in prior if d["id"] in ("D3", "D4", "D5", "D6")]
+    notes = []
+    runner_failed = False
+    retryable = False
+    if not objective:
+        try:
+            private = get_private_tests(problem["id"], problem["version"])
+            if provenance.get("test_version") and grading.test_version(problem, private) != provenance["test_version"]:
+                raise ValueError("隐藏验收版本与提交时不同，请恢复原版本后重评。")
+            objective = objective_scores(snapshot["files"], problem, private, check)
+            if objective:
+                result["dimensions"] = objective + subjective
+                _save_grade_stage(row, token, result, "隐藏验收结束")
+            else:
+                notes.append("该题目版本尚未配置隐藏验收，功能和边界两项待评。")
+        except (ServiceFault, ValueError) as exc:
+            runner_failed = True
+            retryable = isinstance(exc, TransientServiceFault)
+            notes.append(f"客观测试未完成。{exc}")
+    if not subjective and model_client.configured():
+        check()
+        changed = conn.execute("""UPDATE submissions SET status='AI_SCORING' WHERE id=? AND EXISTS(
+            SELECT 1 FROM evaluation_jobs WHERE id=? AND state=? AND token=?)""",
+            (row["submission_id"], row["id"], GRADE_RUNNING, token)).rowcount
+        conn.commit()
+        if not changed:
+            raise Interrupted("评分任务已由其他工作进程接管。")
+        # Only actions recorded by the platform before submission can establish process evidence.
+        trace = [dict(r) for r in conn.execute("""SELECT e.at,e.event,e.detail FROM evaluation_events e
+                 JOIN evaluation_jobs j ON j.id=e.job_id WHERE j.user_id=? AND j.exam_id IS ?
+                 AND j.problem_id=? AND j.kind IN ('ai','run') AND e.at<=?
+                 ORDER BY e.id DESC LIMIT 30""",
+                 (row["user_id"], row["exam_id"], row["problem_id"], row["created"]))]
+        frozen = snapshot.get("model")
+        if not frozen and row["exam_id"]:
+            cfg = conn.execute("SELECT config FROM exams WHERE id=?", (row["exam_id"],)).fetchone()
+            frozen = json.loads(cfg["config"])["model"]
+        try:
+            if provenance.get("prompt_version") and grading.prompt_version() != provenance["prompt_version"]:
+                raise ValueError("评分提示或量规与提交时不同，请恢复原版本后重评。")
+            if rubric != grading.RUBRIC_VERSION:
+                raise ValueError("此提交锁定的评分量规当前不可用，请人工复核。")
+            model = model_client.model_name(frozen)
+            generation = settings.get("retry", 0)
+            subjective = grading.review_project(snapshot, objective, trace, check, model,
+                                                f"grade-{row['id']}-{generation}")
+            result.update(model=model, rubric_version=grading.RUBRIC_VERSION, dimensions=objective + subjective)
+            _save_grade_stage(row, token, result, "AI 评分证据已核验")
+        except (ServiceFault, ValueError) as exc:
+            retryable = retryable or isinstance(exc, TransientServiceFault)
+            notes.append(f"AI 评阅待处理。{exc}")
+    elif not subjective:
+        notes.append("尚未配置评分模型，请管理员在 AI 服务设置中配置后重评。")
+    result["dimensions"] = objective + subjective
+    if objective and subjective:
+        return "done", result, ""
+    if retryable:
+        result["retry_transient"] = True
+    return ("failed" if runner_failed and not subjective else "review"), result, " ".join(notes)
+
+
 def _finish(row, token, state, result, reason):
     conn = db()
     conn.execute("BEGIN IMMEDIATE")
-    if row["exam_id"]:
+    if row["kind"] == "grade" and state == "failed" and "dimensions" not in result:
+        saved = conn.execute("SELECT result FROM evaluation_jobs WHERE id=? AND token=?", (row["id"], token)).fetchone()
+        if saved and saved["result"]:
+            result = json.loads(saved["result"])
+    if row["kind"] != "grade" and row["exam_id"]:
         exam = conn.execute("SELECT state,end FROM exams WHERE id=?", (row["exam_id"],)).fetchone()
         sealed = conn.execute("SELECT 1 FROM sheets WHERE exam_id=? AND user_id=?",
                               (row["exam_id"], row["user_id"])).fetchone()
         if not exam or sealed or exam["state"] != "published" or datetime.fromisoformat(exam["end"].replace("Z","+00:00")).timestamp() <= time.time():
             state, result, reason = "cancelled", {}, "考试已截止、已关闭或考生已交卷。"
-    changed = conn.execute("""UPDATE evaluation_jobs SET state=?,result=?,error=?,updated=?,token=NULL,lease=0
-             WHERE id=? AND token=? AND state='running'""",
-             (state, obj(result), reason, now(), row["id"], token)).rowcount
+    due = 0
+    if row["kind"] == "grade" and result.pop("retry_transient", False) and state in ("failed", "review"):
+        count = result.get("automatic_retries", 0)
+        if count < 2:
+            delay = (15, 45)[count]
+            result["automatic_retries"] = count + 1
+            due, state = time.time() + delay, GRADE_QUEUED
+            reason = f"暂时性服务故障，{delay} 秒后自动重试（{count + 1}/2）。{reason}"
+        else:
+            state = "review"
+            reason = f"两次自动重试后仍需教师处理。{reason}"
+    changed = conn.execute("""UPDATE evaluation_jobs SET state=?,result=?,error=?,updated=?,token=NULL,lease=?
+            WHERE id=? AND token=? AND state IN ('running',?)""",
+            (state, obj(result), reason, now(), due, row["id"], token, GRADE_RUNNING)).rowcount
     if changed:
-        _log(row["id"], STATES[state], reason or result.get("message", "")[:400])
+        _log(row["id"], "自动重试已排程" if due else STATES[public_job_state(state)], reason or result.get("message", "")[:400])
+        if row["kind"] == "grade":
+            dims = result.get("dimensions", [])
+            status = {GRADE_QUEUED: "QUEUED", "review": "PENDING_REVIEW", "failed": "SYSTEM_FAILED", "done": "COMPLETED"}[state]
+            scores = obj([d["score"] for d in dims]) if state == "done" else None
+            conn.execute("""UPDATE submissions SET status=?,scores=?,evidence=?,graded_at=?
+                            WHERE id=?""", (status, scores, obj(dims), now() if scores else None,
+                                            row["submission_id"]))
     conn.commit()
 
 
@@ -500,7 +624,9 @@ def work_once(jid=None):
     try:
         check()
         data = json.loads(row["payload"])
-        if row["kind"] == "ai":
+        if row["kind"] == "grade":
+            state, result, reason = _grade(row, token, check)
+        elif row["kind"] == "ai":
             result, state, reason = _agent(row, token, data, check), "done", ""
         else:
             outcome = _terminal(data["files"], data["problem"], data.get("command"), check, row)

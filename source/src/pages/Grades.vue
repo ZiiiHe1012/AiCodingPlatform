@@ -1,106 +1,130 @@
 <script setup lang="ts">
-import { ref, computed } from "vue";
+import { ref, computed, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { state, audit } from "../store";
-import { weightedScore, dimensionNames, csvExport, download } from "../domain";
+import { state } from "../store";
+import { dimensionNames, formatTime, weightedScore } from "../domain";
 import Icon from "../components/Icon.vue";
-import { gradeRows } from "../services/gradeStore";
-const examId = ref("exam-3"),
-  filter = ref("全部状态"),
-  dialog = ref(false),
-  reason = ref(""),
-  scores = ref([90, 80, 80, 70, 60, 80]),
-  selectedId = ref("");
-const rows = ref(gradeRows);
-const allRows = computed(() => rows.value[examId.value] || []);
-const shown = computed(() =>
-  allRows.value.filter(
-    (s) => filter.value === "全部状态" || s.status === filter.value,
-  ),
-);
-const graded = computed(() =>
-  allRows.value.filter((s) => s.status === "已评分" && s.scores),
-);
-const average = computed(() =>
-  graded.value.length
-    ? (
-        graded.value.reduce((a, s) => a + weightedScore(s.scores!), 0) /
-        graded.value.length
-      ).toFixed(2)
-    : "—",
-);
-const exam = computed(() => state.exams.find((e) => e.id === examId.value));
-const unresolved = computed(() =>
-  allRows.value.some((s) => ["待评分", "待复核"].includes(s.status)),
-);
-function edit(id: string) {
-  selectedId.value = id;
-  const row = allRows.value.find((r) => r.id === id)!;
-  scores.value = [...(row.scores || [0, 0, 0, 0, 0, 0])];
-  reason.value = "";
-  dialog.value = true;
-}
-function confirm() {
-  if (!reason.value.trim()) return ElMessage.warning("调分必须填写理由");
+import { request } from "../services/api";
+import { allPages, showError, type FinalSubmission, type GradeRow, type ProcessRecord } from "../services/management";
+import type { Exam, Submission } from "../types";
+import type { AssessmentReport } from "../services/contracts";
+
+const exams = computed(() => state.exams.filter(e => !e.personal && Array.isArray(e.participantIds)));
+const examId = ref(exams.value[0]?.id || "");
+const exam = computed(() => exams.value.find(e => e.id === examId.value));
+const filter = ref("全部状态");
+const allRows = ref<GradeRow[]>([]);
+const shown = computed(() => allRows.value.filter(r => filter.value === "全部状态" || r.status === filter.value));
+const average = computed(() => {
+  const graded = allRows.value.filter(r => r.status === "已评分" && r.score != null);
+  return graded.length ? (graded.reduce((sum, r) => sum + r.score!, 0) / graded.length).toFixed(2) : "—";
+});
+const unresolved = computed(() => allRows.value.some(row => ["待评分", "待复核"].includes(row.status)));
+const dialog = ref(false);
+const selected = ref<GradeRow>();
+const selectedId = ref("");
+const part = computed(() => selected.value?.submissions.find(s => s.id === selectedId.value));
+const scores = ref<(number | undefined)[]>([]);
+const weights = ref<number[]>([]);
+const reason = ref("");
+const report = ref<AssessmentReport>();
+const records = ref<ProcessRecord[]>([]);
+const busy = ref(false);
+const loading = ref(false);
+const refreshing = ref(false);
+const canAdjust = computed(() => !!part.value && !loading.value && ["COMPLETED","PENDING_REVIEW","SYSTEM_FAILED"].includes(part.value.status));
+const adjustedScore = computed(() => {
+  if (scores.value.length !== 6 || !scores.value.every(s => typeof s === "number" && Number.isFinite(s) && s >= 0 && s <= 100) || weights.value.length !== 6) return null;
+  return weightedScore(scores.value as number[], weights.value);
+});
+
+async function refresh() {
+  const id = examId.value;
+  if (!id) return;
+  refreshing.value = true;
   try {
-    weightedScore(scores.value);
-  } catch (e) {
-    return ElMessage.warning((e as Error).message);
-  }
-  const row = allRows.value.find((r) => r.id === selectedId.value)!;
-  audit(
-    "人工复核调整",
-    `${row.name} 原分 ${row.scores ? weightedScore(row.scores).toFixed(2) : "待评"} → ${weightedScore(scores.value).toFixed(2)}；${reason.value}`,
-  );
-  const s = state.submissions.find(
-    (s) => s.userId === row.id && s.examId === examId.value,
-  );
-  if (s) {
-    s.adjustment = {
-      oldScores: [...(s.scores || [0, 0, 0, 0, 0, 0])],
-      reason: reason.value,
-      operator: "陈老师",
-      time: new Date().toISOString(),
-    };
-    s.scores = [...scores.value];
-    s.version++;
-    s.status = "COMPLETED";
-  }
-  row.scores = [...scores.value];
-  row.status = "已评分";
-  localStorage.setItem("codelab-grades", JSON.stringify(rows.value));
-  dialog.value = false;
-  ElMessage.success("复核已保存，原始分数与理由已保留在审计中");
+    const rows = await allPages<GradeRow>("/exams/" + encodeURIComponent(id) + "/grades");
+    if (examId.value === id) allRows.value = rows;
+  } catch (e) { if (examId.value === id) showError(e); }
+  finally { if (examId.value === id) refreshing.value = false; }
+}
+watch(examId, () => { dialog.value = false; allRows.value = []; void refresh(); }, { immediate: true });
+
+function title(item: FinalSubmission) {
+  return (exam.value?.snapshots || state.problems).find(p => p.id === item.problemId)?.title || item.problemId;
+}
+async function edit(row: GradeRow) {
+  selected.value = row;
+  selectedId.value = row.submissions[0]?.id || "";
+  reason.value = "";
+  records.value = [];
+  dialog.value = true;
+  await Promise.all([loadPart(), loadRecords(row)]);
+}
+async function loadRecords(row: GradeRow) {
+  try {
+    const result = await request<{items: ProcessRecord[]}>("GET", "/exams/" + encodeURIComponent(examId.value) + "/process-records?user_id=" + encodeURIComponent(row.user_id));
+    if (selected.value?.user_id === row.user_id && dialog.value) records.value = result.items;
+  } catch (e) { showError(e); }
+}
+let loadSequence = 0;
+async function loadPart() {
+  const id = selectedId.value;
+  const sequence = ++loadSequence;
+  scores.value = [];
+  weights.value = [];
+  reason.value = "";
+  report.value = undefined;
+  if (!id) { loading.value = false; return; }
+  loading.value = true;
+  try {
+    const path = "/submissions/" + encodeURIComponent(id);
+    const [snap, feedback] = await Promise.all([request<Submission>("GET", path), request<AssessmentReport>("GET", path + "/report")]);
+    if (sequence !== loadSequence || !dialog.value) return;
+    Object.assign(part.value!, {version: snap.version, status: snap.status, scores: snap.scores});
+    weights.value = snap.problemSnapshot?.weights || [];
+    scores.value = dimensionNames.map((_, i) => snap.scores?.[i] ?? feedback.dimensions.find(d => d.id === "D" + (i + 1))?.score);
+    report.value = feedback;
+  } catch (e) { if (sequence === loadSequence) showError(e); }
+  finally { if (sequence === loadSequence) loading.value = false; }
+}
+async function confirm() {
+  const item = part.value;
+  if (!item || !canAdjust.value || adjustedScore.value == null || !reason.value.trim()) return ElMessage.warning("请填写全部维度和调整理由");
+  busy.value = true;
+  try {
+    await request("POST", "/submissions/" + encodeURIComponent(item.id) + "/adjustments", {
+      grade_version: item.version, dimensions: scores.value, reason: reason.value.trim(),
+    });
+    dialog.value = false;
+    await refresh();
+    ElMessage.success("复核记录已保存");
+  } catch (e) { showError(e); } finally { busy.value = false; }
 }
 async function publish() {
-  if (!allRows.value.length || unresolved.value)
-    return ElMessage.warning("请先完成全部评分和复核");
+  const current = exam.value;
+  if (!current) return;
   try {
-    await ElMessageBox.confirm(
-      "成绩将对本场考生开放，已启用的班级榜单将同步更新。",
-      "确认发布成绩",
-    );
-    exam.value!.published = true;
-    exam.value!.publishedAt = new Date().toISOString();
-    exam.value!.status = "成绩已发布";
-    audit("发布考试成绩", exam.value!.title);
+    await ElMessageBox.confirm("成绩将对本场考生开放。", "确认发布成绩");
+    busy.value = true;
+    const updated = await request<Exam>("POST", "/exams/" + encodeURIComponent(current.id) + "/grades/publish", {});
+    Object.assign(current, updated);
+    await refresh();
     ElMessage.success("成绩已发布");
-  } catch {}
+  } catch (e) { showError(e); await refresh(); } finally { busy.value = false; }
 }
-function exportCSV() {
-  const data = [
-    ["考试", "用户编号", "昵称", ...dimensionNames, "总分", "状态"],
-    ...allRows.value.map((r) => [
-      exam.value?.title,
-      r.id,
-      r.name,
-      ...(r.scores || Array(6).fill("")),
-      r.scores ? weightedScore(r.scores).toFixed(2) : "",
-      r.status,
-    ]),
-  ];
-  download("班级成绩.csv", csvExport(data), "text/csv;charset=utf-8");
-  audit("导出班级成绩", exam.value?.title || "");
+async function exportCSV() {
+  const id = examId.value;
+  if (!id) return;
+  try {
+    const { download_url } = await request<{download_url:string}>("POST", "/exams/" + encodeURIComponent(id) + "/grades/exports", {});
+    const response = await fetch(download_url, {credentials: "same-origin"});
+    if (!response.ok) throw new Error("成绩导出失败，请刷新后重试");
+    const url = URL.createObjectURL(await response.blob());
+    const a = document.createElement("a");
+    a.href = url; a.download = "班级成绩-" + id + ".csv"; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (e) { showError(e); }
 }
 </script>
 <template>
@@ -109,13 +133,13 @@ function exportCSV() {
       <h1>班级成绩与复核</h1>
     </div>
     <div class="button-row">
-      <el-button @click="exportCSV"
+      <el-button :disabled="!examId" @click="exportCSV"
         ><Icon name="download" :size="16" />导出 CSV</el-button
       ><el-button
         type="primary"
-        :disabled="!allRows.length || unresolved"
+        :loading="busy" :disabled="!exam || !allRows.length || unresolved || exam.published"
         @click="publish"
-        >{{ exam?.published ? "重新发布成绩" : "发布成绩" }}</el-button
+        >{{ exam?.published ? "成绩已发布" : "发布成绩" }}</el-button
       >
     </div>
   </div>
@@ -123,7 +147,7 @@ function exportCSV() {
     <div class="filter-row">
       <el-select v-model="examId" style="width: 350px"
         ><el-option
-          v-for="e in state.exams.filter((e) => !e.personal)"
+          v-for="e in exams"
           :key="e.id"
           :label="e.title"
           :value="e.id" /></el-select
@@ -135,7 +159,7 @@ function exportCSV() {
   <div class="stats-grid">
     <div
       v-for="s in [
-        { title: '已交卷', value: allRows.length, icon: 'file' },
+        { title: '已交卷', value: allRows.filter(r => r.status !== '未交卷').length, icon: 'file' },
         {
           title: '待评分',
           value: allRows.filter((r) => r.status === '待评分').length,
@@ -160,10 +184,10 @@ function exportCSV() {
   </div>
   <section class="panel">
     <div class="panel-heading">
-      <h2>学生成绩</h2>
+      <h2>学生成绩</h2><el-button :loading="refreshing" @click="refresh">刷新</el-button>
       <el-select v-model="filter" style="width: 160px"
         ><el-option
-          v-for="s in ['全部状态', '已评分', '待评分', '待复核']"
+          v-for="s in ['全部状态', '未交卷', '未作答', '已评分', '待评分', '待复核']"
           :key="s"
           :value="s"
       /></el-select>
@@ -181,18 +205,18 @@ function exportCSV() {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="r in shown" :key="r.id">
+          <tr v-for="r in shown" :key="r.user_id">
             <td>
               <span class="person-cell"
-                ><span class="avatar small">{{ r.name[0] }}</span
-                >{{ r.name }}</span
+                ><span class="avatar small">{{ r.nickname[0] }}</span
+                >{{ r.nickname }}</span
               >
             </td>
-            <td class="mono">{{ r.id }}</td>
-            <td>{{ r.scores?.[0] ?? "—" }}</td>
+            <td class="mono">{{ r.user_id }}</td>
+            <td>{{ r.dimensions?.[0] ?? "—" }}</td>
             <td>
               <b class="score-text">{{
-                r.scores ? weightedScore(r.scores).toFixed(2) : "—"
+                r.score == null ? "—" : r.score.toFixed(2)
               }}</b>
             </td>
             <td>
@@ -209,7 +233,7 @@ function exportCSV() {
               >
             </td>
             <td>
-              <button class="text-link" @click="edit(r.id)">
+              <button class="text-link" @click="edit(r)">
                 {{ r.status === "待评分" ? "人工处理" : "查看与复核" }}
               </button>
             </td>
@@ -220,24 +244,29 @@ function exportCSV() {
     </div>
   </section>
   <el-dialog v-model="dialog" title="评分复核与调整" width="630px">
-    <div class="grade-adjustments">
-      <label v-for="(d, i) in dimensionNames" :key="d"
-        >{{ d }}<el-input-number v-model="scores[i]" :min="0" :max="100"
-      /></label>
-    </div>
-    <p>
-      调整后综合得分：<b>{{ weightedScore(scores).toFixed(2) }}</b>
-    </p>
-    <el-input
-      v-model="reason"
-      type="textarea"
-      :rows="3"
-      placeholder="填写调整理由、对应代码或测试证据（必填）"
-    /><template #footer
-      ><el-button @click="dialog = false">取消</el-button
-      ><el-button type="primary" @click="confirm"
-        >保存复核记录</el-button
-      ></template
-    ></el-dialog
-  >
+    <h3>{{ selected?.nickname }}</h3>
+    <el-select v-if="selected?.submissions.length" v-model="selectedId" @change="loadPart" placeholder="选择题目">
+      <el-option v-for="s in selected.submissions" :key="s.id" :value="s.id" :label="title(s)" />
+    </el-select>
+    <template v-if="part && report">
+      <p><router-link :to="'/reports/' + part.id">查看本题完整报告</router-link></p>
+      <p v-if="report.grading_note">{{ report.grading_note }}</p>
+      <div v-if="canAdjust" class="grade-adjustments">
+        <label v-for="(d, i) in dimensionNames" :key="d">{{ d }}<el-input-number v-model="scores[i]" :min="0" :max="100" :precision="2"/></label>
+      </div>
+      <template v-if="canAdjust">
+        <p>调整后本题得分 <b>{{ adjustedScore?.toFixed(2) ?? '—' }}</b></p>
+        <el-input v-model="reason" type="textarea" :rows="3" placeholder="填写调整理由、对应代码或测试证据（必填）" />
+      </template>
+    </template>
+    <h3>作答过程记录</h3>
+    <p v-if="!records.length" class="muted">暂无已记录的操作</p>
+    <details v-for="rec in records" :key="rec.id">
+      <summary>{{ {grade:'提交评测',ai:'AI 助手',run:'公开测试'}[rec.kind] }} · {{ rec.problem_id }} · {{ rec.status }}</summary>
+      <p v-for="(event,index) in rec.events" :key="index">{{ formatTime(event.at) }} · {{ event.event }} {{ event.detail }}</p>
+    </details>
+    <template #footer><el-button @click="dialog = false">关闭</el-button>
+      <el-button v-if="canAdjust" type="primary" :loading="busy" :disabled="adjustedScore == null || !reason.trim()" @click="confirm">保存复核记录</el-button>
+    </template>
+  </el-dialog>
 </template>

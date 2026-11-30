@@ -31,6 +31,11 @@ const routes = [
     meta: { title: "编程工作台" },
   },
   {
+    path: "/reports/:id?",
+    component: () => import("./pages/Report.vue"),
+    meta: { title: "成绩报告" },
+  },
+  {
     path: "/classes",
     component: () => import("./pages/Classes.vue"),
     meta: { title: "我的班级" },
@@ -49,6 +54,11 @@ const routes = [
     path: "/exams/:id",
     component: () => import("./pages/ExamDetail.vue"),
     meta: { title: "考试详情" },
+  },
+  {
+    path: "/grades",
+    component: () => import("./pages/Grades.vue"),
+    meta: { title: "班级成绩", roles: ["teacher", "admin"] },
   },
   {
     path: "/banks",

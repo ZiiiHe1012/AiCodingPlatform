@@ -1,8 +1,11 @@
 """Immutable submissions, published reports, grade review and exam-scoped exports."""
+import csv
+import io
 import json
+import math
 from datetime import datetime, timedelta, timezone
 
-from flask import Blueprint, g, request
+from flask import Blueprint, Response, g, request
 
 from . import evaluation, exams, grading
 from .ai_settings import model_options
@@ -21,6 +24,10 @@ def init_db(conn):
       api_key_id TEXT REFERENCES access_keys(id),
       UNIQUE(user_id,idempotency_key));
     CREATE INDEX IF NOT EXISTS submission_grades ON submissions(exam_id,user_id,kind);
+    CREATE TABLE IF NOT EXISTS reviews(submission_id TEXT,version INTEGER,reason TEXT,created TEXT,
+      PRIMARY KEY(submission_id,version));
+    CREATE TABLE IF NOT EXISTS adjustments(id TEXT PRIMARY KEY,submission_id TEXT,old_version INTEGER,
+      old_scores TEXT,old_evidence TEXT,new_scores TEXT,reason TEXT,operator TEXT,created TEXT);
     """)
     with conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -59,6 +66,15 @@ def get_row(sid):
     fail(404, "提交不存在")
 
 
+def release_time(row):
+    if not row["exam_id"]:
+        return row["graded_at"]
+    exam = exams.exam_row(row["exam_id"])
+    if json.loads(exam["config"])["personal"]:
+        return row["graded_at"]
+    return exam["published_at"]
+
+
 def can_view_score(row):
     if not row["exam_id"]:
         return True
@@ -69,10 +85,12 @@ def can_view_score(row):
 def serialize(row):
     data = json.loads(row["payload"])
     show = can_view_score(row)
+    review = db().execute("SELECT reason FROM reviews WHERE submission_id=? AND version=?",
+                          (row["id"], row["version"])).fetchone()
     return {**data, "id": row["id"], "submission_id": row["id"], "problemId": row["problem_id"],
             "examId": row["exam_id"], "userId": row["user_id"], "kind": row["kind"], "status": row["status"],
             "createdAt": row["created_at"], "scores": json.loads(row["scores"]) if row["scores"] and show else None,
-            "version": row["version"], "idempotencyKey": row["idempotency_key"]}
+            "version": row["version"], "idempotencyKey": row["idempotency_key"], "review": review[0] if show and review else None}
 
 
 @bp.route("/submissions", methods=["GET", "POST"])
@@ -116,3 +134,187 @@ def submissions():
 @bp.get("/submissions/<sid>")
 def submission(sid):
     return ok(serialize(get_row(sid)))
+
+
+def weighted(scores, proportions):
+    return sum(s * w for s, w in zip(scores, proportions)) / 100
+
+
+def deadline(row):
+    when = release_time(row)
+    if when:
+        base = max(when, row["graded_at"] or when)
+        return (datetime.fromisoformat(base) + timedelta(hours=48)).isoformat(timespec="milliseconds")
+
+
+@bp.get("/submissions/<sid>/report")
+def report(sid):
+    row = get_row(sid)
+    allowed = can_view_score(row)
+    submitted = serialize(row)
+    dims = json.loads(row["evidence"]) if allowed else []
+    scores = submitted["scores"]
+    job = db().execute("SELECT result,error,state FROM evaluation_jobs WHERE submission_id=?", (sid,)).fetchone()
+    details = json.loads(job["result"] or "{}") if allowed and job else {}
+    if job and evaluation.public_job_state(job["state"]) == "running" and details.get("dimensions"):
+        dims = details["dimensions"]
+    manual = bool(scores is not None and row["version"] > 1)
+    ai_dims = [d for d in dims if d["id"] in ("D3", "D4", "D5", "D6")]
+    method = None
+    if manual:
+        method = "manual"
+    elif ai_dims:
+        method = "hybrid" if any(d["id"] in ("D1", "D2") for d in dims) else "ai_static"
+    elif dims:
+        method = "objective"
+    has_ai = len(ai_dims) == 4 and not manual
+    note = job["error"] if allowed and not manual and job and job["state"] in ("review", "failed") else None
+    rubric = details.get("rubric_version", "rubric-1")
+    return ok({"submission_id": sid, "report_status": "completed" if scores is not None else "pending",
+               "status": row["status"], "score": round(weighted(scores, submitted["problemSnapshot"]["weights"]), 2) if scores is not None else None,
+               "dimensions": dims, "scoring_version": f"{rubric}/r{row['version']}" if allowed else None,
+               "grading_method": method, "grading_note": note, "score_visible": allowed,
+               "provenance": submitted.get("provenance") if allowed else None,
+               "model": (details.get("model") or submitted.get("model")) if has_ai else None,
+               "ai_points": round(sum(d["score"] * d["weight"] for d in ai_dims) / 100, 2) if has_ai else None,
+               "ai_points_possible": sum(d["weight"] for d in ai_dims) if has_ai else None,
+               "grade_version": row["version"],
+               "published_at": release_time(row), "review_deadline": deadline(row) if allowed else None})
+
+
+@bp.post("/submissions/<sid>/reviews")
+def review(sid):
+    exams.lock()
+    row = get_row(sid)
+    if row["user_id"] != uid():
+        fail(403, "仅可为本人申请复核")
+    if row["status"] != "COMPLETED" or not deadline(row) or deadline(row) < now():
+        fail(409, "成绩尚未公布或不在复核期")
+    reason = string(body().get("reason"), "复核理由", 2000)
+    if db().execute("SELECT 1 FROM reviews WHERE submission_id=? AND version=?", (sid,row["version"])).fetchone():
+        fail(409, "该成绩版本已申请复核")
+    db().execute("INSERT INTO reviews VALUES(?,?,?,?)", (sid, row["version"], reason, now()))
+    audit("申请成绩复核", sid + " " + reason)
+    return ok({"version": row["version"], "reason": reason}, 201)
+
+
+@bp.post("/submissions/<sid>/adjustments")
+def adjustment(sid):
+    exams.lock()
+    row = get_row(sid)
+    if row["exam_id"]:
+        exams.manage(row["exam_id"])
+    elif g.user["role"] != "admin":
+        fail(403, "仅管理员可处理练习复核")
+    if row["status"] not in ("COMPLETED", "PENDING_REVIEW", "SYSTEM_FAILED"):
+        fail(409, "评测正在进行")
+    data = body()
+    if type(data.get("grade_version")) is not int or row["version"] != data["grade_version"]:
+        fail(409, "成绩版本已更新")
+    scores, reason = data.get("dimensions"), string(data.get("reason"), "调整理由", 2000)
+    if not isinstance(scores, list) or len(scores) != 6 or any(type(s) not in (int, float) or not math.isfinite(s)
+                                                                or not 0 <= s <= 100 for s in scores):
+        fail(422, "需提供六项 0–100 分的维度成绩")
+    data_weights = json.loads(row["payload"])["problemSnapshot"]["weights"]
+    dims = {d["id"]: d for d in json.loads(row["evidence"])}
+    evidence = [{"id": f"D{i}", "weight": data_weights[i-1], "score": score,
+                 "evidence": [*dims.get(f"D{i}", {}).get("evidence", []),
+                              {"description": f"人工评阅 · {g.user['nickname']}：{reason}"}]} for i, score in enumerate(scores, 1)]
+    stamp = now()
+    db().execute("INSERT INTO adjustments VALUES(?,?,?,?,?,?,?,?,?)",
+                 (ident("ADJ"),sid,row["version"],row["scores"],row["evidence"],obj(scores),reason,uid(),stamp))
+    db().execute("UPDATE submissions SET scores=?,evidence=?,status='COMPLETED',version=version+1,graded_at=? WHERE id=?",
+                 (obj(scores), obj(evidence), stamp, sid))
+    audit("人工评阅", sid + " " + reason)
+    return ok(serialize(get_row(sid)))
+
+
+def rows_for(exam):
+    cfg = json.loads(exam["config"])
+    weights_by_problem = exams.problem_weights(cfg)
+    participants = db().execute("""SELECT u.id,u.nickname,s.id AS sheet_id FROM participants p
+        JOIN users u ON u.id=p.user_id LEFT JOIN sheets s ON s.exam_id=p.exam_id AND s.user_id=p.user_id
+        WHERE p.exam_id=? ORDER BY u.id""", (exam["id"],))
+    grouped = {}
+    for part in db().execute("""SELECT s.id,s.user_id,s.problem_id,s.status,s.version,s.scores,
+            json_extract(s.payload,'$.problemSnapshot.weights') weights,r.submission_id reviewed
+        FROM submissions s LEFT JOIN reviews r ON r.submission_id=s.id AND r.version=s.version
+        WHERE s.exam_id=? AND s.kind='final' ORDER BY s.rowid""", (exam["id"],)):
+        # Legacy duplicate aliases retained the last final submission in the student's receipt.
+        grouped.setdefault(part["user_id"], {})[part["problem_id"]] = part
+    result = []
+    for user in participants:
+        finals = grouped.get(user["id"], {}).values()
+        handed = user["sheet_id"] is not None
+        dims, total, pending, reviewing, parts = [0.0]*6, 0.0, False, False, []
+        for row in finals:
+            scores = json.loads(row["scores"]) if row["scores"] else None
+            parts.append({"id": row["id"], "problemId": row["problem_id"], "status": row["status"],
+                          "version": row["version"], "scores": scores})
+            if scores is None or row["status"] != "COMPLETED":
+                pending = True
+                continue
+            portion = weights_by_problem[row["problem_id"]] / 100
+            total += weighted(scores, json.loads(row["weights"])) * portion
+            dims = [prev + val * portion for prev,val in zip(dims,scores)]
+            reviewing |= row["reviewed"] is not None
+        status = ("未交卷" if not handed else "未作答" if not finals else "待复核" if reviewing else
+                  "待评分" if pending else "已评分")
+        visible = handed and not pending
+        result.append({"user_id": user["id"], "nickname": user["nickname"], "status": status,
+                       "score": round(total,2) if visible else None, "dimensions": [round(s,2) for s in dims] if visible else None,
+                       "grade_version": max((r["version"] for r in finals), default=0), "submissions": parts})
+    return result
+
+
+def sheet_exists(eid, user):
+    return db().execute("SELECT 1 FROM sheets WHERE exam_id=? AND user_id=?", (eid, user)).fetchone()
+
+
+@bp.get("/exams/<eid>/grades")
+def grades(eid):
+    rows = rows_for(exams.manage(eid))
+    page = request.args.get("page", 1, type=int)
+    size = request.args.get("page_size", 100, type=int)
+    if page < 1 or not 1 <= size <= 100:
+        fail(422, "分页参数无效")
+    return ok({"items": rows[(page-1)*size:page*size], "total": len(rows), "page": page, "page_size": size})
+
+
+@bp.post("/exams/<eid>/grades/publish")
+def release(eid):
+    exams.lock()
+    exam = exams.manage(eid)
+    if exam["state"] != "published" or exam["end"] > now():
+        fail(409, "请在正式考试结束后公布成绩")
+    for r in db().execute("SELECT user_id FROM participants WHERE exam_id=?", (eid,)).fetchall():
+        if not sheet_exists(eid, r[0]):
+            exams.freeze(exam,r[0],True)
+    if any(r["status"] in ("待评分", "未交卷") for r in rows_for(exam)):
+        # Completed answer sheets must survive a subsequent request to publish.
+        db().commit()
+        fail(409, "仍有答卷等待评分")
+    db().execute("UPDATE exams SET published_at=COALESCE(published_at,?) WHERE id=?", (now(),eid))
+    audit("公布成绩", eid)
+    return ok(exams.exam_data(exams.exam_row(eid)))
+
+
+@bp.post("/exams/<eid>/grades/exports")
+def export_url(eid):
+    exams.manage(eid)
+    return ok({"download_url": f"/api/v1/exams/{eid}/grades/export.csv"})
+
+
+@bp.get("/exams/<eid>/grades/export.csv")
+def csv_grades(eid):
+    exam = exams.manage(eid)
+    stream = io.StringIO(newline="")
+    writer = csv.writer(stream)
+    writer.writerow(["考试","用户编号","昵称","状态","总分","D1","D2","D3","D4","D5","D6"])
+    for row in rows_for(exam):
+        cells = [json.loads(exam["config"])["title"],row["user_id"],row["nickname"],row["status"],
+                 row["score"],*(row["dimensions"] or [""]*6)]
+        writer.writerow(["'" + c if isinstance(c,str) and c.lstrip().startswith(("=","+","-","@")) else c for c in cells])
+    audit("导出成绩", eid)
+    return Response("\ufeff" + stream.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="grades-{eid}.csv"'})

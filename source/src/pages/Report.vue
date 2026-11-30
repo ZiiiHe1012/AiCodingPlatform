@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from "vue";
+import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import { downloadProject } from "../project";
@@ -10,9 +10,10 @@ import {
   defaultWeights,
   weightedScore,
   formatTime,
-  download,
 } from "../domain";
+import { platform } from "../services/platform";
 import { api, isMock } from "../services/api";
+import type { AssessmentReport } from "../services/contracts";
 const route = useRoute(),
   router = useRouter();
 const selected = computed(
@@ -30,16 +31,19 @@ const problem = computed(
 const exam = computed(() =>
   state.exams.find((e) => e.id === selected.value?.examId),
 );
+const latestReport = ref<AssessmentReport | null>(null);
+const report = computed(() => latestReport.value?.submission_id === selected.value?.id ? latestReport.value : null);
+const loadError = ref("");
 const allowed = computed(
   () =>
     selected.value &&
     (selected.value.userId === userId() || state.role !== "student"),
 );
 const released = computed(
-  () => !exam.value || exam.value.published || state.role !== "student",
+  () => report.value?.score_visible ?? (!exam.value || exam.value.personal || exam.value.published || state.role !== "student"),
 );
 const score = computed(() =>
-  selected.value?.scores
+  report.value?.score != null ? report.value.score.toFixed(2) : selected.value?.scores
     ? weightedScore(
         selected.value.scores,
         problem.value?.weights || defaultWeights,
@@ -50,8 +54,9 @@ const reviewDialog = ref(false),
   reason = ref(""),
   busy = ref(false);
 let poll: ReturnType<typeof setInterval>;
+const loading = new Set<string>();
 const reviewExpired = computed(
-  () =>
+  () => report.value ? !report.value.review_deadline || Date.now() > Date.parse(report.value.review_deadline) :
     !!selected.value &&
     Date.now() - Date.parse(selected.value.createdAt) > 48 * 3600000,
 );
@@ -78,13 +83,14 @@ const radar = computed(() =>
     .join(" "),
 );
 async function refresh() {
-  if (!selected.value) return;
+  const item = selected.value;
+  if (!item || loading.has(item.id)) return;
   if (
-    isMock &&
-    ["QUEUED", "TESTING", "AI_SCORING"].includes(selected.value.status)
+    !platform?.live && isMock &&
+    ["QUEUED", "TESTING", "AI_SCORING"].includes(item.status)
   ) {
-    const age = Date.now() - Date.parse(selected.value.createdAt);
-    selected.value.status =
+    const age = Date.now() - Date.parse(item.createdAt);
+    item.status =
       age > 7000
         ? "COMPLETED"
         : age > 3500
@@ -92,15 +98,27 @@ async function refresh() {
           : age > 1500
             ? "TESTING"
             : "QUEUED";
-    if (selected.value.status === "COMPLETED")
-      selected.value.scores = [90, 80, 80, 70, 60, 80];
-  } else if (!isMock) {
+    if (item.status === "COMPLETED")
+      item.scores = [90, 80, 80, 70, 60, 80];
+  } else if (platform?.live || !isMock) {
+    loading.add(item.id);
     try {
-      const updated = await api.submission(selected.value.id);
-      Object.assign(selected.value, updated);
+      if (platform?.live) {
+        const graded = await platform.report(item.id);
+        if (selected.value?.id !== item.id) return;
+        latestReport.value = graded;
+        if (graded.status !== item.status || graded.grade_version !== item.version ||
+            (graded.score !== null) !== Boolean(item.scores)) {
+          Object.assign(item, await api.submission(item.id));
+        }
+      } else {
+        Object.assign(item, await api.submission(item.id));
+      }
+      if (selected.value?.id === item.id) loadError.value = "";
     } catch (e) {
-      ElMessage.error((e as Error).message);
-      clearInterval(poll);
+      if (selected.value?.id === item.id) loadError.value = (e as Error).message;
+    } finally {
+      loading.delete(item.id);
     }
   }
 }
@@ -118,8 +136,11 @@ async function review() {
     busy.value = false;
   }
 }
-onMounted(() => {
+watch(() => selected.value?.id, () => {
+  loadError.value = "";
   refresh();
+}, { immediate: true });
+onMounted(() => {
   poll = setInterval(refresh, 1500);
 });
 onBeforeUnmount(() => clearInterval(poll));
@@ -172,7 +193,7 @@ onBeforeUnmount(() => clearInterval(poll));
           <code class="submission-id">{{ selected.id }}</code>
           <h2>{{ problem?.title }}</h2>
           <div class="inline-tags">
-            <span class="tag green">{{ statusNames[selected.status] }}</span
+            <span class="tag" :class="selected.status === 'COMPLETED' ? 'green' : 'orange'">{{ statusNames[selected.status] }}</span
             ><span class="tag gray">成绩 v{{ selected.version }}</span
             ><span class="muted tiny"
               >{{ formatTime(selected.createdAt) }} · 北京时间</span
@@ -184,6 +205,7 @@ onBeforeUnmount(() => clearInterval(poll));
           ><span>{{ released ? "综合得分 / 100" : "成绩尚未发布" }}</span>
         </div>
       </section>
+      <p v-if="loadError" role="status" class="notice">{{ loadError }}，正在重新获取报告。</p>
       <template v-if="selected.scores && released"
         ><div class="report-score-grid">
           <section class="panel radar-panel">
@@ -243,7 +265,7 @@ onBeforeUnmount(() => clearInterval(poll));
                   >{{ selected.scores[i] }}
                   <small
                     >/ 100 ·
-                    {{ problem?.weights[i] || defaultWeights[i] }}%</small
+                    {{ problem?.weights[i] ?? defaultWeights[i] }}%</small
                   ></b
                 >
               </div>
@@ -254,13 +276,62 @@ onBeforeUnmount(() => clearInterval(poll));
                 :color="i < 2 ? '#3a79e0' : '#8ba7d7'"
               />
             </div>
-            <div class="dimension-note">
+            <div v-if="!report || report.grading_method === 'hybrid'" class="dimension-note">
               <span class="legend-dot" />客观测试 D1–D2
               <span class="legend-dot light" /> AI 建议 D3–D6
             </div>
           </section>
         </div>
-        <section class="panel evidence-panel">
+      </template>
+      <section v-else class="panel pending-report">
+        <Icon
+          :name="selected.status === 'SYSTEM_FAILED' ? 'warning' : 'clock'"
+          :size="38"
+        />
+        <h2>
+          {{
+            !released ? "教师尚未公布本场成绩" : statusNames[selected.status]
+          }}
+        </h2>
+
+        <p v-if="released && report?.grading_note">{{ report.grading_note }}</p>
+        <div v-if="released && ['QUEUED','TESTING','AI_SCORING','ACCEPTED'].includes(selected.status)" class="pipeline">
+          <span
+            v-for="s in ['QUEUED', 'TESTING', 'AI_SCORING', 'COMPLETED']"
+            :key="s"
+            :class="{ current: selected.status === s }"
+            >{{ statusNames[s] }}</span
+          >
+        </div>
+      </section>
+      <section v-if="released && report && report.dimensions.length" class="panel evidence-panel">
+        <div class="panel-heading">
+          <h2>评分依据与改进建议</h2>
+          <span class="tag gray">{{ report.scoring_version }}</span>
+        </div>
+        <div v-if="report.ai_points != null && report.ai_points_possible != null" class="evidence-item">
+          <div>
+            <h3>AI 评阅加权得分</h3>
+            <p>D3–D6<template v-if="report.model"> · {{ report.model }}</template></p>
+          </div>
+          <b>{{ report.ai_points }} / {{ report.ai_points_possible }}</b>
+        </div>
+        <div v-for="dimension in report.dimensions" :key="dimension.id" class="evidence-item">
+          <span class="evidence-icon"><Icon :name="['D1', 'D2'].includes(dimension.id) ? 'shield' : 'sparkles'" /></span>
+          <div style="min-width: 0; overflow-wrap: anywhere">
+            <h3>{{ dimension.id }} · {{ dimensionNames[Number(dimension.id.slice(1)) - 1] }}</h3>
+            <div v-for="(entry, index) in dimension.evidence" :key="index">
+              <p>{{ entry.description }}</p>
+              <p v-if="entry.file"><code>{{ entry.file }}<template v-if="entry.line">:{{ entry.line }}</template></code></p>
+              <p v-if="entry.quote"><code>{{ entry.quote }}</code></p>
+            </div>
+            <p v-if="dimension.suggestion"><b>改进建议</b> {{ dimension.suggestion }}</p>
+          </div>
+          <b>{{ dimension.score }} / 100</b>
+        </div>
+      </section>
+      <template v-if="selected.scores && released">
+        <section v-if="!platform?.live && isMock" class="panel evidence-panel">
           <div class="panel-heading">
             <h2>评分依据与改进建议</h2>
             <span class="tag gray">rubric-v1.0</span>
@@ -335,9 +406,17 @@ onBeforeUnmount(() => clearInterval(poll));
           <div>
             <h3>成绩版本与复核</h3>
             <p>
-              题目 {{ problem?.version }} · 测试 test-v1 · 模型 course-coder-v1
-              · 提示模板 scoring-v1
+              题目 {{ problem?.version }}
+              <template v-if="report"> · {{ report.scoring_version }}<template v-if="report.model"> · 模型 {{ report.model }}</template></template>
+              <template v-else-if="!platform?.live && isMock"> · 测试 test-v1 · 模型 course-coder-v1 · 提示模板 scoring-v1</template>
             </p>
+            <details v-if="report?.provenance" class="tiny muted">
+              <summary>查看评分追溯信息</summary>
+              <p>提交代码 SHA-256 <code style="overflow-wrap:anywhere">{{ report.provenance.code_sha256 }}</code></p>
+              <p>隐藏验收版本 <code style="overflow-wrap:anywhere">{{ report.provenance.test_version }}</code></p>
+              <p>评分提示版本 <code style="overflow-wrap:anywhere">{{ report.provenance.prompt_version }}</code></p>
+              <p>量规 {{ report.provenance.rubric_version }} · 题目 {{ report.provenance.problem_version }}</p>
+            </details>
             <p class="tiny muted">
               正式成绩公布后 48 小时内可申请复核，每个成绩版本仅能申请一次。
             </p>
@@ -367,26 +446,6 @@ onBeforeUnmount(() => clearInterval(poll));
           </div>
         </section></template
       >
-      <section v-else class="panel pending-report">
-        <Icon
-          :name="selected.status === 'SYSTEM_FAILED' ? 'warning' : 'clock'"
-          :size="38"
-        />
-        <h2>
-          {{
-            !released ? "教师尚未公布本场成绩" : statusNames[selected.status]
-          }}
-        </h2>
-
-        <div class="pipeline">
-          <span
-            v-for="s in ['QUEUED', 'TESTING', 'AI_SCORING', 'COMPLETED']"
-            :key="s"
-            :class="{ current: selected.status === s }"
-            >{{ statusNames[s] }}</span
-          >
-        </div>
-      </section>
     </div>
     <el-empty v-else description="暂无可查看的提交报告"
       ><el-button type="primary" @click="router.push('/problems')"

@@ -359,7 +359,7 @@ async function submit() {
     sessionStorage.removeItem(retryStore);
     if (exam.value) {
       ElMessage.success(`过程提交 ${s.id} 已接收；最终成绩以交卷快照为准`);
-    } else ElMessage.success("项目已提交，编号 " + s.id);
+    } else router.push("/reports/" + s.id);
   } catch (e) {
     ElMessage.error((e as Error).message);
   } finally {

@@ -7,6 +7,7 @@ import type {
   ApiKey,
   Audit,
   Submission,
+  SubmissionStatus,
   Draft,
   Role,
 } from "../types";
@@ -19,14 +20,24 @@ export interface Page<T> {
 export interface AssessmentReport {
   submission_id: string;
   report_status: "pending" | "completed";
+  status: SubmissionStatus;
+  grade_version: number;
+  score_visible?: boolean;
+  grading_method?: "hybrid" | "ai_static" | "objective" | "manual" | null;
+  grading_note?: string | null;
+  model?: string | null;
+  ai_points?: number | null;
+  ai_points_possible?: number | null;
   score: number | null;
   dimensions: {
     id: string;
     score: number;
     weight: number;
-    evidence: { file?: string; line?: number; description: string }[];
+    suggestion?: string;
+    evidence: { file?: string; line?: number; quote?: string; description: string }[];
   }[];
   scoring_version: string;
+  provenance?: { code_sha256: string; problem_version: string; test_version: string; prompt_version: string; rubric_version: string } | null;
   published_at: string | null;
   review_deadline: string | null;
 }
