@@ -80,6 +80,11 @@ const routes = [
     component: () => import("./pages/Leaderboard.vue"),
     meta: { title: "排行榜" },
   },
+  {
+    path: "/admin",
+    component: () => import("./pages/Admin.vue"),
+    meta: { title: "用户与权限", roles: ["admin"] },
+  },
   { path: "/profile", redirect: "/" },
   { path: "/:pathMatch(.*)*", redirect: "/" },
 ];

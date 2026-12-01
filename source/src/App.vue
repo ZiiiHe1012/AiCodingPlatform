@@ -53,6 +53,7 @@ const management = computed(() =>
         { path: "/grades", text: "成绩与复核", icon: "graduation" },
         ...(state.role === "admin"
           ? [
+              { path: "/admin", text: "用户与权限", icon: "shield" },
 
             ]
           : []),

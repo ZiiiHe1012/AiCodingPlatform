@@ -1,40 +1,45 @@
 <script setup lang="ts">
-import { ref, computed } from "vue";
+import { ref, computed, onMounted, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { useRouter } from "vue-router";
-import { state, audit } from "../store";
+import { state } from "../store";
 import { formatTime } from "../domain";
+import { request } from "../services/api";
+import { allPages, showError } from "../services/management";
+import type { Audit, Role } from "../types";
 import Icon from "../components/Icon.vue";
-const router = useRouter(),
-  tab = ref("用户管理"),
-  search = ref("");
-const users = computed(() =>
-  state.users.filter((u) => `${u.id}${u.name}`.includes(search.value)),
-);
-async function change(id: string, mode: string) {
-  const u = state.users.find((u) => u.id === id)!;
-  if (
-    u.role === "admin" &&
-    state.users.filter((v) => v.role === "admin" && v.enabled).length === 1
-  )
-    return ElMessage.warning("禁止禁用或降级最后一个有效管理员");
+type AdminUser = { id:string; username:string; name:string; role:Role; enabled:boolean };
+const router = useRouter();
+const tab = ref("用户管理");
+const search = ref("");
+const accounts = ref<AdminUser[]>([]);
+const audits = ref<Audit[]>([]);
+const users = computed(() => {
+  const q = search.value.trim().toLowerCase();
+  return accounts.value.filter(u => (u.username + " " + u.name + " " + u.id).toLowerCase().includes(q));
+});
+async function loadUsers() {
+  try { accounts.value = await allPages<AdminUser>("/admin/users"); } catch (e) { showError(e); }
+}
+async function loadAudits() {
+  try { audits.value = await allPages<Audit>("/admin/audits"); } catch (e) { showError(e); }
+}
+async function change(id: string, mode: "role" | "status") {
+  const u = accounts.value.find(a => a.id === id);
+  if (!u) return;
   try {
     const { value } = await ElMessageBox.prompt(
-      mode === "role"
-        ? "请输入授予或撤销教师角色的原因"
-        : "请输入修改账户状态的原因",
-      "操作原因",
+      mode === "role" ? "请输入角色变更原因" : "请输入账户状态变更原因", "操作原因",
       { inputValidator: (v) => !!v.trim() || "必须填写原因" },
     );
-    if (mode === "role") u.role = u.role === "teacher" ? "student" : "teacher";
-    else u.enabled = !u.enabled;
-    audit(
-      mode === "role" ? "变更用户角色" : "变更账户状态",
-      `${u.id}：${value}`,
-    );
+    const values = mode === "role" ? {role:u.role === "teacher" ? "student" : "teacher"} : {enabled:!u.enabled};
+    await request("PATCH", "/admin/users/" + encodeURIComponent(id) + "/" + mode, {...values,reason:value.trim()});
+    await loadUsers();
     ElMessage.success("变更已保存");
-  } catch {}
+  } catch (e) { showError(e); }
 }
+onMounted(loadUsers);
+watch(tab, t => { if (t === "操作审计") void loadAudits(); });
 </script>
 <template>
   <div class="page-heading">
@@ -58,7 +63,7 @@ async function change(id: string, mode: string) {
       <el-input
         v-if="tab === '用户管理'"
         v-model="search"
-        placeholder="搜索用户编号或昵称"
+        placeholder="搜索账号、用户编号或昵称"
         style="width: 260px"
         clearable
       />
@@ -108,12 +113,12 @@ async function change(id: string, mode: string) {
               </td>
               <td>
                 <div class="button-row">
-                  <button class="text-link" @click="change(u.id, 'role')">
+                  <button class="text-link" :disabled="u.id === 'builtin-teacher' || u.id === 'builtin-admin' || u.role === 'admin'" @click="change(u.id, 'role')">
                     {{ u.role === "teacher" ? "撤销教师" : "授予教师" }}</button
                   ><button
                     class="text-link"
                     :class="u.enabled ? 'danger' : ''"
-                    @click="change(u.id, 'status')"
+                    :disabled="u.id === 'builtin-teacher' || u.id === 'builtin-admin'" @click="change(u.id, 'status')"
                   >
                     {{ u.enabled ? "禁用" : "启用" }}
                   </button>
@@ -167,7 +172,7 @@ async function change(id: string, mode: string) {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="a in state.audits" :key="a.id">
+          <tr v-for="a in audits" :key="a.id">
             <td>{{ formatTime(a.time) }}</td>
             <td>{{ a.actor }}</td>
             <td>{{ a.action }}</td>
@@ -176,7 +181,7 @@ async function change(id: string, mode: string) {
         </tbody>
       </table>
       <el-empty
-        v-if="!state.audits.length"
+        v-if="!audits.length"
         description="还没有管理操作，变更后将在这里留下记录"
     /></template>
   </section>
