@@ -4,12 +4,13 @@ import io
 import json
 import math
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 
 from flask import Blueprint, Response, g, request
 
 from . import evaluation, exams, grading
 from .ai_settings import model_options
-from .catalog import get_private_tests
+from .catalog import get_private_tests, pagination
 from .core import audit, body, db, digest, fail, files, ident, now, obj, ok, string, uid
 
 bp = Blueprint("assessments", __name__)
@@ -28,6 +29,19 @@ def init_db(conn):
       PRIMARY KEY(submission_id,version));
     CREATE TABLE IF NOT EXISTS adjustments(id TEXT PRIMARY KEY,submission_id TEXT,old_version INTEGER,
       old_scores TEXT,old_evidence TEXT,new_scores TEXT,reason TEXT,operator TEXT,created TEXT);
+    CREATE TABLE IF NOT EXISTS leaderboard_snapshots(exam_id TEXT PRIMARY KEY, data TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS leaderboard_freezes(exam_id TEXT PRIMARY KEY, data TEXT NOT NULL);
+    CREATE TRIGGER IF NOT EXISTS board_submission_update AFTER UPDATE OF scores,status,version ON submissions
+        WHEN NEW.exam_id IS NOT NULL AND NEW.kind='final'
+        BEGIN DELETE FROM leaderboard_snapshots WHERE exam_id=NEW.exam_id; END;
+    CREATE TRIGGER IF NOT EXISTS board_final_insert AFTER INSERT ON submissions
+        WHEN NEW.exam_id IS NOT NULL AND NEW.kind='final'
+        BEGIN DELETE FROM leaderboard_snapshots WHERE exam_id=NEW.exam_id; END;
+    CREATE TRIGGER IF NOT EXISTS board_review_insert AFTER INSERT ON reviews
+        BEGIN DELETE FROM leaderboard_snapshots WHERE exam_id=(SELECT exam_id FROM submissions WHERE id=NEW.submission_id); END;
+    CREATE TRIGGER IF NOT EXISTS board_name_change AFTER UPDATE OF nickname ON users
+        WHEN OLD.nickname<>NEW.nickname
+        BEGIN DELETE FROM leaderboard_snapshots WHERE exam_id IN (SELECT exam_id FROM participants WHERE user_id=NEW.id); END;
     """)
     with conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -295,8 +309,131 @@ def release(eid):
         db().commit()
         fail(409, "仍有答卷等待评分")
     db().execute("UPDATE exams SET published_at=COALESCE(published_at,?) WHERE id=?", (now(),eid))
+    if json.loads(exam["config"])["leaderboard"]:
+        board_snapshot(exam)
     audit("公布成绩", eid)
     return ok(exams.exam_data(exams.exam_row(eid)))
+
+
+def board_snapshot(exam):
+    eid = exam["id"]
+    def cached():
+        return db().execute("""SELECT data FROM leaderboard_freezes WHERE exam_id=?
+            UNION ALL SELECT data FROM leaderboard_snapshots WHERE exam_id=? LIMIT 1""", (eid,eid)).fetchone()
+
+    row = cached()
+    if row:
+        return row[0]
+    # Changes to scores, reviews and nicknames invalidate the snapshot in their own transaction.
+    exams.lock()
+    row = cached()
+    if row:
+        return row[0]
+    entries, pending = [], []
+    for r in rows_for(exam):
+        anon = digest(eid + r["user_id"])[:12]
+        if r["status"] in ("待评分","待复核"):
+            pending.append({"anonymous_id": anon, "status":r["status"]})
+        if r["status"] == "已评分":
+            entries.append({"anonymous_id": anon, "nickname": r["nickname"], "score": r["score"],
+                            "functional_score": r["dimensions"][0]})
+    entries.sort(key=lambda v: (-v["score"], -v["functional_score"], v["anonymous_id"]))
+    prev, rank = None, 0
+    for pos, v in enumerate(entries,1):
+        pair = (v["score"],v["functional_score"])
+        if pair != prev:
+            rank, prev = pos, pair
+        v["rank"] = rank
+    snapshot = obj({"updated_at": now(), "rules_version": "1", "frozen": False, "entries": entries, "pending": pending})
+    db().execute("INSERT INTO leaderboard_snapshots VALUES(?,?)", (eid, snapshot))
+    return snapshot
+
+
+def require_open_board(exam):
+    if not json.loads(exam["config"])["leaderboard"] or not exam["published_at"] or exam["end"] > now():
+        fail(403, "本场榜单尚未开放")
+
+
+@bp.put("/exams/<eid>/leaderboard/freeze")
+def freeze_board(eid):
+    exams.lock()
+    exam = exams.manage(eid)
+    require_open_board(exam)
+    frozen = body().get("frozen")
+    if type(frozen) is not bool:
+        fail(422, "请选择封榜或解封")
+    if frozen:
+        snapshot = json.loads(board_snapshot(exam))
+        if not snapshot["frozen"]:
+            snapshot.update(frozen=True, frozen_at=now())
+            db().execute("INSERT INTO leaderboard_freezes VALUES(?,?)", (eid, obj(snapshot)))
+            audit("封存榜单", eid)
+    elif db().execute("DELETE FROM leaderboard_freezes WHERE exam_id=?", (eid,)).rowcount:
+        audit("解封榜单", eid)
+    return ok({"frozen": frozen})
+
+
+@lru_cache(maxsize=8)
+def board_template(raw, public):
+    # Content keys also follow changes committed by another process and freeze/unfreeze.
+    snapshot = json.loads(raw)
+    result = {key: snapshot[key] for key in ("updated_at", "rules_version", "frozen", "frozen_at") if key in snapshot}
+    for group, fields in (("entries", ("rank", "score", "functional_score")), ("pending", ("status",))):
+        result[group] = []
+        for row in snapshot[group]:
+            visible = {key: row[key] for key in fields} if public else row
+            # Keep the two server-owned fields first. JSON escaping prevents a nickname
+            # containing this object prefix from matching the structural bytes below.
+            result[group].append({"mine": False, "anonymous_id": row["anonymous_id"], **visible})
+    return json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def board_for_viewer(exam, raw=None, public=False):
+    raw = raw if raw is not None else board_snapshot(exam)
+    # Large events are rendered without retaining their snapshots in process memory.
+    render = board_template if len(raw) <= 1024 * 1024 else board_template.__wrapped__
+    template = render(raw, public)
+    viewer = digest(exam["id"] + uid())[:12].encode("ascii")
+    marker = b'{"mine":false,"anonymous_id":"' + viewer + b'"'
+    data = template.replace(marker, marker.replace(b"false", b"true", 1))
+    envelope = b'{"code":"OK","message":"' + "成功".encode() + b'","request_id":' + obj(g.request_id).encode()
+    return Response(envelope + b',"data":' + data + b"}\n", mimetype="application/json")
+
+
+@bp.get("/exams/<eid>/leaderboard")
+def board(eid):
+    exam = db().execute("""SELECT e.id,e.config,e.owner_id,e.end,e.published_at,
+            EXISTS(SELECT 1 FROM participants WHERE exam_id=e.id AND user_id=?) AS enrolled,
+            coalesce(f.data,s.data) AS board_data
+        FROM exams e LEFT JOIN leaderboard_freezes f ON f.exam_id=e.id
+        LEFT JOIN leaderboard_snapshots s ON s.exam_id=e.id WHERE e.id=?""", (uid(), eid)).fetchone()
+    if not exam or not (exam["enrolled"] or exams.manager(exam)):
+        fail(404, "考试不存在")
+    require_open_board(exam)
+    return board_for_viewer(exam, exam["board_data"])
+
+
+PUBLIC_BOARDS = """ FROM exams WHERE state='published' AND end<=? AND published_at IS NOT NULL
+    AND json_extract(config,'$.personal')=0 AND json_extract(config,'$.leaderboard')=1
+    AND json_extract(config,'$.publicLeaderboard')=1"""
+
+
+@bp.get("/leaderboards/public")
+def list_public_boards():
+    page, size = pagination()
+    stamp = now()
+    total = db().execute("SELECT count(*)" + PUBLIC_BOARDS, (stamp,)).fetchone()[0]
+    rows = db().execute("SELECT id,json_extract(config,'$.title') AS title" + PUBLIC_BOARDS
+                        + " ORDER BY published_at DESC,id LIMIT ? OFFSET ?", (stamp, size, (page-1)*size))
+    return ok({"items": [dict(r) for r in rows], "page": page, "page_size": size, "total": total})
+
+
+@bp.get("/leaderboards/public/<eid>")
+def public_board(eid):
+    exam = db().execute("SELECT id,config" + PUBLIC_BOARDS + " AND id=?", (now(), eid)).fetchone()
+    if not exam:
+        fail(404, "没有已公布的公开赛事榜")
+    return board_for_viewer(exam, public=True)
 
 
 @bp.post("/exams/<eid>/grades/exports")

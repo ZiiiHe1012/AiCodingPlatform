@@ -33,6 +33,7 @@ const nav = [
       { path: "/problems", text: "探索题库", icon: "book", badge: "12" },
       { path: "/exams", text: "考试中心", icon: "calendar" },
       { path: "/reports", text: "学习记录", icon: "chart" },
+      { path: "/leaderboard", text: "排行榜", icon: "trophy" },
     ],
   },
   {
@@ -52,6 +53,7 @@ const management = computed(() =>
         { path: "/grades", text: "成绩与复核", icon: "graduation" },
         ...(state.role === "admin"
           ? [
+              { path: "/admin", text: "用户与权限", icon: "shield" },
 
             ]
           : []),
