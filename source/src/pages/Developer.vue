@@ -1,71 +1,54 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, onMounted } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { state, audit } from "../store";
-import { request, isMock } from "../services/api";
+import { request } from "../services/api";
+import { showError } from "../services/management";
+import type { ApiKey } from "../types";
 import Icon from "../components/Icon.vue";
-const dialog = ref(false),
-  name = ref(""),
-  expires = ref("2027-01-31"),
-  scopes = ref(["problems:read", "submissions:read"]),
-  secret = ref(""),
-  secretDialog = ref(false),
-  busy = ref(false);
+const keys = ref<ApiKey[]>([]);
+const dialog = ref(false);
+const name = ref("");
+const days = ref(30);
+const scopes = ref(["problems:read", "submissions:read", "reports:read"]);
+const secret = ref("");
+const secretDialog = ref(false);
+const busy = ref(false);
 const navigator = window.navigator;
 const expired = (value: string) => Date.parse(value) < Date.now();
+async function load() {
+  try { keys.value = await request<ApiKey[]>("GET", "/api-keys"); } catch(e) { showError(e); }
+}
 async function create() {
-  if (
-    !name.value.trim() ||
-    !scopes.value.length ||
-    !expires.value ||
-    Date.parse(expires.value) <= Date.now()
-  )
-    return ElMessage.warning("请填写名称、未来有效期并至少选择一个授权范围");
+  if (!name.value.trim() || !scopes.value.length || !Number.isInteger(days.value) || days.value < 1 || days.value > 365)
+    return ElMessage.warning("请填写名称、1 至 365 天的有效期并选择授权范围");
   busy.value = true;
   try {
-    const raw = isMock
-      ? "demo_" + crypto.randomUUID().replaceAll("-", "")
-      : (
-          await request<{ key: string }>("POST", "/api-keys", {
-            name: name.value,
-            scopes: scopes.value,
-            expires_at: expires.value,
-          })
-        ).key;
-    const id = crypto.randomUUID();
-    state.keys.push({
-      id,
-      name: name.value,
-      prefix: raw.slice(0, 10) + "…",
-      scopes: [...scopes.value],
-      expires: expires.value,
-      revoked: false,
+    const {secret: raw, ...key} = await request<ApiKey & {secret:string}>("POST", "/api-keys", {
+      name: name.value.trim(), days:days.value, scopes:scopes.value,
     });
+    keys.value = [...keys.value, key];
     secret.value = raw;
     dialog.value = false;
     secretDialog.value = true;
-    audit("创建 API 凭证", name.value);
     name.value = "";
-  } catch (e) {
-    ElMessage.error((e as Error).message);
-  } finally {
-    busy.value = false;
-  }
+  } catch (e) { showError(e); } finally { busy.value = false; }
 }
 async function revoke(id: string) {
   try {
-    await ElMessageBox.confirm(
-      "撤销后凭证立即失效，历史审计记录将保留。",
-      "撤销凭证",
-      { type: "warning" },
-    );
-    if (!isMock) await request("DELETE", "/api-keys/" + id);
-    state.keys.find((k) => k.id === id)!.revoked = true;
-    audit("撤销 API 凭证", id);
+    await ElMessageBox.confirm("撤销后凭证立即失效。", "撤销凭证", {type:"warning"});
+    await request("DELETE", "/api-keys/" + encodeURIComponent(id));
+    await load();
     ElMessage.success("凭证已撤销");
-  } catch {}
+  } catch(e) { showError(e); }
 }
-const sample = `curl -X POST /api/v1/submissions \\\n  -H "Authorization: Bearer <YOUR_API_KEY>" \\\n  -H "Idempotency-Key: practice-001" \\\n  -H "Content-Type: application/json" \\\n  -d '{"problem_version_id":"E1001@v2.0",\n       "stack":"Vue 3 / TypeScript",\n       "files":{"src/tickets.ts":"export const tickets = [];", "tests/tickets.test.ts":"import { it } from \"vitest\";", "CHANGELOG.md":"# 设计与验证"}}'`;
+async function copy(value:string) {
+  try {
+    await navigator.clipboard.writeText(value);
+    ElMessage.success("已复制");
+  } catch { ElMessage.warning("当前浏览器无法使用剪贴板，请选中文字复制"); }
+}
+onMounted(load);
+const sample = `curl -X POST ${location.origin}/api/v1/submissions \\\n  -H "Authorization: Bearer <YOUR_API_KEY>" \\\n  -H "Idempotency-Key: practice-001" \\\n  -H "Content-Type: application/json" \\\n  -d '{"problem_version_id":"E1001@v2.0",\n       "stack":"Vue 3 / TypeScript",\n       "files":{"src/tickets.ts":"export const tickets = [];", "tests/tickets.test.ts":"export {};", "CHANGELOG.md":"# 设计与验证"}}'`;
 </script>
 <template>
   <div class="page-heading">
@@ -77,15 +60,7 @@ const sample = `curl -X POST /api/v1/submissions \\\n  -H "Authorization: Bearer
   <div class="api-limits">
     <div class="panel">
       <Icon name="activity" /><b>60 <small>次 / 分钟</small></b
-      ><span>读请求上限</span>
-    </div>
-    <div class="panel">
-      <Icon name="send" /><b>10 <small>次 / 分钟</small></b
-      ><span>练习提交上限</span>
-    </div>
-    <div class="panel">
-      <Icon name="clock" /><b>5 <small>个任务</small></b
-      ><span>最多未完成提交</span>
+      ><span>每个凭证的读取上限</span>
     </div>
     <div class="panel">
       <Icon name="shield" /><b>Scope <small>授权</small></b
@@ -110,7 +85,7 @@ const sample = `curl -X POST /api/v1/submissions \\\n  -H "Authorization: Bearer
           </tr>
         </thead>
         <tbody>
-          <tr v-for="k in state.keys" :key="k.id">
+          <tr v-for="k in keys" :key="k.id">
             <td>
               <b>{{ k.name }}</b>
             </td>
@@ -140,7 +115,7 @@ const sample = `curl -X POST /api/v1/submissions \\\n  -H "Authorization: Bearer
           </tr>
         </tbody>
       </table>
-      <el-empty v-if="!state.keys.length" description="还没有 API 凭证"
+      <el-empty v-if="!keys.length" description="还没有 API 凭证"
         ><el-button @click="dialog = true">创建第一个凭证</el-button></el-empty
       >
     </div>
@@ -154,11 +129,7 @@ const sample = `curl -X POST /api/v1/submissions \\\n  -H "Authorization: Bearer
         ><button
           class="icon-btn"
           aria-label="复制 API 示例"
-          @click="
-            navigator.clipboard
-              .writeText(sample)
-              .then(() => ElMessage.success('示例已复制'))
-          "
+          @click="copy(sample)"
         >
           <Icon name="copy" :size="16" />
         </button>
@@ -185,7 +156,7 @@ const sample = `curl -X POST /api/v1/submissions \\\n  -H "Authorization: Bearer
       </div>
       <p class="tiny muted">
         统一前缀 /api/v1。响应包含 code、message、data、request_id。轮询建议从 3
-        秒开始并逐步退避。
+        秒开始并逐步退避。每个凭证每分钟最多接收 10 份新提交，同时最多有 5 份未完成提交。
       </p>
       <p class="tiny muted">
         401 未认证 · 403 无权限 · 409 状态冲突 · 429 限流 · 503 暂不可用
@@ -199,18 +170,14 @@ const sample = `curl -X POST /api/v1/submissions \\\n  -H "Authorization: Bearer
           v-model="name"
           placeholder="例如：课程练习工具"
           maxlength="40" /></el-form-item
-      ><el-form-item label="到期日期"
-        ><el-date-picker
-          v-model="expires"
-          type="date"
-          value-format="YYYY-MM-DD" /></el-form-item
+      ><el-form-item label="有效天数"><el-input-number v-model="days" :min="1" :max="365" /></el-form-item
       ><el-form-item label="授权范围"
         ><el-checkbox-group v-model="scopes"
           ><el-checkbox value="problems:read">题目读取</el-checkbox
           ><el-checkbox value="submissions:write">练习提交</el-checkbox
           ><el-checkbox value="submissions:read"
-            >状态与报告查询</el-checkbox
-          ></el-checkbox-group
+            >提交状态查询</el-checkbox
+          ><el-checkbox value="reports:read">报告查询</el-checkbox></el-checkbox-group
         ></el-form-item
       ></el-form
     ><template #footer
@@ -233,11 +200,7 @@ const sample = `curl -X POST /api/v1/submissions \\\n  -H "Authorization: Bearer
       <code>{{ secret }}</code>
     </div>
     <el-button
-      @click="
-        navigator.clipboard
-          .writeText(secret)
-          .then(() => ElMessage.success('凭证已复制'))
-      "
+      @click="copy(secret)"
       ><Icon name="copy" :size="16" />复制凭证</el-button
     >
 

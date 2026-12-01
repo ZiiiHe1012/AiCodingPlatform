@@ -3,6 +3,7 @@ import re
 import secrets
 import sqlite3
 import time
+from datetime import datetime, timezone, timedelta
 
 import click
 from flask.cli import with_appcontext
@@ -13,6 +14,7 @@ from .core import audit, body, db, digest, fail, ident, now, obj, ok, string, ui
 
 bp = Blueprint("auth", __name__)
 COOKIE = "codelab_session"
+SCOPES = {"problems:read", "submissions:write", "submissions:read", "reports:read"}
 BUILTIN_ACCOUNTS = {
     "builtin-admin": ("admin", "admin123", "超级管理员", "admin"),
     "builtin-teacher": ("teacher", "teacher123", "教师", "teacher"),
@@ -78,8 +80,39 @@ def profile(row):
 
 def authenticate():
     g.user = None
-    if request.headers.get("Authorization"):
-        fail(401, "请使用登录会话")
+    bearer = request.headers.get("Authorization")
+    if bearer:
+        if not bearer.startswith("Bearer "):
+            fail(401, "凭证格式错误")
+        key = db().execute("SELECT * FROM access_keys WHERE hash=? AND revoked=0 AND expires>?",
+                           (digest(bearer[7:]), now())).fetchone()
+        if not key:
+            fail(401, "凭证无效或已过期")
+        path = request.path.removeprefix("/api/v1")
+        scope = None
+        if request.method == "GET" and re.fullmatch(r"/problems(?:/[\w-]+)?", path):
+            scope = "problems:read"
+        elif request.method == "GET" and re.fullmatch(r"/submissions(?:/[\w-]+)?", path):
+            scope = "submissions:read"
+        elif request.method == "GET" and re.fullmatch(r"/submissions/[\w-]+/report", path):
+            scope = "reports:read"
+        elif request.method == "POST" and path == "/submissions" and not body().get("exam_id"):
+            scope = "submissions:write"
+        if scope not in json.loads(key["scopes"]):
+            fail(403, "凭证权限不足")
+        g.user = db().execute("SELECT * FROM users WHERE id=? AND enabled=1", (key["user_id"],)).fetchone()
+        if not g.user:
+            fail(401, "账户已停用")
+        if request.method == "GET":
+            minute = int(time.time() // 60)
+            limited = db().execute("""UPDATE access_keys SET calls=CASE WHEN window=? THEN calls+1 ELSE 1 END,
+                window=? WHERE id=? AND revoked=0 AND expires>? AND (window<>? OR calls<60)""",
+                                   (minute, minute, key["id"], now(), minute))
+            if not limited.rowcount:
+                fail(429, "凭证每分钟最多读取 60 次，请稍后重试")
+            db().commit()
+        g.api_key_id = key["id"]
+        return
     if request.cookies.get(COOKIE):
         g.user = db().execute("""SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id
            WHERE token=? AND expires>? AND s.revision=u.revision AND u.enabled=1""",
@@ -190,6 +223,40 @@ def password():
     replace_password(uid(), data["new_password"])
     audit("修改密码", "旧会话和 API 凭证已失效")
     return logout()
+
+
+def key_info(row):
+    return {"id": row["id"], "name": row["name"], "prefix": row["prefix"], "scopes": json.loads(row["scopes"]),
+            "expires": row["expires"], "revoked": bool(row["revoked"])}
+
+
+@bp.route("/api-keys", methods=["GET", "POST"])
+def keys():
+    if request.method == "GET":
+        return ok([key_info(r) for r in db().execute("SELECT * FROM access_keys WHERE user_id=?", (uid(),))])
+    data = body()
+    name = string(data.get("name"), "名称", 60)
+    scopes = data.get("scopes")
+    if not isinstance(scopes, list) or not scopes or any(not isinstance(s, str) or s not in SCOPES for s in scopes):
+        fail(422, "权限范围无效")
+    days = data.get("days", 30)
+    if type(days) is not int or not 1 <= days <= 365:
+        fail(422, "有效期应为 1–365 天")
+    expires = (datetime.now(timezone.utc) + timedelta(days=days)).isoformat(timespec="milliseconds")
+    secret, kid = "cl_" + secrets.token_urlsafe(32), ident("KEY")
+    db().execute("INSERT INTO access_keys(id,user_id,name,hash,prefix,scopes,expires) VALUES(?,?,?,?,?,?,?)",
+                 (kid, uid(), name, digest(secret), secret[:10], obj(scopes), expires))
+    audit("创建 API 凭证", name)
+    return ok({**key_info(db().execute("SELECT * FROM access_keys WHERE id=?", (kid,)).fetchone()), "secret": secret}, 201)
+
+
+@bp.delete("/api-keys/<kid>")
+def revoke(kid):
+    result = db().execute("UPDATE access_keys SET revoked=1 WHERE id=? AND user_id=?", (kid, uid()))
+    if not result.rowcount:
+        fail(404, "凭证不存在")
+    audit("撤销 API 凭证", kid)
+    return ok(None)
 
 
 @click.command("create-user")
