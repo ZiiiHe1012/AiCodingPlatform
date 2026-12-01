@@ -1,0 +1,122 @@
+from datetime import datetime, timedelta, timezone
+from threading import Thread
+from unittest.mock import patch
+
+from playwright.sync_api import expect, sync_playwright
+from werkzeug.serving import make_server
+
+from backend import evaluation, model_client
+from test.support import ApiTestCase
+
+
+class StudentBrowserTests(ApiTestCase):
+    def setUp(self):
+        super().setUp()
+        self.username = "browser_student"
+        self.student_client, _ = self.student(self.username)
+        server = make_server("127.0.0.1", 0, self.app, threaded=True)
+        thread = Thread(target=server.serve_forever)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join)
+        self.addCleanup(server.shutdown)
+        self.origin = f"http://127.0.0.1:{server.server_port}"
+
+        playwright = sync_playwright().start()
+        self.addCleanup(playwright.stop)
+        browser = playwright.chromium.launch(channel="chrome")
+        self.addCleanup(browser.close)
+        self.page = browser.new_page(viewport={"width": 1440, "height": 960})
+
+    def login(self):
+        self.page.goto(self.origin)
+        self.page.get_by_placeholder("输入用户名").fill(self.username)
+        self.page.get_by_placeholder("输入密码").fill("test-password")
+        self.page.get_by_role("button", name="登录", exact=True).click()
+
+    def test_login_and_refresh_problem_catalog(self):
+        self.login()
+        page = self.page
+        page.get_by_role("navigation").get_by_role("link", name="探索题库").click()
+        heading = page.get_by_role("heading", name="探索题库", exact=True)
+        expect(heading).to_be_visible()
+        task = page.get_by_role("table").get_by_role("link").first
+        expect(task).to_be_visible()
+        title = task.inner_text()
+
+        page.reload()
+        expect(page).to_have_url(self.origin + "/problems")
+        expect(heading).to_be_visible()
+        expect(page.get_by_role("table").get_by_role("link", name=title, exact=True)).to_be_visible()
+        expect(page.get_by_role("link", name=self.username)).to_be_visible()
+
+    def test_student_edits_checks_and_hands_in_the_saved_project(self):
+        room = self.request(self.teacher, "POST", "/classes", status=201, data={"name": "浏览器测试班"})
+        self.request(self.student_client, "POST", "/classes/join", data={"code": room["code"]})
+        now = datetime.now(timezone.utc)
+        exam = self.request(self.teacher, "POST", "/exams", status=201, data={
+            "title": "支付项目考试", "classId": room["id"], "problemIds": ["E1002"], "weights": [100],
+            "model": "offline", "start": (now - timedelta(minutes=5)).isoformat(),
+            "end": (now + timedelta(hours=1)).isoformat(),
+        })
+        exam_url = f"/exams/{exam['id']}"
+        self.request(self.teacher, "POST", exam_url + "/publish", data={})
+
+        self.login()
+        page = self.page
+        page.get_by_role("navigation").get_by_role("link", name="考试中心").click()
+        page.get_by_role("button", name="查看详情").click()
+        page.get_by_text("我已阅读并理解上述考试规则", exact=True).click()
+        page.get_by_role("button", name="进入考试").click()
+
+        source = "app/payments.py"
+        code = "def browser_total(items): return 0"
+        editor = page.get_by_label("项目文件编辑器")
+        editor.locator(".view-lines").click()
+        page.keyboard.press("ControlOrMeta+a")
+        page.keyboard.insert_text(code)
+        page.get_by_role("button", name="保存", exact=True).click()
+        expect(page.locator(".editor-status")).to_contain_text("已同步到服务器")
+        saved = self.request(self.student_client, "GET", exam_url + "/drafts/E1002")
+        self.assertEqual(saved["files"][source], code)
+        page.reload()
+        expect(editor.locator(".view-lines")).to_contain_text("browser_total")
+
+        page.get_by_placeholder("描述你的问题…").fill("请改为汇总输入金额。")
+        with page.expect_response(lambda r: r.url.endswith("/ai/messages") and r.request.method == "POST") as posted:
+            page.get_by_role("button", name="发送 AI 消息").click()
+        self.assertEqual(posted.value.status, 202)
+        answer = code.replace("return 0", "return sum(items)")
+        model_actions = [
+            ({"action": "edit", "file": source, "before": "return 0", "after": "return sum(items)"}, 5),
+            ({"action": "finish", "text": "请确认金额汇总的修改。"}, 5),
+        ]
+        with (self.app.app_context(),
+              patch.object(model_client, "model_options", return_value={"url": "https://model.invalid", "name": "offline"}),
+              patch.object(model_client, "chat", side_effect=model_actions)):
+            self.assertTrue(evaluation.work_once(posted.value.json()["data"]["job_id"]))
+        page.get_by_role("button", name="预览文件建议").click()
+        page.get_by_role("dialog").get_by_role("button", name="应用到 " + source).click()
+
+        with page.expect_response(lambda r: r.url.endswith("/runs") and r.request.method == "POST") as check:
+            page.get_by_role("button", name="检查项目").click()
+        self.assertEqual(check.value.status, 202)
+        with self.app.app_context(), patch.object(evaluation, "sandbox", return_value={
+            "code": 0, "output": "public checks passed", "timed_out": False,
+        }) as runner:
+            self.assertTrue(evaluation.work_once(check.value.json()["data"]["job_id"]))
+        self.assertEqual(runner.call_args.args[0][source], answer)
+        expect(page.locator(".run-output pre")).to_contain_text("public checks passed")
+
+        with page.expect_response(lambda r: r.url.endswith("/submissions") and r.request.method == "POST") as submit:
+            page.get_by_role("button", name="提交项目").click()
+        self.assertEqual(submit.value.status, 202)
+        self.assertEqual(submit.value.json()["data"]["kind"], "process")
+        page.get_by_role("button", name="交卷", exact=True).click()
+        page.get_by_role("button", name="确认交卷", exact=True).click()
+        expect(page.locator(".work-notice")).to_contain_text("交卷完成")
+        sheet = self.request(self.student_client, "GET", exam_url + "/answer-sheet")
+        self.assertEqual(sheet["drafts"]["E1002"]["files"][source], answer)
+        self.assertNotEqual(sheet["submissions"]["E1002"], submit.value.json()["data"]["id"])
+        expect(page.locator(".work-notice")).to_contain_text(sheet["receipt"])
+        expect(page.get_by_role("button", name="交卷", exact=True)).to_be_disabled()
