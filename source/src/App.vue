@@ -42,6 +42,7 @@ const nav = [
       { path: "/classes", text: "我的班级", icon: "users" },
       { path: "/banks", text: "我的题库", icon: "folder" },
       { path: "/mock", text: "个人模拟", icon: "code" },
+      { path: "/developer", text: "开放 API", icon: "key" },
     ],
   },
 ];
