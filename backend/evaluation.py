@@ -650,3 +650,102 @@ def work_once(jid=None):
         db().rollback()
     _finish(row, token, state, result, reason)
     return True
+
+
+@bp.get("/admin/tasks")
+def list_tasks():
+    require("teacher", "admin")
+    conn = db()
+    if not conn.in_transaction:
+        conn.execute("BEGIN")
+    # Only exam owners can inspect class jobs. Administrators also see practice and personal mocks.
+    scope = " FROM evaluation_jobs j"
+    bindings = []
+    if g.user["role"] != "admin":
+        scope += """ JOIN exams x ON j.exam_id=x.id WHERE x.owner_id=?
+                     AND json_extract(x.config,'$.personal')=0"""
+        bindings.append(uid())
+    updated = now()
+    timestamp = datetime.fromisoformat(updated)
+    cutoff = [(timestamp - timedelta(seconds=seconds)).isoformat(timespec="milliseconds") for seconds in (60, 180)]
+    grouped = conn.execute("SELECT j.kind,j.state,count(*) n,sum(j.updated<?) over60,sum(j.updated<?) over180"
+                           + scope + " GROUP BY j.kind,j.state", [*cutoff, *bindings])
+    counts = {state: 0 for state in STATES}
+    queued_by_kind = {"grade": 0, "ai": 0, "run": 0}
+    over60 = over180 = 0
+    for group in grouped:
+        state = public_job_state(group["state"])
+        counts[state] = counts.get(state, 0) + group["n"]
+        if state == "queued":
+            queued_by_kind[group["kind"]] += group["n"]
+            over60 += group["over60"]
+            over180 += group["over180"]
+    rows = conn.execute("""SELECT j.id,j.kind,j.state,j.user_id,j.exam_id,j.problem_id,j.submission_id,
+                                 j.created,j.updated,j.error,j.attempts,
+                                 (SELECT s.status FROM submissions s WHERE s.id=j.submission_id) AS submission_stage""" + scope
+                        + " ORDER BY j.created DESC,j.id DESC LIMIT 250", bindings)
+    items = []
+    for row in rows:
+        item = _summary(row)
+        state = item["status"]
+        stage = row["submission_stage"] if row["kind"] == "grade" else None
+        if not stage and state == "running":
+            stage = "AI_SCORING" if row["kind"] == "ai" else "TESTING"
+        item.update(stage=stage,
+                    state=state, status=STATES[state], reason=row["error"] or "",
+                    retries=max(0, row["attempts"]-1), type="code" if row["state"] == "code_error" else "system",
+                    wait=max(0, round(timestamp.timestamp() - datetime.fromisoformat(row["updated"]).timestamp())))
+        items.append(item)
+    return ok({"items": items, "total": sum(counts.values()), "counts": counts, "queued_by_kind": queued_by_kind,
+               "queued_over_60": over60, "queued_over_180": over180, "updated_at": updated,
+               "capacity": capacity.current_capacity()})
+
+
+@bp.get("/admin/monitoring/summary")
+def monitoring():
+    require("admin")
+    counts = {}
+    for stored, count in db().execute("SELECT state,count(*) FROM evaluation_jobs GROUP BY state"):
+        state = public_job_state(stored)
+        counts[state] = counts.get(state, 0) + count
+    return ok({"counts": counts, "updated_at": now()})
+
+
+@bp.post("/admin/tasks/<jid>/retry")
+@bp.post("/admin/tasks/<jid>/manual-review")
+def reset_job(jid):
+    row = _job(jid)
+    _authorize(row, management=True)
+    data = body()
+    reason = data.get("reason")
+    if not isinstance(reason, str) or not reason.strip() or len(reason) > 1000:
+        fail(400, "请填写 1–1000 字的处理原因。")
+    manual = request.path.endswith("manual-review")
+    if row["kind"] != "grade" or row["state"] not in ("failed", "review"):
+        fail(409, "仅可处理失败或待复核的正式评测任务。")
+    if not db().in_transaction:
+        db().execute("BEGIN IMMEDIATE")
+    sub = db().execute("SELECT status FROM submissions WHERE id=?", (row["submission_id"],)).fetchone()
+    if not sub or sub["status"] not in ("PENDING_REVIEW", "SYSTEM_FAILED"):
+        fail(409, "成绩已完成或评测状态已变更。")
+    if row["exam_id"]:
+        exam = db().execute("SELECT published_at,config FROM exams WHERE id=?", (row["exam_id"],)).fetchone()
+        if exam["published_at"] and not json.loads(exam["config"])["personal"]:
+            fail(409, "成绩已发布。")
+    if not manual and row["attempts"] >= 3:
+        fail(409, "已重试两次，请转人工复核。")
+    state = "review" if manual else GRADE_QUEUED
+    payload = json.loads(row["payload"])
+    if not manual:
+        payload.setdefault("rubric_version", grading.RUBRIC_VERSION)
+        payload["retry"] = row["attempts"]
+    changed = db().execute("""UPDATE evaluation_jobs SET state=?,updated=?,error=?,payload=?
+            WHERE id=? AND state=? AND attempts=?""",
+            (state, now(), reason, obj(payload), jid, row["state"], row["attempts"])).rowcount
+    if not changed:
+        fail(409, "任务状态已更改。")
+    db().execute("UPDATE submissions SET status=? WHERE id=?",
+                 ("PENDING_REVIEW" if manual else "QUEUED", row["submission_id"]))
+    _log(jid, "转人工评阅" if manual else "重新评测", reason)
+    audit("转人工评阅" if manual else "重新评测", f"{jid} {reason}")
+    return ok({"id": jid, "status": public_job_state(state)})

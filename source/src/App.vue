@@ -51,6 +51,7 @@ const management = computed(() =>
     ? []
     : [
         { path: "/exams/new", text: "组卷与发布", icon: "list" },
+        { path: "/monitor", text: "运行监控", icon: "activity" },
         { path: "/grades", text: "成绩与复核", icon: "graduation" },
         ...(state.role === "admin"
           ? [

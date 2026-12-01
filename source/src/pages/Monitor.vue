@@ -1,234 +1,107 @@
 <script setup lang="ts">
-import { ref, computed } from "vue";
+import { ref, computed, onMounted } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { audit, state } from "../store";
 import { formatTime } from "../domain";
+import { request } from "../services/api";
+import { showError, type ProcessRecord } from "../services/management";
 import Icon from "../components/Icon.vue";
-const tasks = ref(
-  JSON.parse(localStorage.getItem("codelab-tasks") || "null") || [
-    {
-      id: "JOB-1092",
-      stage: "TESTING",
-      wait: 22,
-      status: "运行中",
-      reason: "—",
-      retries: 0,
-      type: "normal",
-    },
-    {
-      id: "JOB-1093",
-      stage: "AI_SCORING",
-      wait: 75,
-      status: "排队中",
-      reason: "模型配额繁忙",
-      retries: 0,
-      type: "normal",
-    },
-    {
-      id: "JOB-1094",
-      stage: "TESTING",
-      wait: 186,
-      status: "SYSTEM_FAILED",
-      reason: "执行进程心跳丢失",
-      retries: 0,
-      type: "system",
-    },
-    {
-      id: "JOB-1095",
-      stage: "AI_SCORING",
-      wait: 192,
-      status: "SYSTEM_FAILED",
-      reason: "模型响应格式不合格",
-      retries: 2,
-      type: "system",
-    },
-    {
-      id: "JOB-1096",
-      stage: "TESTING",
-      wait: 8,
-      status: "运行错误",
-      reason: "用户代码：IndexError",
-      retries: 0,
-      type: "code",
-    },
-  ],
-);
-const updated = ref(new Date().toISOString()),
-  tab = ref("全部任务");
-const filtered = computed(() =>
-  tasks.value.filter(
-    (t: any) => tab.value === "全部任务" || t.stage === tab.value,
-  ),
-);
-async function retry(t: any) {
-  try {
-    const { value } = await ElMessageBox.prompt(
-      t.retries >= 2
-        ? "已达到重试上限，请填写转人工处理说明"
-        : "重试沿用原题目、模型与量规版本，请填写原因",
-      "处理失败任务",
-      { inputValidator: (v) => !!v.trim() || "必须填写原因" },
-    );
-    if (t.retries >= 2) t.status = "PENDING_REVIEW";
-    else {
-      t.retries++;
-      t.status = "排队中";
-      t.wait = 0;
-    }
-    audit(
-      t.status === "PENDING_REVIEW" ? "任务转人工" : "重试测评任务",
-      `${t.id}：${value}`,
-    );
-    localStorage.setItem("codelab-tasks", JSON.stringify(tasks.value));
-    updated.value = new Date().toISOString();
-    ElMessage.success("任务已更新");
-  } catch {}
+
+interface Task {
+  id: string; kind: "grade" | "ai" | "run"; state: string; status: string; stage:string | null; user_id: string;
+  problem_id: string; submission_id: string | null; reason: string; retries: number;
+  created_at: string; updated_at: string; wait: number;
 }
+interface Pool { limit:number; available:number; in_use:number; waiting:number }
+interface MonitorSnapshot {
+  items:Task[]; total:number; updated_at:string; counts:Record<string,number>;
+  queued_over_60:number; queued_over_180:number; queued_by_kind:Record<Task["kind"],number>;
+  capacity: {code:Pool; model:Pool};
+}
+const snapshot = ref<MonitorSnapshot>();
+const tasks = ref<Task[]>([]);
+const tab = ref("all");
+const busy = ref(false);
+const selected = ref<ProcessRecord | null>(null);
+const detailOpen = ref(false);
+const labels = {grade: "提交评测", ai: "Agent 作答", run: "公开测试"};
+const filtered = computed(() => tasks.value.filter(t => tab.value === "all" || t.kind === tab.value));
+const counts = computed(() => [
+  {name:"当前排队",value:snapshot.value?.counts.queued,icon:"clock"},
+  {name:"正在运行",value:snapshot.value?.counts.running,icon:"activity"},
+  {name:"系统失败",value:snapshot.value?.counts.failed,icon:"warning"},
+  {name:"待人工处理",value:snapshot.value?.counts.review,icon:"list"},
+]);
+async function refresh() {
+  busy.value = true;
+  try {
+    const data = await request<MonitorSnapshot>("GET", "/admin/tasks");
+    tasks.value = data.items;
+    snapshot.value = data;
+  } catch (e) { showError(e); } finally { busy.value = false; }
+}
+async function handle(task:Task) {
+  const manual = task.retries >= 2;
+  try {
+    const {value} = await ElMessageBox.prompt(
+      manual ? "请填写转入人工处理的原因" : "请填写重新评测的原因", manual ? "转人工处理" : "重新评测",
+      {inputValidator:(v) => !!v.trim() || "必须填写原因"});
+    await request("POST", "/admin/tasks/" + encodeURIComponent(task.id) + (manual ? "/manual-review" : "/retry"), {reason:value.trim()});
+    await refresh();
+    ElMessage.success(manual ? "已转人工处理" : "已重新加入队列");
+  } catch (e) { showError(e); }
+}
+async function detail(task:Task) {
+  try {
+    selected.value = await request<ProcessRecord>("GET", "/jobs/" + encodeURIComponent(task.id));
+    detailOpen.value = true;
+  } catch(e) { showError(e); }
+}
+onMounted(refresh);
 </script>
 <template>
   <div class="page-heading">
-    <div>
-      <h1>队列与测评服务</h1>
-    </div>
-    <el-button
-      @click="
-        updated = new Date().toISOString();
-        ElMessage.success('已刷新');
-      "
-      ><Icon name="refresh" :size="16" />刷新快照</el-button
-    >
+    <h1>队列与测评服务</h1>
+    <el-button :loading="busy" @click="refresh"><Icon name="refresh" :size="16"/>刷新快照</el-button>
   </div>
-  <div class="monitor-notice">
-    <Icon name="warning" /><span>2 个任务等待超过 180 秒</span
-    ><span class="tag orange">队列告警</span>
+  <div v-if="snapshot?.queued_over_60" class="monitor-notice"><Icon name="clock"/>
+    <span>{{ snapshot.queued_over_60 }} 个任务已等待超过 60 秒<span v-if="snapshot.queued_over_180">，其中 {{ snapshot.queued_over_180 }} 个超过 180 秒</span></span>
   </div>
   <div class="stats-grid">
-    <div
-      v-for="s in [
-        { label: '测试队列', value: 8, unit: '个任务', icon: 'terminal' },
-        { label: 'AI 评分队列', value: 12, unit: '个任务', icon: 'sparkles' },
-        { label: '执行槽位', value: '6 / 8', unit: '已使用', icon: 'activity' },
-        {
-          label: '系统失败',
-          value: tasks.filter((t: any) => t.status === 'SYSTEM_FAILED').length,
-          unit: '待处理',
-          icon: 'warning',
-        },
-      ]"
-      :key="s.label"
-      class="stat-card"
-    >
-      <div class="stat-top">
-        <span>{{ s.label }}</span
-        ><span class="icon-tile"><Icon :name="s.icon" /></span>
-      </div>
-      <div class="stat-number">
-        {{ s.value }} <small>{{ s.unit }}</small>
-      </div>
+    <div v-for="c in counts" :key="c.name" class="stat-card">
+      <div class="stat-top"><span>{{ c.name }}</span><Icon :name="c.icon"/></div><div class="stat-number">{{ c.value ?? "—" }}</div>
     </div>
   </div>
-  <div class="monitor-service-grid">
-    <section class="panel form-panel">
-      <div class="panel-heading no-padding">
-        <h2>执行资源</h2>
-        <span class="tag green">在线</span>
-      </div>
-      <div class="resource-bar"><span>CPU 使用率</span><b>62%</b></div>
-      <el-progress :percentage="62" :show-text="false" :stroke-width="7" />
-      <div class="resource-bar"><span>内存使用率</span><b>48%</b></div>
-      <el-progress :percentage="48" :show-text="false" :stroke-width="7" />
-    </section>
-    <section class="panel form-panel">
-      <div class="panel-heading no-padding">
-        <h2>模型服务</h2>
-        <span class="tag orange">繁忙</span>
-      </div>
-      <div class="model-meta">
-        <b>course-coder-v1</b><span>固定模型 · 禁止静默切换</span>
-      </div>
-      <div class="resource-bar"><span>共享预算使用</span><b>68%</b></div>
-      <el-progress
-        :percentage="68"
-        :show-text="false"
-        :stroke-width="7"
-        color="#d69b43"
-      />
-    </section>
-  </div>
+  <section v-if="snapshot" class="panel">
+    <div class="panel-heading"><div><h2>平台并发容量</h2>
+      <p>空闲代码执行槽 {{ snapshot.capacity.code.available }} / {{ snapshot.capacity.code.limit }}，等待获取 {{ snapshot.capacity.code.waiting }} · 空闲模型调用槽 {{ snapshot.capacity.model.available }} / {{ snapshot.capacity.model.limit }}，等待获取 {{ snapshot.capacity.model.waiting }}</p>
+    </div></div>
+  </section>
   <section class="panel">
     <div class="panel-heading">
-      <h2>任务队列</h2>
-      <el-radio-group v-model="tab" size="small"
-        ><el-radio-button value="全部任务" /><el-radio-button value="TESTING"
-          >代码测试</el-radio-button
-        ><el-radio-button value="AI_SCORING"
-          >AI 评分</el-radio-button
-        ></el-radio-group
-      >
+      <div><h2>最近任务</h2><p v-if="snapshot" class="muted tiny">更新于 {{ formatTime(snapshot.updated_at) }} · 共 {{ snapshot.total }} 项，仅列最近 250 项</p>
+        <p v-if="snapshot" class="muted tiny">排队中的提交评测 {{ snapshot.queued_by_kind.grade }} · 公开测试 {{ snapshot.queued_by_kind.run }} · Agent 作答 {{ snapshot.queued_by_kind.ai }}</p></div>
+      <el-radio-group v-model="tab" size="small">
+        <el-radio-button value="all">全部任务</el-radio-button>
+        <el-radio-button v-for="(label, kind) in labels" :key="kind" :value="kind">{{ label }}</el-radio-button>
+      </el-radio-group>
     </div>
-    <div class="table-scroll">
-      <table>
-        <thead>
-          <tr>
-            <th>任务编号</th>
-            <th>阶段</th>
-            <th>耗时 / 等待</th>
-            <th>状态</th>
-            <th>异常原因</th>
-            <th>重试次数</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="t in filtered" :key="t.id">
-            <td class="mono">{{ t.id }}</td>
-            <td>
-              <span class="tag gray">{{ t.stage }}</span>
-            </td>
-            <td
-              :class="
-                t.wait > 180 ? 'danger' : t.wait > 60 ? 'warning-text' : ''
-              "
-            >
-              {{ t.wait }} 秒{{
-                t.wait > 180 ? " · 告警" : t.wait > 60 ? " · 繁忙" : ""
-              }}
-            </td>
-            <td>{{ t.status }}</td>
-            <td>{{ t.reason }}</td>
-            <td>{{ t.retries }} / 2</td>
-            <td>
-              <button
-                v-if="t.status === 'SYSTEM_FAILED'"
-                class="text-link"
-                @click="retry(t)"
-              >
-                {{ t.retries >= 2 ? "转人工" : "重试" }}</button
-              ><span v-else class="muted tiny">{{
-                t.type === "code" ? "代码错误不重试" : "—"
-              }}</span>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <div class="table-footer">
-      <span>更新于 {{ formatTime(updated) }}</span>
-    </div>
+    <div class="table-scroll"><table>
+      <thead><tr><th>任务编号</th><th>类型</th><th>学生 / 题目</th><th>最近变更</th><th>状态</th><th>原因</th><th>操作</th></tr></thead>
+      <tbody><tr v-for="t in filtered" :key="t.id">
+        <td class="mono">{{ t.id }}</td><td>{{ labels[t.kind] }}</td><td>{{ t.user_id }} / {{ t.problem_id }}</td>
+        <td>{{ formatTime(t.updated_at) }}</td><td>{{ t.status }}<small v-if="t.state === 'running' && t.stage" class="table-sub">{{ t.stage === 'AI_SCORING' ? '模型调用' : '执行测试' }}</small></td><td>{{ t.reason || '—' }}</td>
+        <td><button class="text-link" @click="detail(t)">过程记录</button>
+          <button v-if="t.kind === 'grade' && (t.state === 'failed' || (t.state === 'review' && t.retries < 2))" class="text-link" @click="handle(t)">{{ t.retries >= 2 ? '转人工' : '重评' }}</button>
+          <router-link v-if="t.submission_id" :to="'/reports/' + t.submission_id">成绩报告</router-link></td>
+      </tr></tbody>
+    </table><el-empty v-if="!filtered.length" description="暂无任务"/></div>
   </section>
-  <section
-    v-if="state.audits.some((a) => /任务/.test(a.action))"
-    class="panel form-panel"
-  >
-    <h2>处理审计</h2>
-    <div
-      v-for="a in state.audits.filter((a) => /任务/.test(a.action))"
-      :key="a.id"
-      class="audit-line"
-    >
-      <span>{{ formatTime(a.time) }}</span
-      ><b>{{ a.action }}</b
-      ><span>{{ a.reason }}</span>
-    </div>
-  </section>
+  <el-dialog v-model="detailOpen" title="任务过程记录" width="680px">
+    <template v-if="selected"><p>{{ selected.user_id }} · {{ selected.problem_id }} · {{ labels[selected.kind] }}</p>
+      <div v-for="(e,i) in selected.events" :key="i" class="audit-line">
+        <span>{{ formatTime(e.at) }}</span><b>{{ e.event }}</b><span>{{ e.detail }}</span>
+      </div>
+      <el-empty v-if="!selected.events.length" description="暂无操作记录"/>
+    </template>
+  </el-dialog>
 </template>

@@ -90,6 +90,11 @@ const routes = [
     component: () => import("./pages/Developer.vue"),
     meta: { title: "开放 API" },
   },
+  {
+    path: "/monitor",
+    component: () => import("./pages/Monitor.vue"),
+    meta: { title: "运行监控", roles: ["teacher","admin"] },
+  },
   { path: "/profile", redirect: "/" },
   { path: "/:pathMatch(.*)*", redirect: "/" },
 ];
