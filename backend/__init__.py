@@ -21,6 +21,7 @@ from . import capacity
 @contextmanager
 def background_tasks(app, workers, model_slots):
     """Run the durable queue, exam clock, workspace maintenance and backups together."""
+    from . import backups
     capacity.configure(app, workers, model_slots)
     stop = threading.Event()
 
@@ -35,7 +36,7 @@ def background_tasks(app, workers, model_slots):
             if not worked:
                 stop.wait(interval)
 
-    actions = [(exams.close_next_due, .75), (exam_sandboxes.maintain_one, .75)]
+    actions = [(exams.close_next_due, .75), (exam_sandboxes.maintain_one, .75), (backups.maintain, 60)]
     actions.extend([(evaluation.work_once, .75)] * (workers + model_slots))
     threads = []
     try:
@@ -53,6 +54,7 @@ def background_tasks(app, workers, model_slots):
 
 
 def create_app(config=None):
+    from . import backups
     root = Path(__file__).resolve().parent.parent
     app = Flask(__name__, static_folder=None, instance_path=str(root / "instance"))
     app.config.from_mapping(DATABASE=os.environ.get("CODELAB_DATABASE", str(root / "instance/codelab.sqlite3")),
@@ -149,6 +151,7 @@ def create_app(config=None):
         return response
 
     evaluation.init_app(app)
+    backups.init_app(app)
     app.cli.add_command(auth.create_user_command)
 
     @app.cli.command("serve")
