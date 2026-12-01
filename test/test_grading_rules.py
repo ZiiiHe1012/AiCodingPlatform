@@ -1,0 +1,68 @@
+import json
+import unittest
+from unittest.mock import patch
+
+from werkzeug.exceptions import UnprocessableEntity
+
+from backend import assessments, exams, grading
+
+
+class WeightTests(unittest.TestCase):
+    def test_pinned_and_legacy_references_share_the_same_problem_weight(self):
+        config = {"problemIds": ["A@v2.0", "B", "A"], "weights": [25, 40, 35]}
+        self.assertEqual(exams.problem_weights(config), {"A": 60, "B": 40})
+
+    def test_six_dimension_total_uses_each_percentage(self):
+        scores = [100, 80, 60, 40, 20, 0]
+        self.assertEqual(assessments.weighted(scores, [40, 20, 15, 15, 5, 5]), 72)
+
+    def test_exam_weights_must_be_positive_and_total_one_hundred(self):
+        self.assertEqual(exams.weights([37.5, 62.5], 2), [37.5, 62.5])
+        for weights in ([50, 49], [0, 100], [-1, 101], [True, 99], [100]):
+            with self.subTest(weights=weights), self.assertRaises(UnprocessableEntity):
+                exams.weights(weights, 2)
+
+
+class ObjectiveScoreTests(unittest.TestCase):
+    def test_only_matching_output_with_a_successful_exit_counts(self):
+        cases = [{"dimension": dim, "module": "main", "function": "double",
+                  "args": [n], "expected": 2 * n}
+                 for n, dim in enumerate(("D1", "D1", "D2", "D2"), start=1)]
+        outputs = [
+            {"code": 0, "output": "2"},
+            {"code": 0, "output": "5"},
+            {"code": 1, "output": "6"},
+            {"code": 0, "output": "no result"},
+        ]
+        with patch.object(grading, "sandbox", side_effect=outputs):
+            rows = grading.objective_scores({}, {"weights": [40, 15, 15, 10, 10, 10]},
+                                            {"cases.json": json.dumps(cases)}, lambda: None)
+        self.assertEqual([(r["id"], r["score"], r["weight"]) for r in rows],
+                         [("D1", 50, 40), ("D2", 0, 15)])
+
+
+class RubricTests(unittest.TestCase):
+    def setUp(self):
+        self.project = {"main.py": "def double(n):\n    return 2 * n\n"}
+        self.weights = [40, 15, 15, 10, 10, 10]
+        self.rows = [{
+            "id": dim, "score": 100, "criteria": {first: 75, second: 50},
+            "suggestion": "增加零值用例。",
+            "evidence": [{"file": "main.py", "line": 2, "quote": "return 2 * n",
+                          "description": "返回输入的两倍。"}],
+        } for dim, first, second in [
+            ("D3", "clarity", "structure"), ("D4", "design", "efficiency"),
+            ("D5", "coverage", "assertions"), ("D6", "rationale", "verification"),
+        ]]
+
+    def test_server_scores_criteria_even_if_the_model_claims_full_marks(self):
+        result = grading.validate_rubric({"dimensions": self.rows}, self.project, self.weights,
+                                         require_criteria=True)
+        self.assertEqual([(r["id"], r["score"]) for r in result],
+                         [("D3", 62.5), ("D4", 65), ("D5", 65), ("D6", 62.5)])
+
+    def test_evidence_must_quote_the_referenced_line(self):
+        self.rows[0]["evidence"][0]["line"] = 1
+        with self.assertRaises(ValueError):
+            grading.validate_rubric({"dimensions": self.rows}, self.project, self.weights,
+                                    require_criteria=True)

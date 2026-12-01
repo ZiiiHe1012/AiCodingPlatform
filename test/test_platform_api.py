@@ -1,0 +1,55 @@
+from unittest.mock import patch
+
+from backend import evaluation
+from test.support import ApiTestCase
+
+
+class PlatformApiTests(ApiTestCase):
+    def test_admin_can_requeue_a_failed_grade_only_once(self):
+        student, _ = self.student("queue_student")
+        admin = self.login_builtin("builtin-admin")
+        submission = self.request(
+            student, "POST", "/submissions", status=202,
+            data={"problem_version_id": "E1001", "files": {"notes.txt": "practice"}},
+            headers={"Idempotency-Key": "queue-test-submission"},
+        )
+        tasks = self.request(admin, "GET", "/admin/tasks")
+        job, = tasks["items"]
+        self.assertEqual(job["submission_id"], submission["id"])
+        self.assertEqual(job["state"], "queued")
+
+        with self.app.app_context(), patch.object(
+            evaluation, "_grade", side_effect=evaluation.ServiceFault("评分服务暂不可用")
+        ):
+            self.assertTrue(evaluation.work_once(job["id"]))
+
+        job_path = f"/jobs/{job['id']}"
+        retry_path = f"/admin/tasks/{job['id']}/retry"
+        submission_path = f"/submissions/{submission['id']}"
+        reason = {"reason": "评分服务已恢复"}
+        self.assertEqual(self.request(admin, "GET", job_path)["status"], "failed")
+        self.assertEqual(self.request(student, "GET", submission_path)["status"], "SYSTEM_FAILED")
+        self.request(student, "POST", retry_path, data=reason, status=403)
+        self.request(admin, "POST", retry_path, data=reason)
+        self.request(admin, "POST", retry_path, data=reason, status=409)
+
+        job = self.request(admin, "GET", job_path)
+        self.assertEqual(job["status"], "queued")
+        self.assertEqual(self.request(student, "GET", submission_path)["status"], "QUEUED")
+        retries = [event["detail"] for event in job["events"] if event["event"] == "重新评测"]
+        self.assertEqual(retries, [reason["reason"]])
+
+    def test_read_only_practice_key_stops_working_after_revocation(self):
+        student, _ = self.student("key_student")
+        key = self.request(
+            student, "POST", "/api-keys", status=201,
+            data={"name": "读取题目", "scopes": ["problems:read"]},
+        )
+        bearer = {"Authorization": f"Bearer {key['secret']}"}
+        listed, = self.request(student, "GET", "/api-keys")
+        self.assertEqual(listed["id"], key["id"])
+        self.assertNotIn("secret", listed)
+        self.request(self.client, "GET", "/problems", headers=bearer)
+        self.request(self.client, "GET", "/users/me", headers=bearer, status=403)
+        self.request(student, "DELETE", f"/api-keys/{key['id']}")
+        self.request(self.client, "GET", "/problems", headers=bearer, status=401)
