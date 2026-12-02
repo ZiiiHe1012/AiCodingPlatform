@@ -10,6 +10,43 @@ const HEIGHT = 600;
 const controls = 'button,input:not([type="hidden"]):not([type="password"]):not([type="file"]),textarea,select,a[href]';
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+// These functions run inside the isolated preview browser.
+function styleUnstyledTickets() {
+  if (document.styleSheets.length || document.adoptedStyleSheets.length || document.querySelector('[style]')) return;
+  const style = document.createElement('style');
+  style.textContent = `@layer preview {
+    * { box-sizing: border-box }
+    body { margin: 0; padding: 24px; background: #f3f6fa; color: #253447; font: 15px/1.55 system-ui, sans-serif }
+    main { max-width: 56rem; margin: auto; padding: 24px; border: 1px solid #d9e2ec; border-radius: 12px; background: white }
+    h1, h2 { margin: 0 0 12px; line-height: 1.3 }
+    h1 { font-size: 24px } h2 { font-size: 18px }
+    ul { list-style: none; padding: 0 } li + li { margin-top: 6px }
+    section { margin-top: 20px; padding-top: 16px; border-top: 1px solid #d9e2ec }
+    button, input, select, textarea { max-width: 100%; padding: 6px 10px; border: 1px solid #b4c3d3; border-radius: 6px; background: white; color: inherit; font: inherit }
+    button { background: #edf3ff; color: #214d91; cursor: pointer }
+    :focus-visible { outline: 2px solid #285cc5; outline-offset: 2px }
+  }`;
+  document.head.append(style);
+}
+
+function describePage(elements) {
+  function visibleRect(e) {
+    const bounds = e.getBoundingClientRect();
+    const x = Math.max(0, bounds.left), y = Math.max(0, bounds.top);
+    const width = Math.min(innerWidth, bounds.right) - x, height = Math.min(innerHeight, bounds.bottom) - y;
+    if (width <= 0 || height <= 0 || !e.checkVisibility({checkOpacity:true, checkVisibilityCSS:true})) return null;
+    if (!e.contains(document.elementFromPoint(x + width / 2, y + height / 2))) return null;
+    return {x, y, width, height};
+  }
+  return {text: document.body.innerText.slice(0,1400), controls: elements.slice(0,60).map((e,index) => ({
+    index, rect: visibleRect(e),
+    label: (e.getAttribute('aria-label') || e.labels?.[0]?.innerText || e.innerText || e.placeholder || e.name || e.type || e.tagName).trim().slice(0,90),
+    kind: e.tagName === 'SELECT' ? 'select' : (['TEXTAREA','INPUT'].includes(e.tagName) && !['button','submit','reset','checkbox','radio'].includes(e.type) ? 'input' : 'button'),
+    inputType: e.type || 'text', value: String(e.value || '').slice(0,500),
+    options: e.tagName === 'SELECT' ? Array.from(e.options).slice(0,60).map(o => ({value:o.value.slice(0,500), label:o.text.slice(0,90)})) : []
+  }))};
+}
+
 function devTools(child) {
   let sequence = 0;
   let buffer = Buffer.alloc(0);
@@ -104,6 +141,7 @@ async function main() {
     }
     if (!ready) throw new Error('网页在限时内未能加载。');
     await delay(100);
+    if (problem_id === 'E1001') await evaluate('(' + styleUnstyledTickets + ')()');
     const find='Array.from(document.querySelectorAll('+JSON.stringify(controls)+')).filter(e=>e.getClientRects().length && !e.disabled)';
     for(const act of actions) {
       if(!Number.isInteger(act.index)||act.index<0||act.index>=60) throw new Error('预览控件无效。');
@@ -116,7 +154,7 @@ async function main() {
       if(!await evaluate(expr+op+'return true;})()')) throw new Error('预览控件已更改，请重置后再操作。');
       await delay(180);
     }
-    const metadata=await evaluate('(()=>({text:document.body.innerText.slice(0,1400),controls:'+find+'.slice(0,60).map((e,index)=>({index,label:(e.getAttribute("aria-label")||e.labels?.[0]?.innerText||e.innerText||e.placeholder||e.name||e.type||e.tagName).trim().slice(0,90),kind:e.tagName==="SELECT"?"select":(["TEXTAREA","INPUT"].includes(e.tagName)&&!["button","submit","reset","checkbox","radio"].includes(e.type)?"input":"button"),inputType:e.type||"text",value:String(e.value||"").slice(0,500),options:e.tagName==="SELECT"?Array.from(e.options).slice(0,60).map(o=>({value:o.value.slice(0,500),label:o.text.slice(0,90)})):[]}))}))()');
+    const metadata=await evaluate('(' + describePage + ')(' + find + ')');
     const screenshot=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
     if(screenshot.data.length>1600000) throw new Error('预览图像过大，请简化页面。');
     process.stdout.write(JSON.stringify({width:WIDTH,height:HEIGHT,image:screenshot.data,...metadata}));
