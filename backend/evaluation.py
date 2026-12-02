@@ -227,6 +227,9 @@ def job_detail(jid):
     row = _job(jid)
     _authorize(row, management=row["kind"] == "grade")
     result = json.loads(row["result"] or "{}")
+    # Older runs may still contain terminal colors in their saved output.
+    if row["kind"] == "run" and "message" in result:
+        result["message"] = click.unstyle(result["message"])
     return ok({**_summary(row), "result": result, "events": _events(jid)})
 
 
@@ -310,7 +313,9 @@ def _terminal(project, problem, command, check, workspace=None):
         command = problem.get("commands", {}).get("test") or "python -m pytest -q"
     # Shell parsing and execution take place exclusively within the disposable container.
     identity = {"user_id": workspace["user_id"], "exam_id": workspace["exam_id"]} if workspace else None
-    return sandbox(project, {"action": "command", "argv": ["/bin/sh", "-c", command]}, problem, check, workspace=identity)
+    result = sandbox(project, {"action": "command", "argv": ["/bin/sh", "-c", command]}, problem, check, workspace=identity)
+    result["output"] = click.unstyle(result["output"])
+    return result
 
 
 class QuotaFault(ServiceFault):

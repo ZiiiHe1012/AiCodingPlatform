@@ -14,6 +14,7 @@ export interface SandboxAction { index: number; kind: "click" | "fill"; value?: 
 export interface SandboxPreview {
   version: number; width: number; height: number; image: string; text: string;
   controls: { index: number; label: string; kind: "button" | "input" | "select"; value: string;
+              rect?: {x: number; y: number; width: number; height: number} | null;
               inputType: string; options: {value:string; label:string}[] }[];
 }
 export interface JobProgress {

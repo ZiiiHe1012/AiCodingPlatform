@@ -13,6 +13,8 @@ from flask import current_app, has_app_context
 
 from .capacity import slot
 
+DEFAULT_RUNNER_IMAGE = "codelab-runner:3"
+
 
 class ServiceFault(Exception):
     """An infrastructure fault must never count as a failed student test."""
@@ -102,7 +104,7 @@ def _acquire(docker, name, image):
 def ensure_workspace(user_id, exam_id):
     """Start or reattach to a trusted user's exam container. Safe to call concurrently."""
     return _acquire(_docker(), _workspace_name(user_id, exam_id),
-                    os.environ.get("CODELAB_RUNNER_IMAGE", "codelab-runner:2"))
+                    os.environ.get("CODELAB_RUNNER_IMAGE", DEFAULT_RUNNER_IMAGE))
 
 
 def release_workspace(user_id, exam_id):
@@ -137,7 +139,7 @@ def _execute(project, instruction, problem, checkpoint, *, workspace=None):
     preview = instruction["action"] == "preview"
     seconds = max(40 if preview else 1, min(int(limits.get("timeout", 30)), 120))
     memory = str(max(512 if preview else 64, min(int(limits.get("memory", 256)), 1024))) + "m"
-    image = os.environ.get("CODELAB_RUNNER_IMAGE", "codelab-runner:2")
+    image = os.environ.get("CODELAB_RUNNER_IMAGE", DEFAULT_RUNNER_IMAGE)
     serialized = json.dumps({"project": project, "runtime": runtime, "instruction": instruction},
                             ensure_ascii=True, allow_nan=False).encode()
     checkpoint()

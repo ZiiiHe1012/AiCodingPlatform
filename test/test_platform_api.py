@@ -5,6 +5,25 @@ from test.support import ApiTestCase
 
 
 class PlatformApiTests(ApiTestCase):
+    def test_command_and_project_check_return_plain_text(self):
+        student, _ = self.student("terminal_student")
+        colored = "\x1b[1m\x1b[46m RUN \x1b[49m\x1b[22m\n\x1b[32m✓\x1b[39m 中文 [2]"
+        for command, code in ((None, 0), ("npm test", 1)):
+            with self.subTest(command=command):
+                data = {"problem_version_id": "E1001", "files": {"notes.txt": "practice"}, "command": command}
+                with patch.object(evaluation, "sandbox", return_value={"code": code, "output": colored, "timed_out": False}):
+                    run = self.request(student, "POST", "/runs", data=data)
+                expected = f"退出码 {code}\n RUN \n✓ 中文 [2]"
+                self.assertEqual(run["message"], expected)
+                self.assertEqual(run["exit_code"], code)
+                with self.app.app_context():
+                    conn = evaluation.db()
+                    conn.execute("UPDATE evaluation_jobs SET result=json_set(result,'$.message',?) WHERE id=?",
+                                 (f"退出码 {code}\n{colored}", run["job_id"]))
+                    conn.commit()
+                saved = self.request(student, "GET", f"/jobs/{run['job_id']}")
+                self.assertEqual(saved["result"]["message"], expected)
+
     def test_admin_can_requeue_a_failed_grade_only_once(self):
         student, _ = self.student("queue_student")
         admin = self.login_builtin("builtin-admin")
