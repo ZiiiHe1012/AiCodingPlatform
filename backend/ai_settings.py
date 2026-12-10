@@ -7,6 +7,7 @@ from flask import Blueprint, has_app_context, make_response, render_template, re
 from .core import audit, body, db, fail, ok, require
 
 bp = Blueprint("ai_settings", __name__)
+AGENT_STRENGTHS = ("low", "medium", "high")
 
 
 def init_db(conn):
@@ -29,12 +30,33 @@ def init_db(conn):
             max_steps TEXT
         )
     """)
+    conn.execute("""CREATE TABLE IF NOT EXISTS agent_strength_settings (
+        id INTEGER PRIMARY KEY CHECK(id=1), strength TEXT NOT NULL CHECK(strength IN ('low','medium','high')))""")
 
 
 def agent_max_steps():
     """Return the configured per-workflow step limit, or None for unlimited."""
     row = db().execute("SELECT max_steps FROM agent_workflow_settings WHERE id=1").fetchone()
     return int(row["max_steps"]) if row and row["max_steps"] is not None else None
+
+
+def agent_strength():
+    row = db().execute("SELECT strength FROM agent_strength_settings WHERE id=1").fetchone()
+    return row["strength"] if row else "high"
+
+
+@bp.route("/api/v1/settings/agent-strength", methods=["GET", "PUT"])
+def strength_settings():
+    require("teacher", "admin")
+    if request.method == "PUT":
+        data = body()
+        if set(data) != {"strength"} or data["strength"] not in AGENT_STRENGTHS:
+            fail(422, "请选择低、中、高三档中的一档。")
+        strength = data["strength"]
+        db().execute("""INSERT INTO agent_strength_settings(id,strength) VALUES(1,?)
+            ON CONFLICT(id) DO UPDATE SET strength=excluded.strength""", (strength,))
+        audit("更新 AI 辅助强度上限", {"low": "低档", "medium": "中档", "high": "高档"}[strength])
+    return ok({"strength": agent_strength()})
 
 
 @bp.route("/api/v1/settings/agent-workflow", methods=["GET", "PUT"])
