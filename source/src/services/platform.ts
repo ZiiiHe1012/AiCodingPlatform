@@ -4,7 +4,7 @@ import type { api, ApiError } from "./api";
 import type { state } from "../store";
 import type { AssessmentReport } from "./contracts";
 
-import type { Draft, ProjectFiles } from "../types";
+import type { Draft, ExamUsage, ProjectFiles } from "../types";
 
 export interface WorkspaceInfo {
   runner_status: "on_demand" | "closed" | "ready" | "unavailable" | "preparing"; runner_note: string;
@@ -32,7 +32,7 @@ interface PlatformClient {
   askProject(pid:string, files:ProjectFiles, message:string, file:string, update:UpdateJob):
     Promise<{text:string; changes?:ProjectFiles; suggestion:string; file:string; tokens:number}>;
   cancelJob(id:string): Promise<unknown>;
-  usage(scope:string): Promise<{requests:number; tokens:number}>;
+  usage(scope:string): Promise<ExamUsage>;
   readonly live: boolean;
   report(id: string): Promise<AssessmentReport>;
   route(to: RouteLocationNormalized, local: Profile | null): Promise<Profile | null>;

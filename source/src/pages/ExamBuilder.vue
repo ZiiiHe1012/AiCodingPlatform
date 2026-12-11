@@ -4,8 +4,8 @@ import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import { state } from "../store";
 import { api } from "../services/api";
-import { validateWeights } from "../domain";
-import type { Exam } from "../types";
+import { aiStrengthLabels, validateWeights } from "../domain";
+import type { AgentStrength, Exam } from "../types";
 import { taskTypes, stacks } from "../data";
 import Icon from "../components/Icon.vue";
 const route = useRoute(),
@@ -30,7 +30,7 @@ const step = ref(0),
   taskType = ref(""),
   stack = ref(""),
   aiContext = ref<Exam["aiContext"]>("项目文件"),
-  aiMode = ref<Exam["aiMode"]>("对话与代码建议"),
+  aiStrength = ref<AgentStrength>("high"),
   deliverables = ref(["项目代码与测试", "变更说明", "AI 协作与验证记录"]),
   model = ref("course-coder-v1"),
   requests = ref(40),
@@ -40,6 +40,7 @@ const step = ref(0),
   release = ref("manual"),
   busy = ref(false),
   mode = ref("手动选题");
+const maySetStrength = computed(() => state.role === "teacher" || state.role === "admin");
 const classroom = computed(() => state.classes.find(c => c.id === classId.value));
 watch(classId, () => { selectedStudents.value = []; });
 const available = computed(() =>
@@ -134,7 +135,9 @@ async function publish() {
       weights: selection.value.map((id) => weights.value[id]),
       model: model.value,
       aiContext: aiContext.value,
-      aiMode: aiMode.value,
+      aiMode: maySetStrength.value && aiStrength.value === "low" ? "仅分析建议" : "对话与代码建议",
+      ...(maySetStrength.value ? { aiStrength: aiStrength.value } : {}),
+
       deliverables: [...deliverables.value],
       requests: requests.value,
       tokens: tokens.value,
@@ -333,11 +336,13 @@ async function publish() {
             >AI 上下文范围<el-select v-model="aiContext"
               ><el-option value="项目文件" /><el-option
                 value="当前文件" /></el-select></label
-          ><label
-            >AI 协作方式<el-select v-model="aiMode"
-              ><el-option value="对话与代码建议" /><el-option
-                value="仅分析建议" /></el-select
-          ></label>
+          ><label v-if="maySetStrength">本场 AI 强度上限
+            <el-select v-model="aiStrength" aria-label="本场 AI 强度上限">
+              <el-option v-for="(label, value) in aiStrengthLabels" :key="value" :label="label" :value="value" />
+            </el-select>
+            <small class="muted">平台上限更低时，按平台上限执行。</small>
+          </label>
+          <p v-else class="muted">个人模拟使用平台设置的 AI 辅助强度。</p>
         </div>
         <h3 class="project-field">交付要求</h3>
         <el-checkbox-group v-model="deliverables"
@@ -370,7 +375,7 @@ async function publish() {
           </div>
           <div class="summary-rule">
             <Icon name="sparkles" />{{ model }} · {{ requests }} 次请求 ·
-            {{ tokens.toLocaleString() }} token · {{ aiContext }} · {{ aiMode }}
+            {{ tokens.toLocaleString() }} token · {{ aiContext }} · {{ maySetStrength ? aiStrengthLabels[aiStrength] : "使用平台 AI 强度" }}
           </div>
           <p>交付物：{{ deliverables.join("、") }}</p>
         </div>

@@ -169,3 +169,25 @@ class StudentBrowserTests(ApiTestCase):
         self.assertNotEqual(sheet["submissions"]["E1002"], submit.value.json()["data"]["id"])
         expect(page.locator(".work-notice")).to_contain_text(sheet["receipt"])
         expect(page.get_by_role("button", name="交卷", exact=True)).to_be_disabled()
+
+    def test_teacher_sets_strength_and_student_sees_it_in_workspace(self):
+        from backend.auth import BUILTIN_ACCOUNTS
+        page = self.page
+        page.goto(self.origin + "/settings/ai")
+        username, password, _, _ = BUILTIN_ACCOUNTS["builtin-teacher"]
+        page.get_by_label("用户名").fill(username)
+        page.get_by_label("密码", exact=True).fill(password)
+        page.get_by_role("button", name="登录", exact=True).click()
+        page.get_by_role("radio", name="中档", exact=False).check()
+        page.get_by_role("button", name="保存辅助强度").click()
+        expect(page.get_by_text("辅助强度已保存。", exact=True)).to_be_visible()
+        page.reload()
+        expect(page.get_by_role("radio", name="中档", exact=False)).to_be_checked()
+        page.context.clear_cookies()
+        self.login()
+        expect(page.get_by_role("link", name=self.username)).to_be_visible()
+        page.goto(self.origin + "/workspace/E1002")
+        expect(page.get_by_text("中档 · 详细指导", exact=True)).to_be_visible()
+        page.goto(self.origin + "/settings/ai")
+        expect(page.get_by_text("此页面仅对教师和管理员开放。", exact=True)).to_be_visible()
+        expect(page.get_by_role("button", name="保存辅助强度")).to_have_count(0)

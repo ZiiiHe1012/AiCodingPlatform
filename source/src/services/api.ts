@@ -255,7 +255,7 @@ export const api = {
         acceptance: problem.acceptance,
         files: contextFiles,
         active_file: activeFile,
-        mode: exam?.aiMode || "对话与代码建议",
+        exam_id: exam?.id,
       });
     await delay();
     const usage = state.aiUsage[userId() + ":" + scope] || {
@@ -275,7 +275,7 @@ export const api = {
         ? `从 ${activeFile} 开始阅读，定位业务入口与状态修改点。\n需要核对的需求：\n${problem.requirements.map((r, i) => `${i + 1}. ${r}`).join("\n")}\n先追踪依赖和调用方，再提出改动，保留公开接口。`
         : `针对 ${problem.title}，先建立失败复现，再修改业务逻辑。\n优先核对：${problem.acceptance[1]?.scenario || problem.acceptance[0]?.scenario}。\n检查 ${activeFile} 的调用方、异常路径及副作用；把实际验证过程写入 CHANGELOG.md。`;
     const suggestion =
-      exam?.aiMode === "仅分析建议" || !contextFiles["CHANGELOG.md"]
+      exam?.aiMode === "仅分析建议" || (exam?.aiStrength ?? "high") !== "high" || !contextFiles["CHANGELOG.md"]
         ? ""
         : `# 变更说明\n\n## 需求拆解\n${problem.requirements.map((r) => "- " + r).join("\n")}\n\n## 设计与取舍\n\n## 验证计划\n${problem.acceptance.map((a) => `- [ ] ${a.id} ${a.scenario}：${a.expected}`).join("\n")}\n\n执行命令：${problem.commands.test}\n\n## 实际验证结果\n\n## AI 建议的采纳与核验\n`;
     return {

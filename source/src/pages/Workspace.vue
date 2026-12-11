@@ -19,7 +19,7 @@ import { state, userId } from "../store";
 import StudentSandbox from "../components/StudentSandbox.vue";
 import { platform, type JobProgress, type WorkspaceInfo } from "../services/platform";
 import { api, isMock, ApiError } from "../services/api";
-import { dimensionNames, canUseAI, validatePackagePath } from "../domain";
+import { aiStrengthLabels, dimensionNames, canUseAI, validatePackagePath } from "../domain";
 import { downloadProject, upgradeDraft } from "../project";
 import type { Draft, ProjectFiles } from "../types";
 const CodeEditor = defineAsyncComponent(
@@ -210,6 +210,11 @@ function exportProject() {
 const usage = computed(
   () => state.aiUsage[userId() + ":" + scope] || { requests: 0, tokens: 0 },
 );
+async function refreshUsage() {
+  if (!platform?.live) return;
+  try { state.aiUsage[userId() + ":" + scope] = await platform.usage(scope); }
+  catch { /* Refresh on next entry. */ }
+}
 const aiAllowed = computed(() =>
   canUseAI(
     usage.value.requests,
@@ -397,6 +402,7 @@ async function ask() {
     }));
     const u = usage.value;
     state.aiUsage[userId() + ":" + scope] = {
+      ...u,
       requests: u.requests + 1,
       tokens: u.tokens + r.tokens,
     };
@@ -405,9 +411,7 @@ async function ask() {
     finishReply(stopped ? "本次回复已停止。" : "请求失败：" + (e as Error).message,
       stopped ? "cancelled" : "failed");
   } finally {
-    if (platform?.live) {
-      try { state.aiUsage[userId() + ":" + scope] = await platform.usage(scope); } catch { /* Refresh on next entry. */ }
-    }
+    await refreshUsage();
     aiBusy.value = false;
   }
 }
@@ -513,6 +517,7 @@ onMounted(() => {
     if (exam.value && remaining.value === 0 && !receipt.value) handIn(true);
   }, 1000);
   window.addEventListener("online", online);
+  window.addEventListener("focus", refreshUsage);
   window.addEventListener("offline", online);
   window.addEventListener("storage", storage);
   window.addEventListener("beforeunload", leave);
@@ -528,6 +533,7 @@ onBeforeUnmount(() => {
   const l = JSON.parse(localStorage.getItem(lockKey) || "null");
   if (l?.session === session) localStorage.removeItem(lockKey);
   window.removeEventListener("online", online);
+  window.removeEventListener("focus", refreshUsage);
   window.removeEventListener("offline", online);
   window.removeEventListener("storage", storage);
   window.removeEventListener("beforeunload", leave);
@@ -804,8 +810,9 @@ onBeforeUnmount(() => {
           <div class="ai-header">
             <span class="icon-tile"><Icon name="sparkles" :size="19" /></span>
             <div>
-              <b>AI 编程助手</b
-              ><small>{{ exam?.model || workspaceInfo?.model || (platform?.live ? "未配置模型" : "course-coder-v1") }}</small>
+              <b>AI 编程助手</b>
+              <small>{{ exam?.model || workspaceInfo?.model || (platform?.live ? "未配置模型" : "course-coder-v1") }}</small>
+              <small v-if="usage.strength">{{ aiStrengthLabels[usage.strength] }}</small>
             </div>
             <span class="online-dot" />
           </div>
