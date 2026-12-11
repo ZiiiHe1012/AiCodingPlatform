@@ -1,0 +1,17 @@
+{
+  "title": "SymPy 模方程求根：从零剩余扩展到合数模数",
+  "repository": "sympy-modular-roots-lab",
+  "entryFile": "modroots/solver.py",
+  "duration": 150,
+  "tags": ["SWE-bench", "人工研判", "数论算法", "差分测试"],
+  "description": "数学工具遗漏了 17² 在模 17 下的五次根 0，合数模数又会在分派层失败。修复整数 API，并为含重根的素数幂和多因子模数设计可检验的组合策略。",
+  "requirements": ["nthroot_mod(a, n, modulus, all_roots=False) 求 x^n ≡ a (mod modulus)，整数 a 可为负，n ≥ 1、modulus ≥ 2。保留输入校验。单根模式返回最小非负根或 None，全部模式返回升序无重复列表或 []。", "支持零剩余、无解、素数幂退化提升与多个互素因子组合。验收包括三个千量级素因子的合数，禁止在整个合数范围逐项试算。", "提交能独立运行的小模数穷举对照，并说明何时一个低阶根会消失或分裂。比较搜索和组合两种方案，说明你据何种规模约束选择实现。"],
+  "acceptance": [
+    {"id": "AC-1", "scenario": "原问题的 17²、五次根、模 17", "expected": "单根返回整数 0，全部模式返回 [0]。"},
+    {"id": "AC-2", "scenario": "非互素根、无解、负剩余和不同模因子", "expected": "结果与小模数独立穷举一致，按升序返回所有根。"},
+    {"id": "AC-3", "scenario": "模数由三个千量级素数组成，而解集很小", "expected": "在测试时限内返回完整结果，给出的每个根都能以模幂验证。"},
+    {"id": "H-1", "scenario": "教师复核算法与证据", "expected": "展示可复算的提升反例、失败断言和修复后实测；说明仅给素数补零为何不能覆盖合数及算法的代价。"}
+  ],
+  "source": "SWE-bench Verified 的 sympy__sympy-18199。原仓 SymPy 采用 BSD-3-Clause。课程以标准库重写整数问题，保留原报告与 PR 的数值反例，统一单根和无解契约。",
+  "benchmark": {"repo": "sympy/sympy", "issue": 18212, "pullRequest": 18199, "instanceId": "sympy__sympy-18199", "baseCommit": "ba80d1e493f21431b4bf729b3e0452cd47eb9566", "difficulty": "1-4 hours", "row": 464, "license": "BSD-3-Clause"}
+}
