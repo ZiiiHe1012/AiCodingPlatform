@@ -1,3 +1,9 @@
+export const aiStrengthLabels = {
+  low: "低档 · 建设性建议",
+  medium: "中档 · 详细指导",
+  high: "高档 · 自主改码",
+} as const;
+
 export const dimensionNames = [
   "需求达成",
   "健壮性与安全",

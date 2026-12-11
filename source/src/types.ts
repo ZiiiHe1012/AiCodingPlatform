@@ -45,6 +45,12 @@ export interface Problem {
   source: string;
   weights: number[];
 }
+export type AgentStrength = "low" | "medium" | "high";
+export interface ExamUsage {
+  strength?: AgentStrength;
+  requests: number;
+  tokens: number;
+}
 export interface Exam {
   id: string;
   title: string;
@@ -69,6 +75,7 @@ export interface Exam {
   publishedAt?: string;
   aiContext: "项目文件" | "当前文件";
   aiMode: "对话与代码建议" | "仅分析建议";
+  aiStrength?: AgentStrength;
   deliverables: string[];
 }
 export interface Submission {

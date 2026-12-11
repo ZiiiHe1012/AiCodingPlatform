@@ -3,7 +3,7 @@ import { ref, computed, onMounted, onBeforeUnmount, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { useRoute, useRouter } from "vue-router";
 import { state } from "../store";
-import { formatTime } from "../domain";
+import { aiStrengthLabels, formatTime } from "../domain";
 import { isMock } from "../services/api";
 import { backend } from "../services/contracts";
 import { showError } from "../services/management";
@@ -120,7 +120,7 @@ async function openWorkspace() {
                 ],
                 [
                   'AI 协作与交付',
-                  `上下文：${exam.aiContext}；协作方式：${exam.aiMode}。交付：${exam.deliverables.join('、')}。`,
+                  `可读范围为${exam.aiContext}。本场上限为${aiStrengthLabels[exam.aiMode === '仅分析建议' ? 'low' : exam.aiStrength ?? 'high']}，平台设置可进一步降低强度。交付内容包括${exam.deliverables.join('、')}。`,
                 ],
               ]"
               :key="i"

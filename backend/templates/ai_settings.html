@@ -25,6 +25,8 @@
     legend { padding: 0; font-weight: 600 }
     .option { display: inline-flex; gap: 6px; align-items: center; margin: 6px 16px 0 0 }
     .option input { margin: 0 }
+    .strength-option { display: flex; align-items: baseline; gap: 8px; padding: 6px 0; cursor: pointer }
+    .strength-option small { margin: 0 }
     .field { display: block; font-weight: 600; margin-bottom: 18px }
     .field input { display: block; width: 100%; max-width: 100%; margin-top: 6px; padding: 10px 12px; font: inherit; color: inherit; background: #fff; border: 1px solid #bdc8d9; border-radius: 6px }
     #stepField input, #dailyLimitField input { width: 14rem }
@@ -47,6 +49,18 @@
     <label class="field">用户名<input name="username" autocomplete="username" required maxlength="32"></label>
     <label class="field">密码<input name="password" type="password" autocomplete="current-password" required maxlength="64"></label>
     <button>登录</button>
+  </form>
+  <form id="strengthSettings" class="panel" hidden>
+    <h2>AI 辅助强度</h2>
+    <p class="hint">练习使用所选档位。考试取本场设置和平台上限中较低的一档，保存后从下一次提问起生效。</p>
+    <fieldset>
+      <legend>平台强度上限</legend>
+      <label class="strength-option"><input type="radio" name="strength" value="low" required><span><strong>低档 · 建设性建议</strong><small>指出问题、提供排查方向和验证建议，代码由学生修改。</small></span></label>
+      <label class="strength-option"><input type="radio" name="strength" value="medium"><span><strong>中档 · 详细指导</strong><small>结合当前代码分步讲解，仅在确有必要时提出局部修改。</small></span></label>
+      <label class="strength-option"><input type="radio" name="strength" value="high"><span><strong>高档 · 自主改码</strong><small>助手可以自行修改工作副本、运行公开测试，学生查看差异后采纳。</small></span></label>
+    </fieldset>
+    <button>保存辅助强度</button>
+    <p role="status" aria-live="polite"></p>
   </form>
   <form id="workflow" class="panel" hidden>
     <h2>AI 单次任务步骤上限</h2>
@@ -82,6 +96,7 @@
 </main>
 <script type="module">
   const signin = document.getElementById("signin");
+  const strengthSettings = document.getElementById("strengthSettings");
   const workflow = document.getElementById("workflow");
   const stepField = document.getElementById("stepField");
   const settings = document.getElementById("settings");
@@ -90,6 +105,7 @@
   let savedDailyLimit;
   const notice = document.getElementById("notice");
   const endpoint = "/api/v1/settings/ai";
+  const strengthEndpoint = "/api/v1/settings/agent-strength";
   const workflowEndpoint = "/api/v1/settings/agent-workflow";
   function message(value, error = false, target = notice) {
     target.textContent = value;
@@ -145,6 +161,8 @@
     workflow.hidden = false;
   }
   function showSignin() {
+    strengthSettings.hidden = true;
+    strengthSettings.reset();
     workflow.hidden = true;
     settings.hidden = true;
     settings.reset();
@@ -160,6 +178,8 @@
     signin.hidden = true;
     message("");
     showWorkflow(await api(workflowEndpoint));
+    strengthSettings.elements.strength.value = (await api(strengthEndpoint)).strength;
+    strengthSettings.hidden = false;
     if (profile.role === "admin") showValues(await api(endpoint));
   }
   function failed(error, status = notice) {
@@ -181,6 +201,11 @@
     const result = await api("/api/v1/auth/login", "POST", Object.fromEntries(new FormData(signin)));
     signin.elements.password.value = "";
     await loadSettings(result);
+  }));
+  strengthSettings.addEventListener("submit", event => submit(strengthSettings, event, async status => {
+    const config = await api(strengthEndpoint, "PUT", {strength: strengthSettings.elements.strength.value});
+    strengthSettings.elements.strength.value = config.strength;
+    message("辅助强度已保存。", false, status);
   }));
   workflow.addEventListener("change", toggleStepField);
   workflow.addEventListener("submit", event => submit(workflow, event, async status => {

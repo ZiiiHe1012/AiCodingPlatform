@@ -8,7 +8,7 @@ import time
 import click
 from flask import Blueprint, g, request
 from . import capacity, model_client
-from .ai_settings import agent_max_steps
+from .ai_settings import AGENT_STRENGTHS, agent_max_steps, agent_strength
 from .core import audit, body, db, fail, files, ident, now, obj, ok, require, uid
 from . import grading
 from .grading import objective_scores
@@ -112,6 +112,12 @@ def _request_context(data):
     return problem, exam, project
 
 
+def _effective_strength(exam):
+    if exam.get("aiMode") == "仅分析建议":
+        return "low"
+    return min(agent_strength(), exam.get("aiStrength", "high"), key=AGENT_STRENGTHS.index)
+
+
 def _new_interactive(kind, payload, exam, problem):
     conn = db()
     if not conn.in_transaction:
@@ -139,6 +145,7 @@ def _new_interactive(kind, payload, exam, problem):
     if kind == "ai":
         # Freeze the policy alongside the task so a resumed job sees the same prompt and budget.
         payload["rules"]["max_steps"] = agent_max_steps()
+        payload["rules"]["aiStrength"] = _effective_strength(exam or {})
     jid = _create(kind, uid(), exam_id, problem["id"], payload)
     conn.commit()
     return jid
@@ -345,12 +352,13 @@ def ai_usage():
     if not scope or len(scope) > 180:
         fail(400, "请指定考试或练习范围。")
     limits = (40, 60000)
+    rules = {}
     if not scope.startswith("practice-"):
         from .exams import accessible
         rules = json.loads(accessible(scope)["config"])
         limits = rules["requests"], rules["tokens"]
     _prune_reservations()
-    return ok(_usage(uid(), scope, limits))
+    return ok({**_usage(uid(), scope, limits), "strength": _effective_strength(rules)})
 
 
 def _quota_call(row, token, step, rules, messages, check):
@@ -414,9 +422,25 @@ def _quota_call(row, token, step, rules, messages, check):
     return answer, actual
 
 
+def _tool_policy_notice(strength, answer, project):
+    action = answer.get("action")
+    if strength == "low" and action in ("write", "edit", "test"):
+        return "低档只提供建议。请用 finish 给出具体线索和下一步。"
+    if strength == "medium" and action in ("write", "edit"):
+        reason, path, before = answer.get("reason"), answer.get("file"), answer.get("before")
+        if action == "write" or not isinstance(reason, str) or not reason.strip():
+            return "中档优先分步指导。确有必要时才用局部 edit，并在 reason 说明原因。"
+        if isinstance(path, str) and path in project and isinstance(before, str) and before.strip() == project[path].strip():
+            return "中档只允许必要的局部修改。请缩小替换范围，或者用 finish 给出分步指导。"
+    return ""
+
+
 def _agent(row, token, data, check):
     rules, project, problem = data["rules"], dict(data["files"]), data["problem"]
     mode = rules.get("aiMode", "对话与代码建议")
+    strength = rules.get("aiStrength")
+    if strength == "low":
+        mode = "仅分析建议"
     current = data["active"]
     prompt = {"question": data["message"], "mode": mode, "task": problem["title"],
               "requirements": problem["requirements"], "files": list(project), "active": current,
@@ -425,12 +449,16 @@ def _agent(row, token, data, check):
                    if k in problem})
     max_steps = rules.get("max_steps")
     instructions = model_client.AGENT_PROMPT
+    # Preserve the original prompt fingerprint when resuming pre-strength tasks.
+    if strength is not None:
+        instructions += "\n" + model_client.ASSISTANCE_PROMPTS[strength]
     if max_steps is not None:
         instructions += f"\n本次任务最多调用模型 {max_steps} 次，包含最后的 finish 回复。"
     messages = [{"role": "system", "content": instructions},
                 {"role": "user", "content": obj(prompt)}]
     changes, total = {}, 0
     test_notice = ""
+    policy_corrected = False
     def event(action, detail):
         _log(row["id"], action, detail)
         db().commit()
@@ -440,6 +468,7 @@ def _agent(row, token, data, check):
         total += usage
         check()
         action, path = answer.get("action"), answer.get("file")
+        notice = _tool_policy_notice(strength, answer, project)
         if action == "finish" and isinstance(answer.get("text"), str):
             summary = answer["text"][:12000]
             if test_notice:
@@ -448,6 +477,13 @@ def _agent(row, token, data, check):
         if action == "read" and isinstance(path, str) and path in project:
             detail = project[path][:12000]
             event("读取文件", path)
+        elif notice:
+            if policy_corrected:
+                summary = "本次建议超出了老师设置的辅助范围。可以选择卡住的函数，询问如何定位问题或验证自己的思路。"
+                break
+            policy_corrected = True
+            detail = notice
+            event("辅助强度限制", notice)
         elif action in ("write", "edit") and mode != "仅分析建议" and isinstance(path, str) and path in project:
             content = answer.get("content")
             if action == "edit":

@@ -7,6 +7,7 @@ import type {
   Role,
   Problem,
   Exam,
+  ExamUsage,
   Submission,
   ClassRoom,
   ApiKey,
@@ -24,7 +25,7 @@ interface State {
   classes: ClassRoom[];
   keys: ApiKey[];
   audits: Audit[];
-  aiUsage: Record<string, { requests: number; tokens: number }>;
+  aiUsage: Record<string, ExamUsage>;
   banks: string[];
   users: { id: string; name: string; role: Role; enabled: boolean }[];
 }

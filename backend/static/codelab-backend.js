@@ -122,7 +122,7 @@ export function connectBackend(api, state, ApiError) {
         sessionStorage.removeItem('codelab-chat-'+key);
       }
       const usage=await request('/ai/usage?scope='+encodeURIComponent(scope));
-      state.aiUsage[profile.id+':'+scope]={requests:usage.requests,tokens:usage.tokens};
+      state.aiUsage[profile.id+':'+scope]=usage;
     }
     if (to.path.startsWith('/reports') || to.path==='/') {
       state.submissions=await request('/submissions');

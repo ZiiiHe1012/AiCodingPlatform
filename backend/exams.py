@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from flask import Blueprint, g, request
 
 from . import catalog, exam_sandboxes
-from .ai_settings import model_options
+from .ai_settings import AGENT_STRENGTHS, model_options
 from .core import audit, body, db, fail, files, ident, now, obj, ok, require, string, uid
 
 bp = Blueprint("exams", __name__)
@@ -123,6 +123,7 @@ def problem_weights(config):
 
 def exam_data(row, include_files=True):
     data = editable_config(row)
+    data["aiStrength"] = "low" if data.get("aiMode") == "仅分析建议" else data.get("aiStrength", "high")
     by_id = problem_weights(data)
     manages_exam = manager(row)
     open_paper = manages_exam or (row["state"] == "published" and now() >= row["start"])
@@ -189,6 +190,12 @@ def build(data, personal):
         if value not in choices:
             fail(422, "AI 规则无效")
         config[field] = value
+    strength = data.get("aiStrength", "high")
+    if strength not in AGENT_STRENGTHS:
+        fail(422, "AI 辅助强度应为 low、medium 或 high")
+    if config["aiMode"] == "仅分析建议" or strength == "low":
+        strength, config["aiMode"] = "low", "仅分析建议"
+    config["aiStrength"] = strength
     deliverables = data.get("deliverables", ["项目代码与测试", "验证说明"])
     if not isinstance(deliverables, list) or len(deliverables) > 20:
         fail(422, "交付物格式无效")
@@ -212,7 +219,7 @@ def exams():
         return ok([exam_data(row, False) for row in rows])
     data = body()
     personal = request.path.endswith("/mock-exams") or data.get("personal") is True
-    if not personal:
+    if not personal or "aiStrength" in data or data.get("aiMode", "对话与代码建议") != "对话与代码建议":
         require("teacher", "admin")
     lock()
     config, start, end, snaps, members = build(data, personal)
@@ -239,6 +246,10 @@ def exam_detail(eid):
     if row["state"] != "draft":
         fail(409, "仅草稿可修改")
     previous, changes = editable_config(row), body()
+    if "aiStrength" in changes and "aiMode" not in changes:
+        previous.pop("aiMode", None)
+    elif "aiMode" in changes and "aiStrength" not in changes and changes["aiMode"] != previous.get("aiMode"):
+        previous.pop("aiStrength", None)
     previous_ids = list(problem_weights(previous))
     if changes.get("problemIds") == previous_ids and len(previous["problemIds"]) == len(previous_ids):
         changes.pop("problemIds")  # An unchanged browser selection retains the draft's pinned versions.
