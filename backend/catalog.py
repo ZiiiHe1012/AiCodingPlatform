@@ -7,6 +7,7 @@ from pathlib import Path
 
 from flask import Blueprint, g, request
 
+from . import curriculum
 from .auth import BUILTIN_ACCOUNTS
 from .core import audit, body, db, fail, files, ident, now, obj, ok, require, uid
 
@@ -52,6 +53,11 @@ def init_db(conn):
         conn.execute("""INSERT OR IGNORE INTO problem_versions
             (problem_id,seq,version,status,metadata) VALUES(?,2,?,?,?)""",
                      (p["id"], p["version"], p["status"], obj(p)))
+    for p, private, reference in curriculum.projects():
+        conn.execute("INSERT OR IGNORE INTO projects VALUES(?,?)", (p["id"], BUILTIN))
+        conn.execute("""INSERT OR IGNORE INTO problem_versions
+            (problem_id,seq,version,status,metadata,private_tests,reference_files) VALUES(?,1,?,?,?,?,?)""",
+                     (p["id"], p["version"], p["status"], obj(p), obj(private), obj(reference)))
     conn.commit()
 
 
@@ -163,6 +169,18 @@ def public_metadata(raw):
     allowed = ("title", "type", "difficulty", "description", "stack", "repository", "entryFile",
                "source", "duration", "tags", "requirements", "constraints", "deliverables", "weights")
     data = {key: raw[key] for key in allowed if key in raw}
+    if "requiresHumanReview" in raw:
+        if type(raw["requiresHumanReview"]) is not bool:
+            fail(400, "人工研判开关必须为布尔值")
+        data["requiresHumanReview"] = raw["requiresHumanReview"]
+    if "benchmark" in raw:
+        benchmark = raw["benchmark"]
+        text_keys = ("repo", "instanceId", "baseCommit", "difficulty", "license")
+        number_keys = ("issue", "pullRequest", "row")
+        if (not isinstance(benchmark, dict) or not all(isinstance(benchmark.get(k), str) for k in text_keys)
+                or not all(type(benchmark.get(k)) is int and benchmark[k] >= 0 for k in number_keys)):
+            fail(400, "SWE-bench 来源信息无效")
+        data["benchmark"] = {k: benchmark[k] for k in (*text_keys, *number_keys)}
     for key, default in (("tags", []), ("requirements", []), ("constraints", []),
                          ("deliverables", []), ("weights", list(WEIGHTS))):
         data.setdefault(key, default)

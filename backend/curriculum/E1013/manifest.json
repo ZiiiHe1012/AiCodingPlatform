@@ -1,0 +1,17 @@
+{
+  "title": "pytest 标记收集器：修复多继承的丢标与串标",
+  "repository": "pytest-marker-lab",
+  "entryFile": "marklab/registry.py",
+  "duration": 100,
+  "tags": ["SWE-bench", "人工研判", "多重继承", "回归测试"],
+  "description": "两个测试插件分别给基类添加标记，组合后的测试类只收集到一侧。装饰子类还会把继承值重写为本地声明。根据标记读取、写入和收集的调用链修复两条路径。",
+  "requirements": ["collection_plan 与 get_unpacked_marks 保持类自身在先，随后按 Python C3 MRO 收集每个类直接声明的标记。公共祖先贡献一次，同名或同值的独立声明均保留。", "增加仅查看当前类声明的 consider_mro=False 模式。子类写入不得改变父类、兄弟类或物化继承标记。保留函数目标、单值装饰器、列表及列表内顺序。", "自行设计一个菱形或交叉继承的反例，并说明只修读取或只修写入分别会在哪种情况下出错。"],
+  "acceptance": [
+    {"id": "AC-1", "scenario": "左右基类与子类分别声明同名标记", "expected": "按子类、左基类、右基类收集，参数与声明次数均保留。"},
+    {"id": "AC-2", "scenario": "菱形继承，共享祖先有标记，一个分支没有直接声明", "expected": "共享祖先只贡献一次，直接查看未声明的类返回空列表。"},
+    {"id": "AC-3", "scenario": "给子类单独增加标记，并再次收集父类、兄弟类及函数", "expected": "原对象不受影响，函数上的装饰器仍能归一化。"},
+    {"id": "H-1", "scenario": "教师复核独立诊断", "expected": "根据具体类图和两类调用给出旧/新结果，解释同名标记按名称去重为何错误，提交新增反例与修复前后测试证据。"}
+  ],
+  "source": "SWE-bench Verified 的 pytest-dev__pytest-10356。原仓 pytest 采用 MIT，题包内保留基线的三个标记函数与许可证。课程版使用独立插件收集器及课程测试。",
+  "benchmark": {"repo": "pytest-dev/pytest", "issue": 7792, "pullRequest": 10356, "instanceId": "pytest-dev__pytest-10356", "baseCommit": "3c1534944cbd34e8a41bc9e76818018fadefc9a1", "difficulty": "1-4 hours", "row": 332, "license": "MIT"}
+}

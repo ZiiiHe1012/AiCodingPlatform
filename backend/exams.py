@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 from flask import Blueprint, g, request
 
-from . import catalog, exam_sandboxes
+from . import catalog, curriculum, exam_sandboxes
 from .ai_settings import AGENT_STRENGTHS, model_options
 from .core import audit, body, db, fail, files, ident, now, obj, ok, require, string, uid
 
@@ -35,6 +35,8 @@ def init_db(conn):
         WHERE state='draft' AND json_type(config,'$.classId') IS NULL
             AND json_extract(config,'$.personal')=0
             AND EXISTS (SELECT 1 FROM classes c WHERE c.name=json_extract(e.config,'$.className'))""")
+
+    curriculum.refresh_readmes(conn)
 
 
 def lock():
