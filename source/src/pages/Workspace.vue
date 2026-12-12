@@ -10,6 +10,7 @@ import {
 } from "vue";
 import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
+import EvidenceFields from "../components/EvidenceFields.vue";
 import Icon from "../components/Icon.vue";
 import ChatMarkdown from "../components/ChatMarkdown.vue";
 import AgentActivity, { summarizeAgentActivity, type AgentActivityRecord } from "../components/AgentActivity.vue";
@@ -33,6 +34,7 @@ const problem = computed(
     exam.value?.snapshots?.find((p) => p.id === route.params.id) ||
     state.problems.find((p) => p.id === route.params.id),
 );
+const projectTags = computed(() => problem.value?.tags.filter(t => t !== problem.value?.type) || []);
 const scope = exam.value?.id || "practice-" + route.params.id;
 const key = userId() + ":" + scope + ":" + route.params.id;
 const draftStore = platform?.live ? sessionStorage : localStorage;
@@ -366,6 +368,7 @@ async function submit() {
       ElMessage.success(`过程提交 ${s.id} 已接收；最终成绩以交卷快照为准`);
     } else router.push("/reports/" + s.id);
   } catch (e) {
+    if (problem.value.requiresHumanReview && (e as Error).message.includes("验证说明")) bottomTab.value = "验证说明";
     ElMessage.error((e as Error).message);
   } finally {
     busy.value = false;
@@ -619,6 +622,7 @@ onBeforeUnmount(() => {
             <div class="inline-tags">
               <span class="tag blue">{{ problem.type }}</span
               ><span class="tag gray">{{ problem.difficulty }}</span
+              ><span v-for="label in projectTags" :key="label" class="tag gray">{{ label }}</span
               ><span class="muted tiny"
                 >{{ problem.id }} · {{ problem.version }}</span
               >
@@ -653,6 +657,15 @@ onBeforeUnmount(() => {
             <details class="source-details">
               <summary>题目来源</summary>
               <p>{{ problem.source }}</p>
+              <template v-if="problem.benchmark">
+                <p>{{ problem.benchmark.instanceId }} · 上游人工估时 {{ problem.benchmark.difficulty }} · {{ problem.benchmark.license }}</p>
+                <ul>
+                  <li><a :href="'https://huggingface.co/datasets/princeton-nlp/SWE-bench_Verified/viewer/default/test?row=' + problem.benchmark.row" target="_blank" rel="noopener noreferrer">SWE-bench Verified 数据记录</a></li>
+                  <li><a :href="'https://github.com/' + problem.benchmark.repo + '/issues/' + problem.benchmark.issue" target="_blank" rel="noopener noreferrer">完整原题 #{{ problem.benchmark.issue }}</a></li>
+                  <li><a :href="'https://github.com/' + problem.benchmark.repo + '/pull/' + problem.benchmark.pullRequest" target="_blank" rel="noopener noreferrer">上游 PR #{{ problem.benchmark.pullRequest }}</a></li>
+                  <li><a :href="'https://codeload.github.com/' + problem.benchmark.repo + '/zip/' + problem.benchmark.baseCommit" target="_blank" rel="noopener noreferrer">下载完整原仓基线 {{ problem.benchmark.baseCommit.slice(0, 12) }}</a></li>
+                </ul>
+              </template>
             </details>
           </div>
           <div v-else-if="leftTab === '验收标准'" class="statement-body">
@@ -794,7 +807,8 @@ onBeforeUnmount(() => {
                   </p>
                 </div>
                 <div v-else class="explanation-editor">
-                  <el-input
+                  <EvidenceFields v-if="problem.requiresHumanReview" v-model="explanation" :disabled="frozen" />
+                  <el-input v-else
                     v-model="explanation"
                     type="textarea"
                     :rows="5"

@@ -215,6 +215,9 @@ async function save(action: "draft" | "precheck" | "publish") {
           <el-form-item label="业务背景与本次目标"
             ><el-input v-model="form.description" type="textarea" :rows="4"
           /></el-form-item>
+          <el-form-item label="人工研判">
+            <el-checkbox v-model="form.requiresHumanReview">要求提交独立诊断、方案取舍和验证证据，由教师复核正式考试成绩</el-checkbox>
+          </el-form-item>
           <h3>需求清单</h3>
           <div
             v-for="(_, i) in form.requirements"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from "vue";
+import { ref, computed, watch } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { state, userId } from "../store";
 import { taskTypes, stacks } from "../data";
@@ -41,6 +41,7 @@ const filtered = computed(() =>
 const tags = computed(() => [
   ...new Set(state.problems.flatMap((p) => p.tags)),
 ]);
+watch([query, difficulty, type, stack, status, tag], () => { page.value = 1; });
 function clear() {
   query.value =
     difficulty.value =
@@ -153,7 +154,9 @@ function clear() {
                   >{{ p.title }}</RouterLink
                 >
                 <div class="table-sub">
-                  {{ p.id }} <span>· {{ p.tags.join(" / ") }}</span>
+                  {{ p.id }}
+                  <button v-for="label in p.tags" :key="label" class="catalog-tag"
+                    :aria-label="'筛选标签 ' + label" @click.stop="tag = label">{{ label }}</button>
                 </div>
               </td>
               <td>
@@ -201,3 +204,8 @@ function clear() {
     </section>
   </div>
 </template>
+
+<style scoped>
+.catalog-tag { margin: 2px 0 2px 6px; padding: 1px 5px; border: 1px solid currentColor; border-radius: 4px; background: transparent; color: inherit; font-size: inherit; cursor: pointer; }
+.catalog-tag:hover, .catalog-tag:focus-visible { color: var(--primary, #445bb5); }
+</style>

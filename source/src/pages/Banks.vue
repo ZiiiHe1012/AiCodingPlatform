@@ -161,7 +161,7 @@ async function down(p: BankProblem) {
           <tr v-for="p in list" :key="p.id">
             <td>
               <b>{{ p.title }}</b
-              ><small class="table-sub">{{ p.id }} · {{ p.bank }}</small>
+              ><small class="table-sub">{{ p.id }} · {{ p.bank }} · {{ p.tags.join(" / ") }}</small>
             </td>
             <td>{{ p.type }}</td>
             <td class="mono">{{ p.version }}</td>

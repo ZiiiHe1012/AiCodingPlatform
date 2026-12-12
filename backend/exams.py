@@ -484,7 +484,7 @@ def restore(key):
 
 
 def freeze(row, user, auto):
-    from .assessments import record
+    from .assessments import record, validate_required_evidence
     existing = sheet_data(row["id"], user)
     if existing:
         return existing
@@ -497,6 +497,8 @@ def freeze(row, user, auto):
             drafts[p["id"]] = d
         if d and any(v.strip() for v in d["files"].values()) and (
                 d["files"] != p["files"] or d["explanation"].strip()):
+            if not auto:
+                validate_required_evidence(p, d)
             submissions[p["id"]] = record(user, p, row["id"], "final", d, None, None)
     receipt = {"receipt": ident("ANS"), "drafts": drafts, "submissions": submissions, "auto": auto, "createdAt": now()}
     db().execute("INSERT INTO sheets VALUES(?,?,?,?,?)", (row["id"], user, receipt["receipt"], obj(receipt), receipt["createdAt"]))

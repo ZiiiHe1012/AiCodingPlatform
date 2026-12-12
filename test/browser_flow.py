@@ -191,3 +191,55 @@ class StudentBrowserTests(ApiTestCase):
         page.goto(self.origin + "/settings/ai")
         expect(page.get_by_text("此页面仅对教师和管理员开放。", exact=True)).to_be_visible()
         expect(page.get_by_role("button", name="保存辅助强度")).to_have_count(0)
+
+    def test_swe_catalog_submission_and_teacher_review(self):
+        from backend.auth import BUILTIN_ACCOUNTS
+        room = self.request(self.teacher, "POST", "/classes", status=201, data={"name": "工程研判"})
+        self.request(self.student_client, "POST", "/classes/join", data={"code": room["code"]})
+        now = datetime.now(timezone.utc)
+        exam = self.request(self.teacher, "POST", "/exams", status=201, data={
+            "title":"标记收集", "classId":room["id"], "problemIds":["E1013"], "weights":[100],
+            "start": (now-timedelta(minutes=2)).isoformat(), "end": (now+timedelta(hours=1)).isoformat()})
+        path = "/exams/" + exam["id"]
+        self.request(self.teacher, "POST", path + "/publish", data={})
+
+        self.login()
+        page = self.page
+        page.get_by_role("navigation").get_by_role("link", name="探索题库").click()
+        page.get_by_role("button", name="筛选标签 SWE-bench", exact=True).first.click()
+        expect(page.get_by_role("row").filter(has_text="E1013")).to_be_visible()
+        expect(page.get_by_role("row").filter(has_text="E1014")).to_be_visible()
+        expect(page.get_by_role("row").filter(has_text="E1001")).to_have_count(0)
+
+        page.goto(self.origin + path)
+        page.get_by_text("我已阅读并理解上述考试规则", exact=True).click()
+        page.get_by_role("button", name="进入考试").click()
+        page.get_by_text("题目来源", exact=True).click()
+        expect(page.get_by_role("link", name="完整原题 #7792")).to_be_visible()
+        with page.expect_response(lambda r: r.url.endswith("/submissions") and r.request.method == "POST") as denied:
+            page.get_by_role("button", name="提交项目").click()
+        self.assertEqual(denied.value.status, 422)
+        page.get_by_role("button", name="验证说明", exact=True).click()
+        answers = {"独立诊断":"左右插件同名但值不同，读取属性时只找到第一个父类。",
+                   "方案取舍":"保留每个直接声明并按方法解析顺序合并，不在写入时缓存继承数据。",
+                   "验证证据":"新增左右分支相同标记测试，旧结果少一项，修复后返回两项。"}
+        for label, value in answers.items():
+            page.get_by_role("textbox", name=label, exact=True).fill(value)
+        with page.expect_response(lambda r: r.url.endswith("/submissions") and r.request.method == "POST") as accepted:
+            page.get_by_role("button", name="提交项目").click()
+        self.assertEqual(accepted.value.status, 202)
+        page.get_by_role("button", name="交卷", exact=True).click()
+        page.get_by_role("button", name="确认交卷", exact=True).click()
+        expect(page.locator(".work-notice")).to_contain_text("交卷完成")
+
+        teacher = page.context.browser.new_context()
+        self.addCleanup(teacher.close)
+        username, password, _, _ = BUILTIN_ACCOUNTS["builtin-teacher"]
+        auth = teacher.request.post(self.origin + "/api/v1/auth/login", data={"username":username,"password":password})
+        self.assertEqual(auth.status, 200)
+        grades = teacher.new_page()
+        grades.goto(self.origin + "/grades")
+        grades.get_by_role("button", name="人工处理").click()
+        expect(grades.get_by_text("学生独立研判与验证证据", exact=True)).to_be_visible()
+        for value in answers.values():
+            expect(grades.locator("dialog pre, .el-dialog pre").first).to_contain_text(value)

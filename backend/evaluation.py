@@ -546,7 +546,7 @@ def _save_grade_stage(row, token, result, label):
 def _grade(row, token, check):
     from .catalog import get_private_tests
     conn = db()
-    sub = conn.execute("SELECT payload FROM submissions WHERE id=?", (row["submission_id"],)).fetchone()
+    sub = conn.execute("SELECT payload,kind FROM submissions WHERE id=?", (row["submission_id"],)).fetchone()
     snapshot = json.loads(sub["payload"])
     problem = snapshot["problemSnapshot"]
     result = json.loads(row["result"] or "{}")
@@ -610,6 +610,12 @@ def _grade(row, token, check):
     elif not subjective:
         notes.append("尚未配置评分模型，请管理员在 AI 服务设置中配置后重评。")
     result["dimensions"] = objective + subjective
+    if problem.get("requiresHumanReview") and sub["kind"] == "final":
+        config = conn.execute("SELECT config FROM exams WHERE id=?", (row["exam_id"],)).fetchone()
+        if config and not json.loads(config["config"])["personal"]:
+            notes.append("请教师对照提交的独立诊断、方案取舍、区分性用例及实测结果确认成绩。")
+            if objective and subjective:
+                return "review", result, " ".join(notes)
     if objective and subjective:
         return "done", result, ""
     if retryable:
