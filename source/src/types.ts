@@ -43,6 +43,11 @@ export interface Problem {
   bank: string;
   status: "已发布" | "草稿" | "预检通过" | "已下架";
   source: string;
+  requiresHumanReview?: boolean;
+  benchmark?: {
+    repo: string; issue: number; pullRequest: number; instanceId: string; baseCommit: string;
+    difficulty: string; row: number; license: string;
+  };
   weights: number[];
 }
 export type AgentStrength = "low" | "medium" | "high";

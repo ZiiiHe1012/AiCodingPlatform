@@ -28,6 +28,7 @@ const scores = ref<(number | undefined)[]>([]);
 const weights = ref<number[]>([]);
 const reason = ref("");
 const report = ref<AssessmentReport>();
+const candidateEvidence = ref<Submission>();
 const records = ref<ProcessRecord[]>([]);
 const busy = ref(false);
 const loading = ref(false);
@@ -75,6 +76,7 @@ async function loadPart() {
   weights.value = [];
   reason.value = "";
   report.value = undefined;
+  candidateEvidence.value = undefined;
   if (!id) { loading.value = false; return; }
   loading.value = true;
   try {
@@ -85,6 +87,7 @@ async function loadPart() {
     weights.value = snap.problemSnapshot?.weights || [];
     scores.value = dimensionNames.map((_, i) => snap.scores?.[i] ?? feedback.dimensions.find(d => d.id === "D" + (i + 1))?.score);
     report.value = feedback;
+    if (snap.problemSnapshot?.requiresHumanReview) candidateEvidence.value = snap;
   } catch (e) { if (sequence === loadSequence) showError(e); }
   finally { if (sequence === loadSequence) loading.value = false; }
 }
@@ -250,6 +253,14 @@ async function exportCSV() {
     </el-select>
     <template v-if="part && report">
       <p><router-link :to="'/reports/' + part.id">查看本题完整报告</router-link></p>
+      <details v-if="candidateEvidence" open>
+        <summary>学生独立研判与验证证据</summary>
+        <p v-for="criterion in candidateEvidence.problemSnapshot?.acceptance.filter(a => a.id.startsWith('H-'))" :key="criterion.id">{{ criterion.expected }}</p>
+        <pre style="white-space:pre-wrap;overflow-wrap:anywhere">{{ candidateEvidence.explanation || "交卷快照中缺少研判说明" }}</pre>
+        <details v-for="(content, path) in candidateEvidence.files" :key="path"><summary>{{ path }}</summary>
+          <pre style="white-space:pre-wrap;overflow-wrap:anywhere">{{ content }}</pre>
+        </details>
+      </details>
       <p v-if="report.grading_note">{{ report.grading_note }}</p>
       <div v-if="canAdjust" class="grade-adjustments">
         <label v-for="(d, i) in dimensionNames" :key="d">{{ d }}<el-input-number v-model="scores[i]" :min="0" :max="100" :precision="2"/></label>

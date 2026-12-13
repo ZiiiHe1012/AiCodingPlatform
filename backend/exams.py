@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 from flask import Blueprint, g, request
 
-from . import catalog, exam_sandboxes
+from . import catalog, curriculum, exam_sandboxes
 from .ai_settings import AGENT_STRENGTHS, model_options
 from .core import audit, body, db, fail, files, ident, now, obj, ok, require, string, uid
 
@@ -35,6 +35,8 @@ def init_db(conn):
         WHERE state='draft' AND json_type(config,'$.classId') IS NULL
             AND json_extract(config,'$.personal')=0
             AND EXISTS (SELECT 1 FROM classes c WHERE c.name=json_extract(e.config,'$.className'))""")
+
+    curriculum.refresh_readmes(conn)
 
 
 def lock():
@@ -482,7 +484,7 @@ def restore(key):
 
 
 def freeze(row, user, auto):
-    from .assessments import record
+    from .assessments import record, validate_required_evidence
     existing = sheet_data(row["id"], user)
     if existing:
         return existing
@@ -495,6 +497,8 @@ def freeze(row, user, auto):
             drafts[p["id"]] = d
         if d and any(v.strip() for v in d["files"].values()) and (
                 d["files"] != p["files"] or d["explanation"].strip()):
+            if not auto:
+                validate_required_evidence(p, d)
             submissions[p["id"]] = record(user, p, row["id"], "final", d, None, None)
     receipt = {"receipt": ident("ANS"), "drafts": drafts, "submissions": submissions, "auto": auto, "createdAt": now()}
     db().execute("INSERT INTO sheets VALUES(?,?,?,?,?)", (row["id"], user, receipt["receipt"], obj(receipt), receipt["createdAt"]))

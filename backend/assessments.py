@@ -8,7 +8,7 @@ from functools import lru_cache
 
 from flask import Blueprint, Response, g, request
 
-from . import evaluation, exams, grading
+from . import curriculum, evaluation, exams, grading
 from .ai_settings import model_options
 from .catalog import get_private_tests, pagination
 from .core import audit, body, db, digest, fail, files, ident, now, obj, ok, string, uid
@@ -51,6 +51,14 @@ def init_db(conn):
                      WHERE api_key_id IS NOT NULL""")
         conn.execute("""CREATE INDEX IF NOT EXISTS submission_key_status ON submissions(api_key_id,status)
                      WHERE api_key_id IS NOT NULL""")
+
+
+def validate_required_evidence(problem, data):
+    if problem.get("requiresHumanReview"):
+        explanation = string(data.get("explanation", ""), "说明", 50000, True)
+        missing = curriculum.missing_evidence(explanation)
+        if missing:
+            fail(422, f"{problem['title']}：请在验证说明中分别填写{'、'.join(missing)}，每项至少 12 个非空白字符。")
 
 
 def record(user, problem, exam_id, kind, data, key, fingerprint, *, api_key_id=None):
@@ -141,6 +149,7 @@ def submissions():
                              (uid(), eid, problem["id"])).fetchone()[0]
         if count >= exam["submissionLimit"]:
             fail(429, "本题过程提交次数已用尽，仍可保存和交卷")
+    validate_required_evidence(problem, data)
     sid = record(uid(), problem, eid, "process" if eid else "practice", data, key, fingerprint, api_key_id=api_key_id)
     return ok(serialize(get_row(sid)), 202)
 

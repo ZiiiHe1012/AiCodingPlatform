@@ -1,0 +1,295 @@
+[
+  {
+    "dimension": "D1",
+    "module": "marklab.collector",
+    "function": "collection_plan",
+    "args": [
+      [
+        [
+          "A",
+          [],
+          [
+            [
+              "stamp",
+              "one"
+            ]
+          ]
+        ],
+        [
+          "B",
+          [],
+          [
+            [
+              "stamp",
+              "two"
+            ]
+          ]
+        ],
+        [
+          "AB",
+          [
+            "B",
+            "A"
+          ],
+          [
+            [
+              "stamp",
+              "three"
+            ]
+          ]
+        ]
+      ]
+    ],
+    "expected": {
+      "A": [
+        [
+          "stamp",
+          "one"
+        ]
+      ],
+      "B": [
+        [
+          "stamp",
+          "two"
+        ]
+      ],
+      "AB": [
+        [
+          "stamp",
+          "three"
+        ],
+        [
+          "stamp",
+          "two"
+        ],
+        [
+          "stamp",
+          "one"
+        ]
+      ]
+    }
+  },
+  {
+    "dimension": "D1",
+    "module": "marklab.collector",
+    "function": "collection_plan",
+    "args": [
+      [
+        [
+          "A",
+          [],
+          [
+            [
+              "p",
+              "r"
+            ]
+          ]
+        ],
+        [
+          "B",
+          [
+            "A"
+          ],
+          []
+        ],
+        [
+          "C",
+          [
+            "A"
+          ],
+          [
+            [
+              "p",
+              "side"
+            ]
+          ]
+        ],
+        [
+          "D",
+          [
+            "B",
+            "C"
+          ],
+          []
+        ]
+      ]
+    ],
+    "expected": {
+      "A": [
+        [
+          "p",
+          "r"
+        ]
+      ],
+      "B": [
+        [
+          "p",
+          "r"
+        ]
+      ],
+      "C": [
+        [
+          "p",
+          "side"
+        ],
+        [
+          "p",
+          "r"
+        ]
+      ],
+      "D": [
+        [
+          "p",
+          "side"
+        ],
+        [
+          "p",
+          "r"
+        ]
+      ]
+    }
+  },
+  {
+    "dimension": "D2",
+    "module": "marklab.collector",
+    "function": "collection_plan",
+    "args": [
+      [
+        [
+          "Root",
+          [],
+          [
+            [
+              "v",
+              "1"
+            ]
+          ]
+        ],
+        [
+          "L",
+          [
+            "Root"
+          ],
+          [
+            [
+              "v",
+              "1"
+            ],
+            [
+              "v",
+              "1"
+            ]
+          ]
+        ],
+        [
+          "R",
+          [
+            "Root"
+          ],
+          []
+        ],
+        [
+          "End",
+          [
+            "L",
+            "R"
+          ],
+          [
+            [
+              "v",
+              "1"
+            ]
+          ]
+        ]
+      ]
+    ],
+    "expected": {
+      "Root": [
+        [
+          "v",
+          "1"
+        ]
+      ],
+      "L": [
+        [
+          "v",
+          "1"
+        ],
+        [
+          "v",
+          "1"
+        ],
+        [
+          "v",
+          "1"
+        ]
+      ],
+      "R": [
+        [
+          "v",
+          "1"
+        ]
+      ],
+      "End": [
+        [
+          "v",
+          "1"
+        ],
+        [
+          "v",
+          "1"
+        ],
+        [
+          "v",
+          "1"
+        ],
+        [
+          "v",
+          "1"
+        ]
+      ]
+    }
+  },
+  {
+    "dimension": "D2",
+    "module": "marklab.collector",
+    "function": "collection_plan",
+    "args": [
+      [
+        [
+          "Bare",
+          [],
+          []
+        ],
+        [
+          "L",
+          [
+            "Bare"
+          ],
+          []
+        ],
+        [
+          "R",
+          [
+            "Bare"
+          ],
+          []
+        ],
+        [
+          "Result",
+          [
+            "R",
+            "L"
+          ],
+          []
+        ]
+      ]
+    ],
+    "expected": {
+      "Bare": [],
+      "L": [],
+      "R": [],
+      "Result": []
+    }
+  }
+]
