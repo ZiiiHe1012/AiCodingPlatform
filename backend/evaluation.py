@@ -11,6 +11,7 @@ from . import capacity, model_client
 from .ai_settings import AGENT_STRENGTHS, agent_max_steps, agent_strength
 from .core import audit, body, db, fail, files, ident, now, obj, ok, require, uid
 from . import grading
+from .curriculum import full_check_command
 from .grading import objective_scores
 from .sandbox import Interrupted, RunnerUnavailable, ServiceFault, TransientServiceFault, sandbox
 
@@ -124,14 +125,14 @@ def _new_interactive(kind, payload, exam, problem):
         conn.execute("BEGIN IMMEDIATE")
     exam_id = exam["id"] if exam else None
     limit = int(exam.get("publicRunLimit", 100) if exam else 100)
-    if kind == "run" and exam:
-        n = conn.execute("""SELECT count(*) FROM evaluation_jobs WHERE kind='run'
+    if kind in ("run", "full_check") and exam:
+        n = conn.execute("""SELECT count(*) FROM evaluation_jobs WHERE kind IN ('run','full_check')
                      AND exam_id=? AND user_id=? AND state NOT IN ('failed','cancelled')""",
                          (exam_id, uid())).fetchone()[0]
         if n >= limit:
             fail(429, "本场考试的公开运行次数已用尽。")
     active = conn.execute("""SELECT count(*) FROM evaluation_jobs WHERE user_id=?
-                AND kind IN ('ai','run') AND state IN ('queued','running')""", (uid(),)).fetchone()[0]
+                AND kind IN ('ai','run','full_check') AND state IN ('queued','running')""", (uid(),)).fetchone()[0]
     if active >= 3:
         fail(429, "已有运行中的任务，请稍后重试。")
     # Keep only public metadata the runner needs, and the exact submitted working copy.
@@ -180,6 +181,18 @@ def run():
     if command is not None and (not isinstance(command, str) or not 1 <= len(command.strip()) <= 500):
         fail(400, "终端命令需要 1–500 个字符。")
     jid = _new_interactive("run", {"files": project, "command": command}, exam, problem)
+    return _respond(jid, data.get("async") is True)
+
+
+@bp.post("/runs/full-check")
+def full_check():
+    data = body()
+    problem, exam, project = _request_context(data)
+    if full_check_command(problem["id"]) is None:
+        fail(400, "这道题使用常规的项目检查。")
+    if "command" in data or "instruction" in data or "argv" in data:
+        fail(400, "完整验证使用题目指定的公开命令。")
+    jid = _new_interactive("full_check", {"files": project}, exam, problem)
     return _respond(jid, data.get("async") is True)
 
 
@@ -316,6 +329,8 @@ def _guard(row, token):
 
 
 def _terminal(project, problem, command, check, workspace=None):
+    if problem["id"] in ("E1015", "E1016"):
+        raise RunnerUnavailable("原仓题请点击「完整验证」运行固定公开测试。")
     if command is None:
         command = problem.get("commands", {}).get("test") or "python -m pytest -q"
     # Shell parsing and execution take place exclusively within the disposable container.
@@ -586,7 +601,7 @@ def _grade(row, token, check):
         # Only actions recorded by the platform before submission can establish process evidence.
         trace = [dict(r) for r in conn.execute("""SELECT e.at,e.event,e.detail FROM evaluation_events e
                  JOIN evaluation_jobs j ON j.id=e.job_id WHERE j.user_id=? AND j.exam_id IS ?
-                 AND j.problem_id=? AND j.kind IN ('ai','run') AND e.at<=?
+                 AND j.problem_id=? AND j.kind IN ('ai','run','full_check') AND e.at<=?
                  ORDER BY e.id DESC LIMIT 30""",
                  (row["user_id"], row["exam_id"], row["problem_id"], row["created"]))]
         frozen = snapshot.get("model")
@@ -676,7 +691,14 @@ def work_once(jid=None):
         elif row["kind"] == "ai":
             result, state, reason = _agent(row, token, data, check), "done", ""
         else:
-            outcome = _terminal(data["files"], data["problem"], data.get("command"), check, row)
+            if row["kind"] == "full_check":
+                from .sandbox import sandbox as run_public_check
+                command = full_check_command(row["problem_id"])
+                if not command:
+                    raise ServiceFault("此题没有原仓完整验证。")
+                outcome = run_public_check(data["files"], {"action": "command", "argv": command}, data["problem"], check)
+            else:
+                outcome = _terminal(data["files"], data["problem"], data.get("command"), check, row)
             code = outcome["code"]
             message = f"退出码 {code}" + (" · 超过运行限时" if outcome["timed_out"] else "")
             result = {"message": message + "\n" + outcome["output"], "exit_code": code}

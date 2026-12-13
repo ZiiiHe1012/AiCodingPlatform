@@ -54,7 +54,8 @@ watch(() => props.frozen, locked => { if (locked) { shot.value = null; actions.v
     <p v-if="info && info.runner_status !== 'on_demand'" aria-live="polite">
       {{ { ready: "个人考试容器已就绪", preparing: "正在准备个人考试容器…", unavailable: info.runner_note, closed: "已交卷，个人考试容器已关闭或正在回收" }[info.runner_status] }}
     </p>
-    <form @submit.prevent="emit('run', command.trim())">
+    <el-button v-if="['E1015','E1016'].includes(pid)" :loading="running" :disabled="frozen" @click="emit('run', '')">完整验证</el-button>
+    <form v-else @submit.prevent="emit('run', command.trim())">
       <label>终端命令<input v-model="command" :placeholder="test" maxlength="500" :disabled="frozen || running" /></label>
       <el-button native-type="submit" :loading="running" :disabled="frozen">执行命令</el-button>
     </form>
