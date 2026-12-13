@@ -14,6 +14,10 @@ interface BrowserTask {
   files: ProjectFiles; runtime: "python" | "node"; command: string; allow_online: boolean;
 }
 async function executeBrowserTask(task: BrowserTask, signal: AbortSignal) {
+  if (task.runtime === "python") {
+    const { runBrowserPython } = await import("../browser/python");
+    return runBrowserPython(task.files, task.command, signal);
+  }
   const { runJavaScript } = await import("../browser/javascript");
   return runJavaScript(task.files, task.command, signal, task.allow_online);
 }

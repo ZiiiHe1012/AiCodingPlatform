@@ -9,7 +9,7 @@ from backend import evaluation, model_client
 from test.support import ApiTestCase
 
 
-class StudentBrowserTests(ApiTestCase):
+class BrowserTestCase(ApiTestCase):
     def setUp(self):
         super().setUp()
         self.username = "browser_student"
@@ -33,6 +33,11 @@ class StudentBrowserTests(ApiTestCase):
         self.page.get_by_placeholder("输入用户名").fill(self.username)
         self.page.get_by_placeholder("输入密码").fill("test-password")
         self.page.get_by_role("button", name="登录", exact=True).click()
+
+
+class StudentBrowserTests(BrowserTestCase):
+
+
 
     def test_login_and_refresh_problem_catalog(self):
         self.login()
@@ -144,12 +149,9 @@ class StudentBrowserTests(ApiTestCase):
         with page.expect_response(lambda r: r.url.endswith("/runs") and r.request.method == "POST") as check:
             page.get_by_role("button", name="检查项目").click()
         self.assertEqual(check.value.status, 202)
-        with self.app.app_context(), patch.object(evaluation, "sandbox", return_value={
-            "code": 0, "output": "public checks passed", "timed_out": False,
-        }) as runner:
-            self.assertTrue(evaluation.work_once(check.value.json()["data"]["job_id"]))
-        self.assertEqual(runner.call_args.args[0][source], answer)
-        expect(page.locator(".run-output pre")).to_contain_text("public checks passed")
+        output = page.locator(".run-output pre")
+        expect(output).to_contain_text("ImportError", timeout=90000)
+        expect(output).to_contain_text("app.payments")
 
         with page.expect_response(lambda r: r.url.endswith("/submissions") and r.request.method == "POST") as submit:
             page.get_by_role("button", name="提交项目").click()

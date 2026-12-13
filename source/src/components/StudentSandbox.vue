@@ -42,7 +42,7 @@ async function render(vite = false) {
 </script>
 <template>
   <div class="personal-sandbox">
-    <p><strong>{{ info?.stack.toLowerCase().includes("python") ? "个人工作区" : "浏览器工作区" }}</strong><template v-if="info"> · {{ info.stack }} · <code>{{ info.id }}</code></template> · 草稿 v{{ version }}</p>
+    <p><strong>浏览器工作区</strong><template v-if="info"> · {{ info.stack }} · <code>{{ info.id }}</code></template> · 草稿 v{{ version }}</p>
     <template v-if="upstream">
       <p>这道原仓题使用固定的Linux环境。点击完整验证，将当前代码送到教师端运行公开测试。</p>
       <el-button :loading="running" :disabled="frozen" @click="emit('fullCheck')">完整验证</el-button>
