@@ -1,7 +1,5 @@
-import os
 from datetime import datetime, timedelta, timezone
 from threading import Thread
-from unittest import skipUnless
 from unittest.mock import patch
 
 from playwright.sync_api import expect, sync_playwright
@@ -52,52 +50,48 @@ class StudentBrowserTests(ApiTestCase):
         expect(page.get_by_role("table").get_by_role("link", name=title, exact=True)).to_be_visible()
         expect(page.get_by_role("link", name=self.username)).to_be_visible()
 
-    @skipUnless(os.environ.get("CODELAB_RUNNER_IMAGE"), "Set CODELAB_RUNNER_IMAGE to run the Docker browser test")
     def test_terminal_and_clicking_a_ticket_in_the_rendered_preview(self):
-        files = self.request(self.student_client, "GET", "/problems/E1001")["files"]
-        files["src/tickets.ts"] += "\nseedTickets.push({ ...seedTickets[0], id: 'T-BROWSER', title: '浏览器测试工单' });"
-        self.request(self.student_client, "PUT", f"/drafts/{self.student_id}:practice-E1001:E1001", data={
-            "files": files, "activeFile": "src/tickets.ts", "version": 0,
-        })
         self.login()
         page = self.page
         expect(page.get_by_role("link", name=self.username)).to_be_visible()
         page.set_viewport_size({"width": 980, "height": 900})
         page.goto(self.origin + "/workspace/E1001")
+        original = self.request(self.student_client, "GET", "/problems/E1001")["files"]["src/tickets.ts"]
+        page.get_by_role("button", name="检查项目").click()
+        expect(page.locator(".run-output pre")).to_contain_text("退出码 1", timeout=90000)
+        fixed = original.replace("  return { ...ticket", "  if (changes.status === 'active' && !ticket.assignee) throw Error('未指派');\n  return { ...ticket")
+        fixed += "\nseedTickets.push({ ...seedTickets[0], id: 'T-BROWSER', title: '浏览器测试工单' });"
+        editor = page.get_by_label("项目文件编辑器")
+        editor.locator(".view-lines").click()
+        page.keyboard.press("ControlOrMeta+a")
+        page.keyboard.insert_text(fixed)
+        page.get_by_role("button", name="保存", exact=True).click()
+        expect(page.locator(".editor-status")).to_contain_text("已同步到服务器")
+        page.reload()
+        saved = self.request(self.student_client, "GET", f"/drafts/{self.student_id}:practice-E1001:E1001")
+        self.assertEqual([line.strip() for line in saved["files"]["src/tickets.ts"].splitlines()],
+                         [line.strip() for line in fixed.splitlines()])
+        expect(editor).to_be_visible()
         page.get_by_role("button", name="个人沙箱").click()
         dialog = page.get_by_role("dialog", name="个人沙箱")
-        dialog.get_by_label("终端命令").fill("npm test")
-        with page.expect_response(lambda r: r.url.endswith("/runs") and r.request.method == "POST") as job:
+        expect(dialog.get_by_text("浏览器工作区")).to_be_visible()
+        expect(dialog.get_by_text("生成配对码")).to_have_count(0)
+        requests = []
+        page.on("request", lambda req: requests.append(req.url))
+        with patch("backend.sandbox.execute", side_effect=AssertionError("Browser checks must execute on the student device")) as server_docker:
+            dialog.get_by_label("终端命令").fill("npm test")
             dialog.get_by_role("button", name="执行命令").click()
-        with self.app.app_context():
-            self.assertTrue(evaluation.work_once(job.value.json()["data"]["job_id"]))
-        output = dialog.locator("pre").first
-        expect(output).to_contain_text("Test Files")
-        self.assertNotRegex(output.inner_text(), r"[\x1b\x9b]")
-
-        def preview_response(response):
-            return response.url.endswith("/preview") and response.request.method == "POST"
-
-        with page.expect_response(preview_response, timeout=65000) as built:
+            output = dialog.get_by_label("终端输出")
+            expect(output).to_contain_text("退出码 0", timeout=90000)
+            self.assertNotRegex(output.inner_text(), r"[\x1b\x9b]")
             dialog.get_by_role("button", name="构建网页预览").click()
-        self.assertEqual(built.value.status, 200, built.value.text()[:200])
-        first = built.value.json()["data"]
-        control = next(item for item in first["controls"] if "浏览器测试工单" in item["label"])
-        image = dialog.get_by_role("img", name="当前工程的网页预览")
-        image.scroll_into_view_if_needed()
-        box = image.bounding_box()
-        self.assertLess(box["width"], first["width"])
-        rect = control["rect"]
-        x = box["x"] + (rect["x"] + rect["width"] / 2) * box["width"] / first["width"]
-        y = box["y"] + (rect["y"] + rect["height"] / 2) * box["height"] / first["height"]
-        with page.expect_response(preview_response, timeout=65000) as clicked:
-            page.mouse.click(x, y)
-        self.assertEqual(clicked.value.status, 200, clicked.value.text()[:200])
-        self.assertEqual(clicked.value.request.post_data_json["actions"], [{"index": control["index"], "kind": "click"}])
-        second = clicked.value.json()["data"]
-        self.assertGreater(second["text"].count("浏览器测试工单"), first["text"].count("浏览器测试工单"))
-        expect(image).to_have_attribute("src", "data:image/png;base64," + second["image"])
-        expect(dialog.get_by_role("status")).to_contain_text(f"已点击「{control['label']}」")
+            preview = page.frame_locator('iframe[title="当前工程的网页预览"]')
+            ticket = preview.get_by_role("button", name="浏览器测试工单", exact=False)
+            ticket.click(timeout=45000)
+            expect(preview.get_by_role("heading", name="浏览器测试工单")).to_be_visible()
+            self.assertEqual(dialog.locator("iframe").get_attribute("sandbox"), "allow-scripts")
+            self.assertFalse(any("/local-runner/" in url or "/student-runner.py" in url or url.endswith("/preview") for url in requests))
+            server_docker.assert_not_called()
 
     def test_student_edits_checks_and_hands_in_the_saved_project(self):
         room = self.request(self.teacher, "POST", "/classes", status=201, data={"name": "浏览器测试班"})

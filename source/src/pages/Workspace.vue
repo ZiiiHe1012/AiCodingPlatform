@@ -50,19 +50,9 @@ const files = ref<ProjectFiles>({
 const workspaceInfo = ref<WorkspaceInfo | null>(null);
 const sandboxOpen = ref(false);
 const upstream = computed(() => ["E1015", "E1016"].includes(problem.value?.id || ""));
-watch(sandboxOpen, (open, _, cleanup) => {
-  if (!open || !platform?.live || !problem.value) return;
-  const pid = problem.value.id;
-  let closed = false;
-  const refresh = async () => {
-    try {
-      const info = await platform!.workspace(scope, pid);
-      if (!closed) workspaceInfo.value = info;
-    } catch { /* The existing connection or lease notice remains visible. */ }
-  };
-  void refresh();
-  const timer = setInterval(refresh, 5000);
-  cleanup(() => { closed = true; clearInterval(timer); });
+watch(sandboxOpen, async open => {
+  if (open && platform?.live && problem.value && !workspaceInfo.value)
+    workspaceInfo.value = await platform.workspace(scope, problem.value.id).catch(() => null);
 });
 const historyRows = ref<{version:number; updatedAt:string}[]>([]);
 interface ChatMessage {
@@ -929,9 +919,9 @@ onBeforeUnmount(() => {
       ></template>
     </ResizableWorkspace>
     <el-dialog v-model="sandboxOpen" title="个人沙箱" width="min(94vw, 1060px)" top="5vh">
-      <StudentSandbox v-if="sandboxOpen" :scope="scope" :pid="problem.id" :info="workspaceInfo"
-        :version="version" :frozen="frozen" :save="saveCurrent" :test="problem.commands.test"
-        :running="running" :output="output" @run="cmd => run(cmd, true)" />
+      <StudentSandbox v-if="sandboxOpen" :pid="problem.id" :info="workspaceInfo" :files="files" :upstream="upstream" :practice="!exam"
+        :version="version" :frozen="frozen" :test="problem.commands.test"
+        :running="running" :output="output" @run="cmd => run(cmd, true)" @full-check="run('', true)" />
       <template #footer><el-button @click="sandboxOpen = false">返回编辑器</el-button></template>
     </el-dialog>
     <el-dialog v-model="showSuggestion" title="确认应用 AI 建议" width="650px"

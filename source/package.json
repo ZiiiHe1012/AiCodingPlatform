@@ -9,8 +9,15 @@
     "preview": "vite preview --host 127.0.0.1"
   },
   "dependencies": {
+    "@vitest/expect": "3.2.4",
+    "@vitest/runner": "3.2.4",
+    "@vitest/spy": "3.2.4",
+    "@vue/compiler-sfc": "3.5.44",
+    "@webcontainer/api": "1.6.4",
+    "chai": "5.3.3",
     "element-plus": "^2.11.5",
     "entities": "^7.0.1",
+    "esbuild-wasm": "0.25.12",
     "fflate": "^0.8.2",
     "lucide-vue-next": "^0.468.0",
     "marked": "^18.2.1",

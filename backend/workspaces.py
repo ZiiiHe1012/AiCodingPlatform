@@ -1,17 +1,15 @@
-"""Student-owned project workspaces. Browser previews are rendered in the runner."""
+"""Student workspaces and the preview endpoint for older clients."""
 import hashlib
 import json
-import threading
 import time
 
-from flask import Blueprint
+from flask import Blueprint, request
 
-from . import exams, sandbox
-from .core import body, db, fail, ok, uid
+from . import exams, local_runner, sandbox
+from .core import body, fail, ok, uid
 from .ai_settings import model_options
 
 bp = Blueprint("workspaces", __name__)
-_preview_slots = threading.BoundedSemaphore(2)
 
 
 def workspace(scope, pid, write=False):
@@ -29,17 +27,13 @@ def workspace(scope, pid, write=False):
 def detail(scope, pid):
     eid, problem, draft = workspace(scope, pid)
     identity = json.dumps([uid(), scope, pid], separators=(",", ":")).encode()
-    status, note = "on_demand", ""
-    if eid:
-        provision = db().execute("SELECT ready,last_error FROM exam_sandboxes WHERE exam_id=? AND user_id=?",
-                                 (eid, uid())).fetchone()
-        if exams.sheet_data(eid, uid()):
-            status = "closed"
-        elif provision:
-            note = provision["last_error"]
-            status = "ready" if provision["ready"] else ("unavailable" if note else "preparing")
-        else:
-            status = "preparing"
+    if request.args.get("runtime") == "browser":
+        status, note = "ready", ""
+    else:
+        device, note = local_runner.device_state(uid())
+        status = "ready" if device else "unavailable"
+    if eid and exams.sheet_data(eid, uid()):
+        status, note = "closed", "已交卷。"
     return ok({"id": "WS-" + hashlib.sha256(identity).hexdigest()[:16], "problem_id": pid,
                "exam_id": eid, "runner_status": status, "runner_note": note, "version": draft["version"] if draft else 0,
                "preview_available": "index.html" in (draft["files"] if draft else problem["files"]),
@@ -73,8 +67,6 @@ def preview(scope, pid):
     if "index.html" not in project:
         fail(422, "当前项目没有网页入口，请在个人沙箱运行项目检查。")
     actions = preview_actions(request_data.get("actions", []))
-    if not _preview_slots.acquire(blocking=False):
-        fail(429, "预览运行器正忙，请稍后再试。")
     last_check = 0.0
 
     def checkpoint():
@@ -90,8 +82,6 @@ def preview(scope, pid):
         fail(503, str(exc))
     except ValueError as exc:
         fail(422, str(exc))
-    finally:
-        _preview_slots.release()
     if eid:
         exams.writer(exams.exam_row(eid))
     latest = exams.saved(uid(), scope, pid)

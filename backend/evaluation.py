@@ -7,13 +7,13 @@ import time
 
 import click
 from flask import Blueprint, g, request
-from . import capacity, model_client
+from . import capacity, local_runner, model_client
 from .ai_settings import AGENT_STRENGTHS, agent_max_steps, agent_strength
 from .core import audit, body, db, fail, files, ident, now, obj, ok, require, uid
 from . import grading
 from .curriculum import full_check_command
 from .grading import objective_scores
-from .sandbox import Interrupted, RunnerUnavailable, ServiceFault, TransientServiceFault, sandbox
+from .sandbox import Interrupted, RunnerUnavailable, ServiceFault, TransientServiceFault, sandbox, task_payload
 
 bp = Blueprint("evaluation", __name__)
 STATES = {"queued": "排队中", "running": "运行中", "done": "已完成", "failed": "SYSTEM_FAILED",
@@ -22,11 +22,11 @@ STATES = {"queued": "排队中", "running": "运行中", "done": "已完成", "f
 # only claim queued/running, so they must never see v2 scoring jobs in those states.
 GRADE_QUEUED = "grade_v2_queued"
 GRADE_RUNNING = "grade_v2_running"
-PUBLIC_GRADE_STATES = {GRADE_QUEUED: "queued", GRADE_RUNNING: "running"}
+PUBLIC_STATES = {GRADE_QUEUED: "queued", GRADE_RUNNING: "running", "local_queued": "queued", "local_running": "running"}
 
 
 def public_job_state(state):
-    return PUBLIC_GRADE_STATES.get(state, state)
+    return PUBLIC_STATES.get(state, state)
 
 
 def init_db(conn):
@@ -108,6 +108,8 @@ def _request_context(data):
         exam_id = scope
     if exam_id is not None and not isinstance(exam_id, str):
         fail(400, "考试编号无效。")
+    if data.get("browser") is True and data.get("async") is not True:
+        fail(400, "浏览器执行需要异步任务。")
     problem, exam = context(pid, exam_id=exam_id, write=True)
     project = files(data.get("files"))
     return problem, exam, project
@@ -132,7 +134,7 @@ def _new_interactive(kind, payload, exam, problem):
         if n >= limit:
             fail(429, "本场考试的公开运行次数已用尽。")
     active = conn.execute("""SELECT count(*) FROM evaluation_jobs WHERE user_id=?
-                AND kind IN ('ai','run','full_check') AND state IN ('queued','running')""", (uid(),)).fetchone()[0]
+                AND kind IN ('ai','run','full_check') AND state IN ('queued','running','local_queued','local_running')""", (uid(),)).fetchone()[0]
     if active >= 3:
         fail(429, "已有运行中的任务，请稍后重试。")
     # Keep only public metadata the runner needs, and the exact submitted working copy.
@@ -147,7 +149,19 @@ def _new_interactive(kind, payload, exam, problem):
         # Freeze the policy alongside the task so a resumed job sees the same prompt and budget.
         payload["rules"]["max_steps"] = agent_max_steps()
         payload["rules"]["aiStrength"] = _effective_strength(exam or {})
+        payload["rules"]["paged_reads"] = any(len(text) > 10000 for text in payload["files"].values())
     jid = _create(kind, uid(), exam_id, problem["id"], payload)
+    if kind == "run" and payload.get("browser") is True:
+        try:
+            browser = True
+            if browser and problem["id"] in ("E1015", "E1016"):
+                fail(422, "原仓题请在答题页点击完整验证。")
+            local_runner.enqueue({"user_id": uid(), "exam_id": exam_id},
+                                 terminal_task(payload["files"], problem, payload.get("command")), jid,
+                                 browser_job=jid if browser else None)
+        except ServiceFault as exc:
+            fail(503, str(exc))
+        conn.execute("UPDATE evaluation_jobs SET state=? WHERE id=?", ("local_running" if browser else "local_queued", jid))
     conn.commit()
     return jid
 
@@ -160,7 +174,7 @@ def _respond(jid, asynchronous):
     end = time.monotonic() + 100
     while True:
         row = _job(jid)
-        if row["state"] not in ("queued", "running") or time.monotonic() >= end:
+        if public_job_state(row["state"]) not in ("queued", "running") or time.monotonic() >= end:
             break
         time.sleep(.1)
     if row["state"] == "failed":
@@ -168,8 +182,8 @@ def _respond(jid, asynchronous):
         fail(result.get("http_status", 503), row["error"])
     if row["state"] == "cancelled":
         fail(409, row["error"] or "任务已中止。")
-    if row["state"] in ("queued", "running"):
-        return ok({"id": jid, "job_id": jid, "status": row["state"], "message": "任务仍在运行。"}, 202)
+    if public_job_state(row["state"]) in ("queued", "running"):
+        return ok({"id": jid, "job_id": jid, "status": public_job_state(row["state"]), "message": "任务仍在运行。"}, 202)
     return ok({**json.loads(row["result"] or "{}"), "job_id": jid, "status": row["state"]})
 
 
@@ -180,7 +194,7 @@ def run():
     command = data.get("command")
     if command is not None and (not isinstance(command, str) or not 1 <= len(command.strip()) <= 500):
         fail(400, "终端命令需要 1–500 个字符。")
-    jid = _new_interactive("run", {"files": project, "command": command}, exam, problem)
+    jid = _new_interactive("run", {"files": project, "command": command, "browser": data.get("browser") is True}, exam, problem)
     return _respond(jid, data.get("async") is True)
 
 
@@ -189,7 +203,7 @@ def full_check():
     data = body()
     problem, exam, project = _request_context(data)
     if full_check_command(problem["id"]) is None:
-        fail(400, "这道题使用常规的项目检查。")
+        fail(400, "这道题可在浏览器中运行公开测试。")
     if "command" in data or "instruction" in data or "argv" in data:
         fail(400, "完整验证使用题目指定的公开命令。")
     jid = _new_interactive("full_check", {"files": project}, exam, problem)
@@ -250,7 +264,11 @@ def job_detail(jid):
     # Older runs may still contain terminal colors in their saved output.
     if row["kind"] == "run" and "message" in result:
         result["message"] = click.unstyle(result["message"])
-    return ok({**_summary(row), "result": result, "events": _events(jid)})
+    detail = {**_summary(row), "result": result, "events": _events(jid)}
+    instruction = local_runner.browser_instruction(row)
+    if instruction:
+        detail["browser_task"] = instruction
+    return ok(detail)
 
 
 @bp.post("/jobs/<jid>/cancel")
@@ -260,10 +278,10 @@ def cancel(jid):
     if row["kind"] == "grade":
         fail(409, "正式提交评测将继续进行。")
     changed = db().execute("""UPDATE evaluation_jobs SET state='cancelled',error='任务已中止',updated=?
-                 WHERE id=? AND state IN ('queued','running')""", (now(), jid)).rowcount
+                 WHERE id=? AND state IN ('queued','running','local_queued','local_running')""", (now(), jid)).rowcount
     if changed:
         _log(jid, "中止任务", uid())
-    return ok({"id": jid, "status": _job(jid)["state"]})
+    return ok({"id": jid, "status": public_job_state(_job(jid)["state"])})
 
 
 @bp.get("/exams/<eid>/process-records")
@@ -328,16 +346,24 @@ def _guard(row, token):
     return check
 
 
-def _terminal(project, problem, command, check, workspace=None):
-    if problem["id"] in ("E1015", "E1016"):
-        raise RunnerUnavailable("原仓题请点击「完整验证」运行固定公开测试。")
+def terminal_task(project, problem, command):
     if command is None:
         command = problem.get("commands", {}).get("test") or "python -m pytest -q"
-    # Shell parsing and execution take place exclusively within the disposable container.
-    identity = {"user_id": workspace["user_id"], "exam_id": workspace["exam_id"]} if workspace else None
-    result = sandbox(project, {"action": "command", "argv": ["/bin/sh", "-c", command]}, problem, check, workspace=identity)
-    result["output"] = click.unstyle(result["output"])
-    return result
+    return task_payload(project, {"action": "command", "argv": ["/bin/sh", "-c", command]}, problem)
+
+
+def _terminal(project, problem, command, check, workspace):
+    if full_check_command(problem["id"]):
+        raise RunnerUnavailable("原仓题请在答题页点击完整验证。")
+    command = command or problem.get("commands", {}).get("test") or "python -m pytest -q"
+    return sandbox(project, {"action": "command", "argv": ["/bin/sh", "-c", command]}, problem, check)
+
+
+def run_result(outcome):
+    code = outcome["code"]
+    message = f"退出码 {code}" + (" · 超过运行限时" if outcome["timed_out"] else "")
+    result = {"message": message + "\n" + click.unstyle(outcome["output"]), "exit_code": code}
+    return ("done", result, "") if code == 0 else ("code_error", result, message)
 
 
 class QuotaFault(ServiceFault):
@@ -467,6 +493,10 @@ def _agent(row, token, data, check):
     # Preserve the original prompt fingerprint when resuming pre-strength tasks.
     if strength is not None:
         instructions += "\n" + model_client.ASSISTANCE_PROMPTS[strength]
+    if rules.get("paged_reads"):
+        prompt["file_lengths"] = {path: len(text) for path, text in project.items()}
+        instructions += ('\n长文件可用 read 的可选字段 find（要定位的原文）或 offset（字符位置）。'
+                         '返回 text 是实际文件片段，next_offset 指向剩余内容。')
     if max_steps is not None:
         instructions += f"\n本次任务最多调用模型 {max_steps} 次，包含最后的 finish 回复。"
     messages = [{"role": "system", "content": instructions},
@@ -491,6 +521,17 @@ def _agent(row, token, data, check):
             break
         if action == "read" and isinstance(path, str) and path in project:
             detail = project[path][:12000]
+            if rules.get("paged_reads"):
+                content = project[path]
+                start, needle = answer.get("offset", 0), answer.get("find", "")
+                if type(start) is not int or not 0 <= start <= len(content) or not isinstance(needle, str) or len(needle) > 200:
+                    detail = "读取位置或定位文字无效。"
+                elif needle and (start := content.find(needle, start)) < 0:
+                    detail = "未在该位置之后找到指定文字。"
+                else:
+                    end = min(len(content), start + 12000)
+                    detail = {"text": content[start:end], "offset": start,
+                              "next_offset": end if end < len(content) else None}
             event("读取文件", path)
         elif notice:
             if policy_corrected:
@@ -525,11 +566,11 @@ def _agent(row, token, data, check):
                 result = _terminal(project, problem, None, check, row)
             except RunnerUnavailable as exc:
                 test_notice = f"平台记录显示，最近一次请求的公开测试未执行。{exc}"
-                event("公开测试未执行", str(exc))
+                event("公开测试未执行", "本机运行器不可用")
                 detail = test_notice + " 请根据已有代码继续回答，本次任务不再调用 test。"
             else:
                 detail = f"退出码 {result['code']}\n{result['output'][:4000]}"
-                event("执行公开测试", f"退出码 {result['code']}")
+                event("执行公开测试", "学生本机已返回反馈")
         else:
             raise ServiceFault("模型请求了超出本次授权范围的操作。")
         messages.extend([{"role": "assistant", "content": obj(answer)},
@@ -666,7 +707,10 @@ def _finish(row, token, state, result, reason):
             WHERE id=? AND token=? AND state IN ('running',?)""",
             (state, obj(result), reason, now(), due, row["id"], token, GRADE_RUNNING)).rowcount
     if changed:
-        _log(row["id"], "自动重试已排程" if due else STATES[public_job_state(state)], reason or result.get("message", "")[:400])
+        if row["kind"] == "run":
+            _log(row["id"], "本机任务结束", "本机请求已结束")
+        else:
+            _log(row["id"], "自动重试已排程" if due else STATES[public_job_state(state)], reason or result.get("message", "")[:400])
         if row["kind"] == "grade":
             dims = result.get("dimensions", [])
             status = {GRADE_QUEUED: "QUEUED", "review": "PENDING_REVIEW", "failed": "SYSTEM_FAILED", "done": "COMPLETED"}[state]
@@ -690,19 +734,16 @@ def work_once(jid=None):
             state, result, reason = _grade(row, token, check)
         elif row["kind"] == "ai":
             result, state, reason = _agent(row, token, data, check), "done", ""
+        elif row["kind"] == "full_check":
+            from .sandbox import sandbox
+            command = full_check_command(row["problem_id"])
+            if not command:
+                raise ServiceFault("此题没有原仓完整验证。")
+            outcome = sandbox(data["files"], {"action": "command", "argv": command}, data["problem"], check)
+            state, result, reason = run_result(outcome)
         else:
-            if row["kind"] == "full_check":
-                from .sandbox import sandbox as run_public_check
-                command = full_check_command(row["problem_id"])
-                if not command:
-                    raise ServiceFault("此题没有原仓完整验证。")
-                outcome = run_public_check(data["files"], {"action": "command", "argv": command}, data["problem"], check)
-            else:
-                outcome = _terminal(data["files"], data["problem"], data.get("command"), check, row)
-            code = outcome["code"]
-            message = f"退出码 {code}" + (" · 超过运行限时" if outcome["timed_out"] else "")
-            result = {"message": message + "\n" + outcome["output"], "exit_code": code}
-            state, reason = ("done", "") if code == 0 else ("code_error", message)
+            outcome = _terminal(data["files"], data["problem"], data.get("command"), check, row)
+            state, result, reason = run_result(outcome)
         check()
     except Interrupted as exc:
         state, result, reason = "cancelled", {}, str(exc)

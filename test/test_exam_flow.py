@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
-from backend import exam_sandboxes
+from backend import evaluation, local_runner
 from test.support import ApiTestCase
 
 
@@ -83,18 +83,18 @@ class ExamFlowTests(ApiTestCase):
         self.assertTrue(sheet["auto"])
         self.assertEqual(sheet["drafts"]["E1001"]["files"], {"work.txt": "before deadline"})
 
-    def test_checkin_prepares_a_personal_runner_and_submission_releases_it_once(self):
-        student_id = self.request(self.alice, "GET", "/users/me")["id"]
-        workspace = f"/workspaces/{self.exam_id}/E1001"
-        self.assertEqual(self.request(self.alice, "GET", workspace)["runner_status"], "preparing")
-        with self.app.app_context(), patch.object(exam_sandboxes, "ensure_workspace") as start:
-            self.assertTrue(exam_sandboxes.maintain_one())
-            start.assert_called_once_with(student_id, self.exam_id)
+    def test_handin_invalidates_unfinished_browser_work(self):
+        workspace = f"/workspaces/{self.exam_id}/E1001?runtime=browser"
         self.assertEqual(self.request(self.alice, "GET", workspace)["runner_status"], "ready")
-
+        job = self.request(self.alice, "POST", "/runs", status=202, headers=self.alice_headers, data={
+            "async": True, "browser": True, "exam_id": self.exam_id, "problem_version_id": "E1001",
+            "files": {"notes.txt": "student draft"},
+        })
+        task = self.request(self.alice, "GET", "/jobs/" + job["id"])["browser_task"]
         self.request(self.alice, "POST", self.exam + "/answer-sheet", headers=self.alice_headers, status=201)
-        with self.app.app_context(), patch.object(exam_sandboxes, "release_workspace", return_value=True) as stop:
-            self.assertTrue(exam_sandboxes.maintain_one())
-            self.assertFalse(exam_sandboxes.maintain_one())
-            stop.assert_called_once_with(student_id, self.exam_id)
-        self.assertEqual(self.request(self.alice, "GET", workspace)["runner_status"], "closed")
+        self.request(self.alice, "POST", "/jobs/" + job["id"] + "/browser-result", status=409, data={
+            "id": task["id"], "code": 0, "output": "late", "timed_out": False,
+        })
+        with self.app.app_context():
+            local_runner.maintain()
+        self.assertEqual(self.request(self.alice, "GET", "/jobs/" + job["id"])["status"], "cancelled")

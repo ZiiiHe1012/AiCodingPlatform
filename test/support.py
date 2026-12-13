@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -38,3 +39,21 @@ class ApiTestCase(TestCase):
             "username": username, "password": "test-password", "nickname": username,
         })
         return client, profile["id"]
+
+
+    def pair_runner(self, student):
+        code = self.request(student, "POST", "/local-runner/pair", data={})["code"]
+        device = self.app.test_client(use_cookies=False)
+        credentials = self.request(device, "POST", "/local-runner/connect", data={"code": code})
+        headers = {"Authorization": "Runner " + credentials["token"]}
+        self.request(device, "POST", "/local-runner/poll", headers=headers, data={})
+        return device, headers
+
+    def take_task(self, device, headers):
+        end = time.monotonic() + 5
+        while time.monotonic() < end:
+            task = self.request(device, "POST", "/local-runner/poll", headers=headers, data={})["task"]
+            if task:
+                return task
+            time.sleep(.05)
+        self.fail("设备没有收到任务")
