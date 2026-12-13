@@ -13,7 +13,7 @@ from flask import current_app, has_app_context
 
 from .capacity import slot
 
-DEFAULT_RUNNER_IMAGE = "codelab-runner:3"
+DEFAULT_RUNNER_IMAGE = "codelab-runner:4"
 
 
 class ServiceFault(Exception):
@@ -140,8 +140,10 @@ def _execute(project, instruction, problem, checkpoint, *, workspace=None):
     seconds = max(40 if preview else 1, min(int(limits.get("timeout", 30)), 120))
     memory = str(max(512 if preview else 64, min(int(limits.get("memory", 256)), 1024))) + "m"
     image = os.environ.get("CODELAB_RUNNER_IMAGE", DEFAULT_RUNNER_IMAGE)
-    serialized = json.dumps({"project": project, "runtime": runtime, "instruction": instruction},
-                            ensure_ascii=True, allow_nan=False).encode()
+    envelope = {"project": project, "runtime": runtime, "instruction": instruction}
+    if problem.get("id") in ("E1015", "E1016"):
+        envelope["problem_id"] = problem["id"]
+    serialized = json.dumps(envelope, ensure_ascii=True, allow_nan=False).encode()
     checkpoint()
     # Imported projects may specify a different memory limit from the shared exam workspace;
     # honor it with an equivalently isolated task container in that case.
@@ -199,7 +201,8 @@ def _execute(project, instruction, problem, checkpoint, *, workspace=None):
         reader.join(timeout=3)
         writer.join(timeout=1)
     startup, _, remaining = output.partition(b"\n")
-    if startup.strip() != b"CODELAB-RUNNER-READY/2":
+    expected = b"CODELAB-UPSTREAM-READY/4" if "problem_id" in envelope else b"CODELAB-RUNNER-READY/2"
+    if startup.strip() != expected:
         raise RunnerUnavailable(f"代码运行环境未就绪。请管理员在运行 CodeLab 的电脑上检查 Docker 服务和运行镜像 {image}。")
     text = remaining.decode("utf-8", "replace").strip()
     if truncated.is_set():

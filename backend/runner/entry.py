@@ -2,6 +2,7 @@
 import importlib
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -60,16 +61,39 @@ def approval(scenario):
     return observed
 
 
+# The server supplies one of these course problem IDs. No host or student-provided paths select a checkout.
+UPSTREAM = {"E1015": ("pytest", "src/_pytest/mark/structures.py", "src"),
+            "E1016": ("sympy", "sympy/ntheory/residue_ntheory.py", ".")}
+BENCHMARK_BIN = Path("/opt/codelab/benchmark/bin")
+
+
 def main():
-    print("CODELAB-RUNNER-READY/2", flush=True)
     envelope = json.load(sys.stdin)
     req = envelope["instruction"]
+    profile = UPSTREAM.get(envelope.get("problem_id"))
+    if len(sys.argv) == 1:
+        print("CODELAB-UPSTREAM-READY/4" if profile else "CODELAB-RUNNER-READY/2", flush=True)
+    if profile and len(sys.argv) == 1:
+        # Historical checkouts run with their pinned interpreter. Other courses retain Python 3.12.
+        return subprocess.run([str(BENCHMARK_BIN / "python"), "-I", __file__, "--upstream"],
+                              input=json.dumps(envelope).encode()).returncode
     with tempfile.TemporaryDirectory(prefix="job-", dir="/tmp") as tmp:
         root = Path(tmp)
+        if profile:
+            checkout, editable, imports = profile
+            if req["action"] not in ("call", "command"):
+                raise ValueError("原仓工程只支持公开命令和独立验收。")
+            shutil.copytree(Path("/opt/codelab/upstream") / checkout, root, dirs_exist_ok=True)
+            os.environ.update(PATH=str(BENCHMARK_BIN) + os.pathsep + os.environ["PATH"],
+                              PYTHONPATH=str(root / imports), PYTEST_DISABLE_PLUGIN_AUTOLOAD="1")
+            sys.path.insert(0, str(root / imports))
         for relative, content in envelope["project"].items():
             target = (root / relative).resolve()
             if not target.is_relative_to(root) or target == root:
                 raise ValueError("工程文件路径无效")
+            if profile and relative != editable and (req["action"] == "call" or target.exists()):
+                # Private probes see only the designated source edit and the immutable upstream tests.
+                continue
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content, encoding="utf-8")
         os.chdir(root)

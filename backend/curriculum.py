@@ -2,7 +2,17 @@
 import hashlib
 import json
 import re
+import shlex
 from pathlib import Path
+
+
+def full_check_command(problem_id):
+    if problem_id not in {"E1015", "E1016"}:
+        return None
+    manifest = Path(__file__).with_suffix("") / problem_id / "manifest.json"
+    if not manifest.is_file():
+        return None
+    return shlex.split(json.loads(manifest.read_text(encoding="utf-8"))["commands"]["test"])
 
 
 def _file_tree(root):

@@ -204,6 +204,8 @@ export function connectBackend(api, state, ApiError) {
     },
     runCommand:(pid,files,command,update)=>job('/runs',{problem_version_id:reference(pid,activeExam),
       exam_id:activeExam,files,command:command||undefined},update),
+    fullCheck:(pid,files,update)=>job('/runs/full-check',{problem_version_id:reference(pid,activeExam),
+      exam_id:activeExam,files},update),
     askProject:(pid,files,message,active_file,update)=>job('/ai/messages',{problem_version_id:reference(pid,activeExam),
       exam_id:activeExam,files,message,active_file},update),
     cancelJob:id=>request('/jobs/'+encodeURIComponent(id)+'/cancel','POST',{}),

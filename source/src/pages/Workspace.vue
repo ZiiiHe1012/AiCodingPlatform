@@ -49,6 +49,7 @@ const files = ref<ProjectFiles>({
 });
 const workspaceInfo = ref<WorkspaceInfo | null>(null);
 const sandboxOpen = ref(false);
+const upstream = computed(() => ["E1015", "E1016"].includes(problem.value?.id || ""));
 watch(sandboxOpen, (open, _, cleanup) => {
   if (!open || !platform?.live || !problem.value) return;
   const pid = problem.value.id;
@@ -330,9 +331,11 @@ async function run(command = "", inSandbox = false) {
   if (!inSandbox) bottomTab.value = "项目检查";
   runTask.value = null;
   try {
-    const r = platform?.live
-      ? await platform.runCommand(problem.value.id, files.value, command, task => { runTask.value = task; })
-      : await api.run(problem.value.id, files.value);
+    let r;
+    const update = (task: JobProgress) => { runTask.value = task; };
+    if (platform?.live && upstream.value) r = await platform.fullCheck(problem.value.id, files.value, update);
+    else if (platform?.live) r = await platform.runCommand(problem.value.id, files.value, command, update);
+    else r = await api.run(problem.value.id, files.value);
     output.value = r.message;
     runShown.value = true;
   } catch (e) {
@@ -574,7 +577,7 @@ onBeforeUnmount(() => {
         <span v-if="exam" class="countdown"
           ><Icon name="clock" :size="16" />{{ timeText }} </span
         ><el-button v-if="platform?.live" @click="sandboxOpen = true">个人沙箱</el-button><el-button :loading="running" :disabled="frozen" @click="run()"
-          ><Icon name="play" :size="15" />检查项目</el-button
+          ><Icon name="play" :size="15" />{{ upstream ? "完整验证" : "检查项目" }}</el-button
         ><el-button
           type="primary"
           :loading="busy"
