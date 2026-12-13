@@ -1,0 +1,28 @@
+[
+  {
+    "dimension": "D1",
+    "module": "pytest",
+    "function": "main",
+    "args": [
+      [
+        "-q",
+        "testing/test_mark.py::test_mark_mro"
+      ]
+    ],
+    "expected": 0
+  },
+  {
+    "dimension": "D2",
+    "module": "pytest",
+    "function": "main",
+    "args": [
+      [
+        "-q",
+        "testing/test_mark.py::TestFunctional::test_mark_decorator_baseclasses_merged",
+        "testing/test_mark.py::TestFunctional::test_mark_should_not_pass_to_siebling_class",
+        "testing/test_mark.py::TestMark::test_mark_with_param"
+      ]
+    ],
+    "expected": 0
+  }
+]

@@ -1,0 +1,62 @@
+{
+  "title": "pytest原仓修复：让测试类正确继承多个基类的标记",
+  "repository": "pytest-dev/pytest",
+  "entryFile": "src/_pytest/mark/structures.py",
+  "duration": 150,
+  "tags": [
+    "SWE-bench Verified",
+    "原仓实战",
+    "人工研判",
+    "多重继承",
+    "回归测试"
+  ],
+  "description": "在pytest的真实测试收集器里，两个带不同标记的基类组合后会丢失一侧的标记。请追踪读取与写回逻辑，区分只读类自身属性和按继承顺序收集这两种场合。",
+  "requirements": [
+    "从原仓测试收集过程定位标记为何少了一侧。保留类自身、多个基类和函数的行为。",
+    "用新增反例检验菱形继承或同名标记，说明仅按标记名去重的后果。",
+    "对照官方失败用例与至少一个原有用例，提交修复前后证据。"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "scenario": "多个带标记的父类与一个带标记的子类",
+      "expected": "返回顺序符合类的方法解析顺序。"
+    },
+    {
+      "id": "AC-2",
+      "scenario": "调用者只读取类自己的标记",
+      "expected": "不会重新写入继承标记，兄弟类不受污染。"
+    },
+    {
+      "id": "AC-3",
+      "scenario": "教师复核新增反例及两种方案",
+      "expected": "据实记录失败位置、选择理由与测试依据。"
+    }
+  ],
+  "source": "SWE-bench Verified 原题 pytest-dev__pytest-10356，固定基线 3c1534944cbd34e8a41bc9e76818018fadefc9a1。在完整上游源码上运行指定的原始回归用例。",
+  "benchmark": {
+    "repo": "pytest-dev/pytest",
+    "issue": 7792,
+    "pullRequest": 10356,
+    "instanceId": "pytest-dev__pytest-10356",
+    "baseCommit": "3c1534944cbd34e8a41bc9e76818018fadefc9a1",
+    "difficulty": "1-4 hours",
+    "row": 332,
+    "license": "MIT"
+  },
+  "stack": "Python / pytest",
+  "commands": {
+    "setup": "",
+    "test": "python -m pytest -q testing/test_mark.py::test_mark_mro testing/test_mark.py::TestFunctional::test_mark_decorator_baseclasses_merged tests/test_candidate.py",
+    "start": ""
+  },
+  "constraints": [
+    "保持上游公开接口与已通过的行为。",
+    "在原模块完成修复，避免只匹配示例值。为另一种合理方案给出反例或限制。"
+  ],
+  "evaluation": {
+    "timeout": 75,
+    "memory": 512,
+    "network": "禁用"
+  }
+}
