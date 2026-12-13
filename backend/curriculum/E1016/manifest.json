@@ -1,0 +1,62 @@
+{
+  "title": "SymPy原仓修复：合数模根与符号方程求解",
+  "repository": "sympy/sympy",
+  "entryFile": "sympy/ntheory/residue_ntheory.py",
+  "duration": 150,
+  "tags": [
+    "SWE-bench Verified",
+    "原仓实战",
+    "人工研判",
+    "数论算法",
+    "差分测试"
+  ],
+  "description": "在SymPy的真实数论模块中修复模n次根，使上层符号方程求解器也得到正确解集。需要交叉验证数值解与符号解，并解释重复素因子与无解时的行为。",
+  "requirements": [
+    "在真实数论与方程求解调用链复现零余数和合数模数的问题。",
+    "保留已有素数模路径，正确处理素数幂、多因子模数、有多个根和无解的输入。",
+    "设计可用穷举核对的小规模反例，并比较两种算法在大模数下的代价。"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "scenario": "符号求解器调用数论模块",
+      "expected": "官方test_solve_modular回归通过。"
+    },
+    {
+      "id": "AC-2",
+      "scenario": "带重因子的模数与零余数",
+      "expected": "返回符合方程且完整的根集合，保留原有素数模行为。"
+    },
+    {
+      "id": "AC-3",
+      "scenario": "教师复核算法与反例",
+      "expected": "提供修复前后的可复查输入、输出以及复杂度取舍。"
+    }
+  ],
+  "source": "SWE-bench Verified 原题 sympy__sympy-18199，固定基线 ba80d1e493f21431b4bf729b3e0452cd47eb9566。在完整上游源码上运行指定的原始回归用例。",
+  "benchmark": {
+    "repo": "sympy/sympy",
+    "issue": 18212,
+    "pullRequest": 18199,
+    "instanceId": "sympy__sympy-18199",
+    "baseCommit": "ba80d1e493f21431b4bf729b3e0452cd47eb9566",
+    "difficulty": "1-4 hours",
+    "row": 464,
+    "license": "BSD-3-Clause"
+  },
+  "stack": "Python / SymPy",
+  "commands": {
+    "setup": "",
+    "test": "python -m pytest -q --noconftest sympy/solvers/tests/test_solveset.py::test_solve_modular tests/test_candidate.py",
+    "start": ""
+  },
+  "constraints": [
+    "保持上游公开接口与已通过的行为。",
+    "在原模块完成修复，避免只匹配示例值。为另一种合理方案给出反例或限制。"
+  ],
+  "evaluation": {
+    "timeout": 75,
+    "memory": 512,
+    "network": "禁用"
+  }
+}
