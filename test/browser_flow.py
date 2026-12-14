@@ -36,9 +36,6 @@ class BrowserTestCase(ApiTestCase):
 
 
 class StudentBrowserTests(BrowserTestCase):
-
-
-
     def test_login_and_refresh_problem_catalog(self):
         self.login()
         page = self.page
@@ -137,12 +134,14 @@ class StudentBrowserTests(BrowserTestCase):
         answer = code.replace("return 0", "return sum(items)")
         model_actions = [
             ({"action": "edit", "file": source, "before": "return 0", "after": "return sum(items)"}, 5),
+            ({"action": "test"}, 5),
             ({"action": "finish", "text": "请确认金额汇总的修改。"}, 5),
         ]
         with (self.app.app_context(),
               patch.object(model_client, "model_options", return_value={"url": "https://model.invalid", "name": "offline"}),
-              patch.object(model_client, "chat", side_effect=model_actions)):
+              patch.object(model_client, "chat", side_effect=model_actions) as model):
             self.assertTrue(evaluation.work_once(posted.value.json()["data"]["job_id"]))
+        self.assertIn("ImportError", model.call_args.args[0][-1]["content"])
         page.get_by_role("button", name="预览文件建议").click()
         page.get_by_role("dialog").get_by_role("button", name="应用到 " + source).click()
 

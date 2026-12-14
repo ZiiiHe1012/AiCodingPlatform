@@ -162,7 +162,7 @@ export function connectBackend(api, state, ApiError, executeBrowserTask) {
     await request('/jobs/'+jobId+'/browser-result','POST',{id:task.id,...result});
   }
   async function job(path, data, update) {
-    const accepted=await request(path,'POST',{...data, browser:!!executeBrowserTask && path==='/runs', async:true});
+    const accepted=await request(path,'POST',{...data, browser:!!executeBrowserTask, async:true});
     update?.({id:accepted.id,status:'queued',events:[]});
     for (;;) {
       const task=await request('/jobs/'+accepted.id);

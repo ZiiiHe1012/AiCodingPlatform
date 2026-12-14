@@ -13,7 +13,7 @@ from .core import audit, body, db, fail, files, ident, now, obj, ok, require, ui
 from . import grading
 from .curriculum import full_check_command
 from .grading import objective_scores
-from .sandbox import Interrupted, RunnerUnavailable, ServiceFault, TransientServiceFault, sandbox, task_payload
+from .sandbox import Interrupted, RunnerUnavailable, ServiceFault, TransientServiceFault, task_payload
 
 bp = Blueprint("evaluation", __name__)
 STATES = {"queued": "排队中", "running": "运行中", "done": "已完成", "failed": "SYSTEM_FAILED",
@@ -151,9 +151,9 @@ def _new_interactive(kind, payload, exam, problem):
         payload["rules"]["aiStrength"] = _effective_strength(exam or {})
         payload["rules"]["paged_reads"] = any(len(text) > 10000 for text in payload["files"].values())
     jid = _create(kind, uid(), exam_id, problem["id"], payload)
-    if kind == "run" and payload.get("browser") is True:
+    if kind == "run":
         try:
-            browser = True
+            browser = payload.get("browser") is True
             if browser and problem["id"] in ("E1015", "E1016"):
                 fail(422, "原仓题请在答题页点击完整验证。")
             local_runner.enqueue({"user_id": uid(), "exam_id": exam_id},
@@ -169,7 +169,8 @@ def _new_interactive(kind, payload, exam, problem):
 def _respond(jid, asynchronous):
     if asynchronous:
         return ok({"id": jid, "job_id": jid, "status": "queued"}, 202)
-    work_once(jid)
+    if _job(jid)["kind"] != "run":
+        work_once(jid)
     # The background worker may have claimed it between commit and this request.
     end = time.monotonic() + 100
     while True:
@@ -221,7 +222,7 @@ def ask():
         fail(400, "当前文件不存在。")
     if exam and exam.get("aiContext") == "当前文件":
         project = {active: project[active]}
-    jid = _new_interactive("ai", {"files": project, "message": msg, "active": active}, exam, problem)
+    jid = _new_interactive("ai", {"files": project, "message": msg, "active": active, "browser": data.get("browser") is True}, exam, problem)
     return _respond(jid, data.get("async") is True)
 
 
@@ -353,10 +354,7 @@ def terminal_task(project, problem, command):
 
 
 def _terminal(project, problem, command, check, workspace):
-    if full_check_command(problem["id"]):
-        raise RunnerUnavailable("原仓题请在答题页点击完整验证。")
-    command = command or problem.get("commands", {}).get("test") or "python -m pytest -q"
-    return sandbox(project, {"action": "command", "argv": ["/bin/sh", "-c", command]}, problem, check)
+    return local_runner.dispatch(workspace, terminal_task(project, problem, command), check)
 
 
 def run_result(outcome):
@@ -563,10 +561,15 @@ def _agent(row, token, data, check):
                 summary = "运行器恢复后，可重新运行公开测试。"
                 break
             try:
-                result = _terminal(project, problem, None, check, row)
+                if data.get("browser"):
+                    if problem["id"] in ("E1015", "E1016"):
+                        raise RunnerUnavailable("原仓题由学生点击「完整验证」后执行。")
+                    result = local_runner.dispatch(row, terminal_task(project, problem, None), check, browser_job=row["id"])
+                else:
+                    result = _terminal(project, problem, None, check, row)
             except RunnerUnavailable as exc:
                 test_notice = f"平台记录显示，最近一次请求的公开测试未执行。{exc}"
-                event("公开测试未执行", "本机运行器不可用")
+                event("公开测试未执行", str(exc)[:300])
                 detail = test_notice + " 请根据已有代码继续回答，本次任务不再调用 test。"
             else:
                 detail = f"退出码 {result['code']}\n{result['output'][:4000]}"

@@ -83,18 +83,22 @@ class ExamFlowTests(ApiTestCase):
         self.assertTrue(sheet["auto"])
         self.assertEqual(sheet["drafts"]["E1001"]["files"], {"work.txt": "before deadline"})
 
-    def test_handin_invalidates_unfinished_browser_work(self):
-        workspace = f"/workspaces/{self.exam_id}/E1001?runtime=browser"
+    def test_checkin_uses_the_student_device_and_handin_invalidates_outstanding_work(self):
+        workspace = f"/workspaces/{self.exam_id}/E1001"
+        self.assertEqual(self.request(self.alice, "GET", workspace)["runner_status"], "unavailable")
+        device, headers = self.pair_runner(self.alice)
         self.assertEqual(self.request(self.alice, "GET", workspace)["runner_status"], "ready")
         job = self.request(self.alice, "POST", "/runs", status=202, headers=self.alice_headers, data={
-            "async": True, "browser": True, "exam_id": self.exam_id, "problem_version_id": "E1001",
-            "files": {"notes.txt": "student draft"},
+            "async": True, "exam_id": self.exam_id, "problem_version_id": "E1001", "files": {"notes.txt": "mine"},
         })
-        task = self.request(self.alice, "GET", "/jobs/" + job["id"])["browser_task"]
+        with self.app.app_context():
+            self.assertFalse(evaluation.work_once(job["id"]))
+        task = self.take_task(device, headers)
         self.request(self.alice, "POST", self.exam + "/answer-sheet", headers=self.alice_headers, status=201)
-        self.request(self.alice, "POST", "/jobs/" + job["id"] + "/browser-result", status=409, data={
-            "id": task["id"], "code": 0, "output": "late", "timed_out": False,
+        self.request(device, "POST", "/local-runner/result", headers=headers, status=409, data={
+            "id": task["id"], "nonce": task["nonce"], "code": 0, "output": "late", "timed_out": False,
         })
         with self.app.app_context():
             local_runner.maintain()
         self.assertEqual(self.request(self.alice, "GET", "/jobs/" + job["id"])["status"], "cancelled")
+        self.assertEqual(self.request(self.alice, "GET", workspace)["runner_status"], "closed")
