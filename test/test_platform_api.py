@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 from backend import evaluation
@@ -8,11 +9,18 @@ class PlatformApiTests(ApiTestCase):
     def test_command_and_project_check_return_plain_text(self):
         student, _ = self.student("terminal_student")
         colored = "\x1b[1m\x1b[46m RUN \x1b[49m\x1b[22m\n\x1b[32m✓\x1b[39m 中文 [2]"
+        device, headers = self.pair_runner(student)
         for command, code in ((None, 0), ("npm test", 1)):
             with self.subTest(command=command):
                 data = {"problem_version_id": "E1001", "files": {"notes.txt": "practice"}, "command": command}
-                with patch.object(evaluation, "sandbox", return_value={"code": code, "output": colored, "timed_out": False}):
-                    run = self.request(student, "POST", "/runs", data=data)
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    reply = pool.submit(self.request, student, "POST", "/runs", data=data)
+                    task = self.take_task(device, headers)
+                    self.assertEqual(task["project"], data["files"])
+                    self.request(device, "POST", "/local-runner/result", headers=headers, data={
+                        "id": task["id"], "nonce": task["nonce"], "code": code, "output": colored, "timed_out": False,
+                    })
+                    run = reply.result(timeout=5)
                 expected = f"退出码 {code}\n RUN \n✓ 中文 [2]"
                 self.assertEqual(run["message"], expected)
                 self.assertEqual(run["exit_code"], code)

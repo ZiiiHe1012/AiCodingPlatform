@@ -1,5 +1,5 @@
 // Same-origin transport for the bundled Vue client. Demo accounts keep their original methods.
-export function connectBackend(api, state, ApiError) {
+export function connectBackend(api, state, ApiError, executeBrowserTask) {
   const original = { ...api };
   const navigation = performance.getEntriesByType('navigation')[0];
   const clientId = (navigation?.type === 'reload' && sessionStorage.getItem('codelab-tab-id')) || crypto.randomUUID();
@@ -139,12 +139,38 @@ export function connectBackend(api, state, ApiError) {
     if(!problem) throw new Error('题目不存在或无权访问');
     return pid+'@'+problem.version;
   }
+  const runsInTab = new Map();
+  async function cancelJob(id) {
+    runsInTab.get(id)?.abort();
+    return request('/jobs/'+encodeURIComponent(id)+'/cancel','POST',{});
+  }
+  async function runInTab(jobId, task) {
+    const controller = new AbortController();
+    runsInTab.set(jobId,controller);
+    const timeout = setTimeout(()=>controller.abort(), (task.seconds + 15) * 1000);
+    let result;
+    try {
+      const {code,output} = await executeBrowserTask(task,controller.signal);
+      result = {code,output:String(output).slice(-32768),timed_out:false};
+    } catch(error) {
+      result = controller.signal.aborted ? {code:124,output:'本次浏览器运行已停止。',timed_out:true}
+        : {error:String(error.message || error).slice(0,500)};
+    } finally {
+      clearTimeout(timeout);
+      runsInTab.delete(jobId);
+    }
+    await request('/jobs/'+jobId+'/browser-result','POST',{id:task.id,...result});
+  }
   async function job(path, data, update) {
-    const accepted=await request(path,'POST',{...data, async:true});
+    const accepted=await request(path,'POST',{...data, browser:!!executeBrowserTask, async:true});
     update?.({id:accepted.id,status:'queued',events:[]});
     for (;;) {
       const task=await request('/jobs/'+accepted.id);
       update?.(task);
+      if(task.browser_task) {
+        await runInTab(accepted.id,task.browser_task);
+        continue;
+      }
       if (!['queued','running'].includes(task.status)) {
         if(['done','code_error'].includes(task.status))return task.result;
         throw new Error(task.error||'任务未完成');
@@ -194,7 +220,8 @@ export function connectBackend(api, state, ApiError) {
   return {
     route, get live(){return !!profile;},
     get examReadOnly(){return !!activeExam && !session;},
-    workspace:(scope,pid)=>request(sandboxPath(scope,pid)),
+    workspace:(scope,pid)=>request(sandboxPath(scope,pid)+(executeBrowserTask ? '?runtime=browser' : '')),
+    pairLocalRunner:()=>request('/local-runner/pair','POST',{}),
     preview:(scope,pid,version,actions)=>request(sandboxPath(scope,pid)+'/preview','POST',{version,actions}),
     versions:key=>request('/drafts/'+encodeURIComponent(key)+'/versions'),
     async restoreDraft(key,version,expected_version) {
@@ -208,7 +235,7 @@ export function connectBackend(api, state, ApiError) {
       exam_id:activeExam,files},update),
     askProject:(pid,files,message,active_file,update)=>job('/ai/messages',{problem_version_id:reference(pid,activeExam),
       exam_id:activeExam,files,message,active_file},update),
-    cancelJob:id=>request('/jobs/'+encodeURIComponent(id)+'/cancel','POST',{}),
+    cancelJob,
     usage:scope=>request('/ai/usage?scope='+encodeURIComponent(scope)),
     report:id=>request('/submissions/'+encodeURIComponent(id)+'/report'),
     async logout(){if(profile){await request('/auth/logout','POST',{});leave();}},

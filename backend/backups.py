@@ -142,6 +142,12 @@ def _copy_into(source, target, directory, restore):
                     dst.execute("DELETE FROM sessions")
                     dst.execute("DELETE FROM leases")
                     dst.execute("UPDATE access_keys SET revoked=1 WHERE revoked=0")
+                    if "runner_devices" in tables:
+                        dst.execute("DELETE FROM runner_devices")
+                        dst.execute("DELETE FROM runner_pairings")
+                        dst.execute("DELETE FROM local_tasks")
+                        dst.execute("""UPDATE evaluation_jobs SET state='failed',error='恢复备份后需重新配对本机运行器'
+                                       WHERE kind='run' AND state IN ('local_queued','local_running')""")
                     if "exam_sandboxes" in tables:
                         dst.execute("""UPDATE exam_sandboxes SET ready=0,next_check=0,last_error=''""")
                         sandbox_columns = {r[1] for r in dst.execute("PRAGMA table_info(exam_sandboxes)")}

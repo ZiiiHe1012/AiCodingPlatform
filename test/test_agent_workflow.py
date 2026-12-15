@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 import json
 from unittest.mock import patch
 
@@ -16,6 +17,7 @@ class AgentWorkflowTests(ApiTestCase):
         draft = self.request(student, "PUT", draft_url, data={
             "version": 0, "files": {path: original}, "activeFile": path,
         })
+        device, headers = self.pair_runner(student)
         job = self.request(student, "POST", "/ai/messages", status=202, data={
             "async": True, "problem_version_id": problem["problem_version_id"],
             "files": draft["files"], "active_file": path, "message": "请帮我检查付款总额。",
@@ -30,9 +32,14 @@ class AgentWorkflowTests(ApiTestCase):
         with (
             patch.object(model_client, "model_options", return_value={"url": "https://model.invalid", "name": "offline"}),
             patch.object(model_client, "chat", side_effect=replies) as chat,
-            patch.object(evaluation, "sandbox", return_value={"code": 0, "output": "fixture passed"}) as runner,
+            ThreadPoolExecutor(max_workers=1) as pool,
         ):
-            worker = self.app.test_cli_runner().invoke(args=["worker", "--once"])
+            future = pool.submit(self.app.test_cli_runner().invoke, args=["worker", "--once"])
+            task = self.take_task(device, headers)
+            self.request(device, "POST", "/local-runner/result", headers=headers, data={
+                "id": task["id"], "nonce": task["nonce"], "code": 0, "output": "fixture passed", "timed_out": False,
+            })
+            worker = future.result(timeout=5)
         self.assertEqual(worker.exit_code, 0, worker.output)
         finished = self.request(student, "GET", f"/jobs/{job['job_id']}")
         self.assertEqual(finished["status"], "done", finished["error"])
@@ -44,8 +51,7 @@ class AgentWorkflowTests(ApiTestCase):
         self.assertEqual(prompt["task"], problem["title"])
         self.assertEqual(prompt["requirements"], problem["requirements"])
         self.assertEqual(prompt["active_content"], original)
-        runner.assert_called_once()
-        self.assertEqual(runner.call_args.args[0][path], updated)
+        self.assertEqual(task["project"][path], updated)
         feedback = json.loads(chat.call_args.args[0][-1]["content"])
         self.assertIn("fixture passed", feedback["result"])
         self.assertEqual(self.request(student, "GET", draft_url), draft)

@@ -3,9 +3,14 @@ import vue from "@vitejs/plugin-vue";
 export default defineConfig({
   plugins: [vue()],
   server: {
+    headers: {
+      "Cross-Origin-Opener-Policy": "same-origin",
+      "Cross-Origin-Embedder-Policy": "credentialless",
+    },
     proxy: {
       "/api": "http://127.0.0.1:4173",
       "/settings/ai": "http://127.0.0.1:4173",
+      "/assets/python-0.27.7.zip": "http://127.0.0.1:4173",
       "/assets/codelab-backend.js": "http://127.0.0.1:4173",
     },
   },
