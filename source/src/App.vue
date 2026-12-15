@@ -15,7 +15,7 @@ const route = useRoute(),
   viewportWidth = ref(window.innerWidth),
   notifications = ref(false),
   search = ref("");
-const drawerMode = computed(() => viewportWidth.value <= 760 || (route.path.startsWith("/workspace") && viewportWidth.value <= 1024));
+const drawerMode = computed(() => viewportWidth.value <= 760);
 const navigationVisible = computed(() => drawerMode.value ? mobileNavOpen.value : !sidebarCollapsed.value);
 function toggleNavigation() {
   if (drawerMode.value) mobileNavOpen.value = !mobileNavOpen.value;
@@ -87,13 +87,15 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <div v-if="route.path === '/login'" class="login-shell"><RouterView /></div>
+  <main v-else-if="route.path.startsWith('/workspace/')" class="answer-window">
+    <RouterView :key="route.fullPath" />
+  </main>
   <div
     v-else
     class="app-shell"
     :class="{
       'sidebar-open': drawerMode && mobileNavOpen,
       'sidebar-collapsed': !drawerMode && sidebarCollapsed,
-      'workspace-shell': route.path.startsWith('/workspace'),
     }"
   >
     <div v-if="drawerMode && mobileNavOpen" class="nav-backdrop" @click="mobileNavOpen = false" />
@@ -202,11 +204,7 @@ onBeforeUnmount(() => {
           /></RouterLink>
         </div>
       </header>
-      <main
-        :class="
-          route.path.startsWith('/workspace') ? 'workspace-main' : 'page-main'
-        "
-      >
+      <main class="page-main">
         <RouterView :key="route.fullPath" />
       </main>
     </div>
@@ -234,3 +232,14 @@ onBeforeUnmount(() => {
     </div>
   </el-drawer>
 </template>
+
+<style>
+.answer-window { display:flex; flex-direction:column; height:100dvh; min-width:0 }
+.answer-window > .work-toolbar, .answer-window > .work-notice { flex:none }
+.answer-window .work-toolbar { flex-wrap:wrap }
+.answer-window .work-toolbar > div { min-width:0; flex-wrap:wrap }
+.answer-window .work-toolbar .el-select { display:inline-flex }
+@media (max-width:760px) {
+  .answer-window { height:auto; min-height:100dvh }
+}
+</style>

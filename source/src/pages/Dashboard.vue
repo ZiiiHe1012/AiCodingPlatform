@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { openWorkspaceWindow, workspacePath } from "../workspaceWindow";
 import { computed, ref } from "vue";
 import { state, userId } from "../store";
 import {
@@ -167,12 +168,13 @@ function selectYear(value: number) {
       <div class="contribution-detail">
         <b>{{ selectedDay.slice(5).replace("-", " 月 ") }} 日</b>
         <div v-if="selectedEntries.length" class="contribution-projects">
-          <RouterLink
+          <a
             v-for="p in selectedEntries"
             :key="p!.id"
-            :to="'/workspace/' + p!.id"
+            :href="workspacePath(p!.id)" target="_blank" rel="noopener"
+            @click="openWorkspaceWindow(p!.id, undefined, $event)"
             >{{ p!.title }}<Icon name="diagonal" :size="13"
-          /></RouterLink>
+          /></a>
         </div>
         <span v-else>暂无练习记录</span>
       </div>
@@ -186,10 +188,11 @@ function selectYear(value: number) {
           /></RouterLink>
         </div>
         <div v-if="recent.length" class="personal-project-list">
-          <RouterLink
+          <a
             v-for="entry in recent"
             :key="entry.id"
-            :to="'/workspace/' + entry.problemId"
+            :href="workspacePath(entry.problemId)" target="_blank" rel="noopener"
+            @click="openWorkspaceWindow(entry.problemId, undefined, $event)"
             ><span class="personal-project-icon"
               ><Icon name="code" :size="19"
             /></span>
@@ -208,7 +211,7 @@ function selectYear(value: number) {
                 ).toFixed(0)
               }}<small>分</small></span
             ><Icon name="right" :size="17"
-          /></RouterLink>
+          /></a>
         </div>
         <div v-else class="personal-empty">
           <Icon name="code" :size="27" />

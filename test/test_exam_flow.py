@@ -75,6 +75,16 @@ class ExamFlowTests(ApiTestCase):
         self.assertNotEqual(bob_sheet["receipt"], alice_sheet["receipt"])
         self.assertEqual(bob_sheet["drafts"]["E1001"]["files"], {"work.txt": "Bob's answer"})
 
+    def test_reloaded_editor_keeps_its_lease_after_a_late_close(self):
+        renewed = self.request(self.alice, "POST", self.exam + "/sessions", data={
+            "client_id": "editor", "fresh_document": True,
+        })
+        self.assertNotEqual(renewed["session_id"], self.alice_headers["X-Exam-Session"])
+        self.request(self.alice, "DELETE", self.exam + "/sessions", headers=self.alice_headers)
+        other = self.request(self.alice, "POST", self.exam + "/sessions", data={"client_id": "second"})
+        self.assertTrue(other["read_only"])
+        self.save(self.alice, self.alice_draft, {"X-Exam-Session": renewed["session_id"]}, 0, "still editing")
+
     def test_deadline_collects_the_last_saved_answer(self):
         self.save(self.alice, self.alice_draft, self.alice_headers, 0, "before deadline")
         with patch("backend.exams.now", return_value=self.deadline):

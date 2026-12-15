@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { openWorkspaceWindow } from "../workspaceWindow";
 import { ref, computed, onMounted, onBeforeUnmount, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { useRoute, useRouter } from "vue-router";
@@ -14,8 +15,12 @@ const route = useRoute(),
 const exam = computed(() => state.exams.find((e) => e.id === route.params.id));
 const clock = ref(Date.now());
 let interval: ReturnType<typeof setInterval>;
-onMounted(() => { interval = setInterval(() => { clock.value = Date.now(); }, 1000); });
-onBeforeUnmount(() => clearInterval(interval));
+const refreshOnFocus = () => { void refreshPaper(true); };
+onMounted(() => {
+  interval = setInterval(() => { clock.value = Date.now(); }, 1000);
+  window.addEventListener("focus", refreshOnFocus);
+});
+onBeforeUnmount(() => { clearInterval(interval); window.removeEventListener("focus", refreshOnFocus); });
 const inWindow = computed(
   () =>
     exam.value &&
@@ -27,9 +32,9 @@ const ready = computed(
   () => agreed.value && inWindow.value && !exam.value?.receipt,
 );
 const loadingPaper = ref(false);
-async function refreshPaper() {
+async function refreshPaper(force = false) {
   const current = exam.value;
-  if (!current || isMock || current.problemIds.length || loadingPaper.value) return;
+  if (!current || isMock || (!force && current.problemIds.length) || loadingPaper.value) return;
   loadingPaper.value = true;
   try {
     const latest = await backend.exams.detail(current.id);
@@ -40,15 +45,15 @@ async function refreshPaper() {
     loadingPaper.value = false;
   }
 }
-watch(inWindow, open => { if (open) void refreshPaper(); });
-async function openWorkspace() {
-  await refreshPaper();
+watch(inWindow, open => { if (open) void refreshPaper(); }, { immediate: true });
+function openWorkspace() {
   const first = exam.value?.problemIds[0];
   if (!first || !exam.value) {
+    void refreshPaper();
     ElMessage.info("试题尚未加载，请按服务器开考时间稍后重试。");
     return;
   }
-  await router.push({path: "/workspace/"+encodeURIComponent(first), query: {exam: exam.value.id}});
+  openWorkspaceWindow(first, exam.value.id);
 }
 </script>
 <template>

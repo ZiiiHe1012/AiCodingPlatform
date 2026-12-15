@@ -108,7 +108,7 @@ function finishReply(text: string, status: "done" | "failed" | "cancelled") {
     if (reply) body.scrollTop += Math.max(0, reply.getBoundingClientRect().top - body.getBoundingClientRect().top - 10);
   });
 }
-const explorerOpen = ref(true);
+const explorerOpen = ref(window.innerWidth >= 1180);
 const openedFiles = ref([file.value]);
 watch(file, (path) => {
   if (!openedFiles.value.includes(path)) openedFiles.value.push(path);
@@ -485,6 +485,20 @@ async function beforeChange() {
     }
   }
 }
+async function returnToCourse() {
+  const path = exam.value ? "/exams/" + encodeURIComponent(exam.value.id) : "/problems";
+  if (window.name.startsWith("codelab-workspace-") && window.opener && !window.opener.closed) {
+    if (await beforeChange() === false) return;
+    window.opener.focus();
+    window.close();
+  } else {
+    await router.push(path);
+  }
+}
+function releasePracticeLock() {
+  const lock = JSON.parse(localStorage.getItem(lockKey) || "null");
+  if (lock?.session === session) localStorage.removeItem(lockKey);
+}
 onBeforeRouteLeave(beforeChange);
 onBeforeRouteUpdate(beforeChange);
 function online() {
@@ -502,6 +516,7 @@ function leave(e: BeforeUnloadEvent) {
 }
 onMounted(() => {
   acquire();
+  window.addEventListener("pagehide", releasePracticeLock);
   if (platform?.live && problem.value) {
     platform.workspace(scope, problem.value.id).then(info => { workspaceInfo.value = info; })
       .catch(e => ElMessage.error(e.message));
@@ -526,8 +541,8 @@ onBeforeUnmount(() => {
   clearInterval(tick);
   clearInterval(heartbeat);
   clearTimeout(saveTimer);
-  const l = JSON.parse(localStorage.getItem(lockKey) || "null");
-  if (l?.session === session) localStorage.removeItem(lockKey);
+  window.removeEventListener("pagehide", releasePracticeLock);
+  releasePracticeLock();
   window.removeEventListener("online", online);
   window.removeEventListener("focus", refreshUsage);
   window.removeEventListener("offline", online);
@@ -542,8 +557,8 @@ onBeforeUnmount(() => {
       <div>
         <button
           class="icon-btn"
-          aria-label="返回题库"
-          @click="router.push(exam ? '/exams/' + exam.id : '/problems')"
+          :aria-label="exam ? '返回考试详情' : '返回题库'"
+          @click="returnToCourse"
         >
           <Icon name="back" /></button
         ><b>{{ problem.title }}</b

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { openWorkspaceWindow, workspacePath } from "../workspaceWindow";
 import { ref, computed, watch } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { state, userId } from "../store";
@@ -144,14 +145,14 @@ function clear() {
               v-for="p in filtered.slice((page - 1) * 20, page * 20)"
               :key="p.id"
               class="clickable-row"
-              @click="router.push('/workspace/' + p.id)"
+              @click="openWorkspaceWindow(p.id)"
             >
               <td>
-                <RouterLink
+                <a
                   class="table-title"
-                  :to="'/workspace/' + p.id"
-                  @click.stop
-                  >{{ p.title }}</RouterLink
+                  :href="workspacePath(p.id)" target="_blank" rel="noopener"
+                  @click.stop="openWorkspaceWindow(p.id, undefined, $event)"
+                  >{{ p.title }}</a
                 >
                 <div class="table-sub">
                   {{ p.id }}

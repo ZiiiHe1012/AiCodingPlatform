@@ -133,8 +133,9 @@ onBeforeUnmount(() => document.body.classList.remove("resizing-workspace"));
 <style scoped>
 .workbench-grid {
   display: grid;
-  height: calc(100vh - 129px);
-  min-height: 520px;
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
 }
 .pane-divider {
   position: relative;
@@ -168,15 +169,11 @@ onBeforeUnmount(() => document.body.classList.remove("resizing-workspace"));
 .pane-divider:focus-visible span {
   background: white;
 }
-@media (max-width: 1250px) {
-  .workbench-grid {
-    height: calc(100vh - 121px);
-  }
-}
 @media (max-width: 760px) {
   .workbench-grid {
     display: flex;
     flex-direction: column;
+    flex: none;
     height: auto;
     min-height: 0;
   }

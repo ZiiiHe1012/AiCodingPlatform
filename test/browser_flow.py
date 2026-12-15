@@ -112,7 +112,9 @@ class StudentBrowserTests(BrowserTestCase):
         page.get_by_role("navigation").get_by_role("link", name="考试中心").click()
         page.get_by_role("button", name="查看详情").click()
         page.get_by_text("我已阅读并理解上述考试规则", exact=True).click()
-        page.get_by_role("button", name="进入考试").click()
+        with page.expect_popup() as work:
+            page.get_by_role("button", name="进入考试").click()
+        page = work.value
 
         source = "app/payments.py"
         code = "def browser_total(items): return 0"
@@ -208,7 +210,9 @@ class StudentBrowserTests(BrowserTestCase):
 
         page.goto(self.origin + path)
         page.get_by_text("我已阅读并理解上述考试规则", exact=True).click()
-        page.get_by_role("button", name="进入考试").click()
+        with page.expect_popup() as work:
+            page.get_by_role("button", name="进入考试").click()
+        page = work.value
         page.get_by_text("题目来源", exact=True).click()
         expect(page.get_by_role("link", name="完整原题 #7792")).to_be_visible()
         with page.expect_response(lambda r: r.url.endswith("/submissions") and r.request.method == "POST") as denied:
