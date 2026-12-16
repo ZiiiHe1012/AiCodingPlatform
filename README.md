@@ -45,4 +45,4 @@ python -m flask --app app serve
 python -m unittest discover -s test -p "test_*.py"
 ```
 
-实跑四道新题的公开测试和教师端隐藏用例时，先构建上述v4镜像，再将 `CODELAB_VERIFY_UPSTREAM` 设为 `1`，并将 `CODELAB_STUDENT_IMAGE` 和 `CODELAB_RUNNER_IMAGE` 均设为本机已有的v4镜像名，运行 `python -m unittest -v test.test_upstream_exams`。浏览器验收另需安装Google Chrome和Python包 `playwright`，在项目根目录运行 `python -m unittest -v test.browser_flow test.browser_python`。JavaScript运行时的独立浏览器用例还需要Node.js，先在 `source` 下执行 `npm ci`，再回到项目根目录运行 `python -m unittest -v test.browser_javascript`。
+实跑四道新题的公开测试和教师端隐藏用例时，先构建上述v4镜像，再将 `CODELAB_VERIFY_UPSTREAM` 设为 `1`，并将 `CODELAB_STUDENT_IMAGE` 和 `CODELAB_RUNNER_IMAGE` 均设为本机已有的v4镜像名，运行 `python -m unittest -v test.test_upstream_exams`。浏览器验收另需安装Google Chrome和Python包 `playwright`，在项目根目录运行 `python -m unittest -v test.browser_flow test.browser_python test.browser_workspace_window test.browser_windows`。JavaScript运行时的独立浏览器用例还需要Node.js，先在 `source` 下执行 `npm ci`，再回到项目根目录运行 `python -m unittest -v test.browser_javascript`。

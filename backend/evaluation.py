@@ -784,7 +784,7 @@ def list_tasks():
     grouped = conn.execute("SELECT j.kind,j.state,count(*) n,sum(j.updated<?) over60,sum(j.updated<?) over180"
                            + scope + " GROUP BY j.kind,j.state", [*cutoff, *bindings])
     counts = {state: 0 for state in STATES}
-    queued_by_kind = {"grade": 0, "ai": 0, "run": 0}
+    queued_by_kind = {"grade": 0, "ai": 0, "run": 0, "full_check": 0}
     over60 = over180 = 0
     for group in grouped:
         state = public_job_state(group["state"])
