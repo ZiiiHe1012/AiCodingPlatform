@@ -1,78 +1,151 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from "vue";
+import { nextTick, ref, watch } from "vue";
 import type { ProjectFiles } from "../types";
 import type { WorkspaceInfo } from "../services/platform";
+import { useToolWindow } from "./toolWindow";
 
-const props = defineProps<{ pid: string; info: WorkspaceInfo | null; files: ProjectFiles; version: number;
-  frozen: boolean; test: string; running: boolean; output: string; upstream: boolean; practice: boolean }>();
-const emit = defineEmits<{ run: [command: string]; fullCheck: [] }>();
-const command = ref(""), preview = ref(""), error = ref(""), stale = ref(false), building = ref(false);
-const viteUrl = ref("");
-let controller: AbortController | undefined;
+const props = defineProps<{
+  pid: string; title: string; info: WorkspaceInfo | null; files: ProjectFiles; version: number;
+  frozen: boolean; test: string; running: boolean; output: string; upstream: boolean; practice: boolean;
+  execute: (command: string, signal: AbortSignal) => Promise<string | undefined>;
+}>();
+const input = ref<HTMLInputElement>(), log = ref<HTMLElement>();
+const command = ref(""), running = ref(false), history = ref<string[]>([]), cursor = ref(0);
+const transcript = ref<{ command: string; output?: string }[]>([]);
+const preview = ref(""), viteUrl = ref(""), error = ref(""), stale = ref(false), building = ref(false);
+let opened = false, savedInput = "", activeCommand: AbortController | undefined, build: AbortController | undefined;
+const { target: terminal, open, close: closeTerminal } = useToolWindow("个人沙箱 · 命令终端", () => activeCommand?.abort());
+const { target: previewWindow, open: openPreview, close: closePreview } = useToolWindow("网页预览", () => {
+  build?.abort();
+  preview.value = viteUrl.value = error.value = "";
+  building.value = false;
+});
+
+function openTerminal() {
+  if (!opened && props.output) {
+    transcript.value.push({ command: props.upstream ? "完整验证" : props.test, output: props.output });
+  }
+  opened = true;
+  open();
+  void nextTick(() => input.value?.focus());
+}
+defineExpose({ openTerminal });
+
+function recall(direction: number) {
+  if (!history.value.length) return;
+  if (cursor.value === history.value.length) savedInput = command.value;
+  cursor.value = Math.min(history.value.length, Math.max(0, cursor.value + direction));
+  command.value = history.value[cursor.value] ?? savedInput;
+}
+
+async function execute() {
+  if (props.frozen || running.value || props.running) return;
+  const text = props.upstream ? "完整验证" : command.value.trim() || props.test;
+  history.value.push(text);
+  if (history.value.length > 60) history.value.shift();
+  cursor.value = history.value.length;
+  command.value = savedInput = "";
+  if (!props.upstream && /^(cls|clear)$/i.test(text)) {
+    transcript.value = [];
+    return;
+  }
+  activeCommand = new AbortController();
+  running.value = true;
+  transcript.value.push({ command: text });
+  if (transcript.value.length > 60) transcript.value.shift();
+  const entry = transcript.value[transcript.value.length - 1];
+  try {
+    entry.output = await props.execute(props.upstream ? "" : text, activeCommand.signal);
+  } catch (e) { entry.output = (e as Error).message; }
+  finally {
+    activeCommand = undefined;
+    running.value = false;
+    await nextTick();
+    if (log.value) log.value.scrollTop = log.value.scrollHeight;
+    input.value?.focus();
+  }
+}
 
 watch(() => props.files, () => { stale.value = true; }, { deep: true });
 watch(() => props.frozen, locked => {
-  if (locked) { controller?.abort(); preview.value = viteUrl.value = ""; }
+  if (locked) { activeCommand?.abort(); closePreview(); }
 });
-onBeforeUnmount(() => controller?.abort());
 
-async function render(vite = false) {
-  if (props.frozen || building.value) return;
-  controller?.abort();
-  controller = new AbortController();
-  viteUrl.value = "";
-  const signal = controller.signal;
+async function render(event: Event, vite = false) {
+  if (props.frozen) return;
+  const source = (event.currentTarget as HTMLElement).ownerDocument.defaultView ?? window;
+  openPreview(source);
+  if (building.value) return;
+  build?.abort();
+  const controller = build = new AbortController();
+  preview.value = viteUrl.value = error.value = "";
   building.value = true;
-  error.value = "";
   stale.value = false;
   const files = { ...props.files };
   try {
     const engine = await import("../browser/javascript");
     if (vite) {
-      const url = await engine.startVitePreview(files, signal);
-      if (!signal.aborted) { preview.value = ""; viteUrl.value = url; }
+      const url = await engine.startVitePreview(files, controller.signal);
+      if (!controller.signal.aborted) viteUrl.value = url;
     } else {
-      const html = await engine.buildJavaScriptPreview(files, props.pid, signal);
-      if (!signal.aborted) preview.value = html;
+      const html = await engine.buildJavaScriptPreview(files, props.pid, controller.signal);
+      if (!controller.signal.aborted) preview.value = html;
     }
   } catch (e) {
-    if (!signal.aborted) error.value = (e as Error).message;
-  } finally { building.value = false; }
+    if (!controller.signal.aborted) error.value = (e as Error).message;
+  } finally { if (build === controller) building.value = false; }
 }
 </script>
 <template>
-  <div class="personal-sandbox">
-    <p><strong>浏览器工作区</strong><template v-if="info"> · {{ info.stack }} · <code>{{ info.id }}</code></template> · 草稿 v{{ version }}</p>
-    <template v-if="upstream">
-      <p>这道原仓题使用固定的Linux环境。点击完整验证，将当前代码送到教师端运行公开测试。</p>
-      <el-button :loading="running" :disabled="frozen" @click="emit('fullCheck')">完整验证</el-button>
-    </template>
-    <form v-else @submit.prevent="emit('run', command.trim())">
-      <label>终端命令<input v-model="command" :placeholder="test" maxlength="500" :disabled="frozen || running" /></label>
-      <el-button native-type="submit" :loading="running" :disabled="frozen">执行命令</el-button>
-    </form>
-    <p v-if="practice && !upstream && info && !info.stack.toLowerCase().includes('python')" class="runtime-note">内置测试直接在浏览器执行。其他Node命令和Vite服务会联网加载StackBlitz工具链。</p>
-    <pre v-if="output" class="terminal-output" tabindex="0" aria-label="终端输出">{{ output }}</pre>
-    <template v-if="'index.html' in files">
-      <div class="preview-actions"><strong>网页预览</strong>
-        <span v-if="(preview || viteUrl) && stale" role="status">草稿已修改</span>
-        <el-button :loading="building" :disabled="frozen" @click="render()">{{ preview ? "重新构建" : "构建网页预览" }}</el-button>
-        <el-button v-if="practice" :disabled="frozen || building" @click="render(true)">启动Vite服务</el-button>
+  <Teleport v-if="terminal" :to="terminal">
+    <main class="exam-tool terminal" aria-label="个人沙箱">
+      <header class="exam-tool-bar">
+        <div><h1>命令终端</h1><p>{{ title }}<template v-if="info"> · {{ info.stack }}</template></p></div>
+        <nav aria-label="终端操作">
+          <template v-if="'index.html' in files">
+            <button :disabled="frozen" @click="render($event)">构建网页预览</button>
+            <button v-if="practice" :disabled="frozen" @click="render($event, true)">启动Vite服务</button>
+          </template>
+          <button @click="closeTerminal">返回编辑器</button>
+        </nav>
+      </header>
+      <div ref="log" class="exam-terminal-log" tabindex="0" role="log" aria-label="终端输出">
+        <p class="exam-terminal-meta"><strong>浏览器工作区</strong><template v-if="info"> · {{ info.id }}</template> · 草稿 v{{ version }}</p>
+        <p v-if="upstream" class="exam-terminal-meta">点击完整验证后，教师端会在固定的Linux环境中运行公开测试。</p>
+        <p v-else-if="practice && info && !info.stack.toLowerCase().includes('python')" class="exam-terminal-meta">其他Node命令和Vite服务会联网加载StackBlitz工具链。</p>
+        <div v-for="(entry, i) in transcript" :key="i" class="exam-terminal-entry">
+          <div><span class="exam-prompt">/project &gt;</span> {{ entry.command }}</div>
+          <pre v-if="entry.output !== undefined">{{ entry.output }}</pre>
+          <span v-else-if="running" role="status">运行中…</span>
+        </div>
       </div>
-      <p v-if="error" role="alert">{{ error }}</p>
-      <iframe v-if="viteUrl && !frozen" title="Vite网页预览" credentialless sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer" :src="viteUrl"></iframe>
+      <form class="exam-terminal-input" @submit.prevent="execute">
+        <template v-if="!upstream">
+          <label :for="'command-' + pid" class="exam-prompt">/project &gt;</label>
+          <input ref="input" :id="'command-' + pid" aria-label="终端命令" v-model="command" :placeholder="test"
+            maxlength="500" autocomplete="off" spellcheck="false" :disabled="frozen || running || props.running"
+            @keydown.up.prevent="recall(-1)" @keydown.down.prevent="recall(1)" />
+        </template>
+        <span v-if="frozen" role="status">当前工作区已只读</span>
+        <button v-if="running" type="button" @click="activeCommand?.abort()">停止运行</button>
+        <button v-else type="submit" :disabled="frozen || props.running">{{ upstream ? "完整验证" : "执行命令" }}</button>
+      </form>
+    </main>
+  </Teleport>
+  <Teleport v-if="previewWindow" :to="previewWindow">
+    <main class="exam-tool preview" aria-label="网页预览">
+      <header class="exam-tool-bar">
+        <div><h1>网页预览</h1><p>{{ title }}<template v-if="stale"> · 草稿已修改</template></p></div>
+        <nav aria-label="预览操作">
+          <button :disabled="building || frozen" @click="render($event, !!viteUrl)">重新构建</button>
+          <button @click="closePreview">关闭预览</button>
+        </nav>
+      </header>
+      <p v-if="building" class="exam-preview-status" role="status">正在构建网页…</p>
+      <p v-if="error" class="exam-preview-status" role="alert">{{ error }}</p>
+      <iframe v-if="viteUrl && !frozen" title="Vite网页预览" credentialless sandbox="allow-scripts allow-same-origin"
+        referrerpolicy="no-referrer" :src="viteUrl"></iframe>
       <iframe v-else-if="preview && !frozen" title="当前工程的网页预览" sandbox="allow-scripts" referrerpolicy="no-referrer" :srcdoc="preview"></iframe>
-    </template>
-  </div>
+    </main>
+  </Teleport>
 </template>
-<style scoped>
-.personal-sandbox {padding:.75rem 1rem; overflow:auto; max-height:68vh; font-size:13px}
-.personal-sandbox p {margin:0 0 .75rem}
-.personal-sandbox form,.preview-actions,.personal-sandbox label {display:flex; align-items:center; gap:.55rem; flex-wrap:wrap}
-.personal-sandbox input {font:inherit; color:inherit; border:1px solid #cbd5e1; border-radius:5px; padding:.4rem .55rem}
-.runtime-note {color:var(--muted); font-size:12px; padding-top:.5rem}
-.terminal-output {white-space:pre-wrap; overflow-wrap:anywhere; max-height:13rem; overflow:auto; padding:.75rem 1rem; border-radius:8px; background:#f4f6fa; line-height:1.5}
-.preview-actions {margin:1rem 0 .7rem; padding-top:.75rem; border-top:1px solid #e4e9f1}
-.preview-actions .el-button {margin-left:auto}
-.personal-sandbox iframe {box-sizing:border-box; width:100%; height:clamp(260px,43vh,560px); border:1px solid #d5dce6; border-radius:8px; background:white}
-</style>
