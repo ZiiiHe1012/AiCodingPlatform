@@ -2,8 +2,9 @@
 import { openWorkspaceWindow, workspacePath } from "../workspaceWindow";
 import { ref, computed, watch } from "vue";
 import { useRouter, useRoute } from "vue-router";
-import { state, userId } from "../store";
-import { taskTypes, stacks } from "../data";
+import { state } from "../store";
+import type { Problem } from "../types";
+import { taskTypes } from "../data";
 import Icon from "../components/Icon.vue";
 const route = useRoute(),
   router = useRouter();
@@ -14,14 +15,12 @@ const query = ref(String(route.query.q || "")),
   status = ref(""),
   tag = ref(""),
   page = ref(1);
-const completed = computed(
-  () =>
-    new Set(
-      state.submissions
-        .filter((s) => s.userId === userId() && s.status === "COMPLETED")
-        .map((s) => s.problemId),
-    ),
-);
+const stacks = computed(() => [...new Set(state.problems.map(p => p.stack))]);
+function completion(p: Problem) {
+  if (p.solved) return "已完成";
+  if (p.draftAt || p.attempts) return "进行中";
+  return "未开始";
+}
 const keyword = computed(() => query.value.trim().toLowerCase());
 const filtered = computed(() =>
   state.problems.filter(
@@ -35,8 +34,7 @@ const filtered = computed(() =>
       (!type.value || p.type === type.value) &&
       (!stack.value || p.stack === stack.value) &&
       (!tag.value || p.tags.includes(tag.value)) &&
-      (!status.value ||
-        (status.value === "已完成") === completed.value.has(p.id)),
+      (!status.value || status.value === completion(p)),
   ),
 );
 const tags = computed(() => [
@@ -105,7 +103,7 @@ function clear() {
         placeholder="完成状态"
         clearable
         aria-label="完成状态"
-        ><el-option label="已完成" value="已完成" /><el-option
+        ><el-option label="已完成" value="已完成" /><el-option label="进行中" value="进行中" /><el-option
           label="未开始"
           value="未开始" /></el-select
       ><el-select
@@ -177,11 +175,11 @@ function clear() {
               <td>
                 <span
                   class="status-label"
-                  :class="completed.has(p.id) ? 'positive' : 'muted'"
+                  :class="p.solved ? 'positive' : 'muted'"
                   ><Icon
-                    :name="completed.has(p.id) ? 'success' : 'circle'"
+                    :name="p.solved ? 'success' : 'circle'"
                     :size="14"
-                  />{{ completed.has(p.id) ? "已完成" : "未开始" }}</span
+                  />{{ completion(p) }}</span
                 >
               </td>
             </tr>

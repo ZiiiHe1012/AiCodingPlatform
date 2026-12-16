@@ -104,12 +104,11 @@ export const router = createRouter({
   scrollBehavior: () => ({ top: 0 }),
 });
 router.beforeEach(async (to) => {
-  const local = currentProfile();
-  applyAccount(platform ? await platform.route(to, local) : local);
+  applyAccount(platform ? await platform.route(to, null) : currentProfile());
   if (!state.loggedIn && to.path !== "/login")
     return { path: "/login", query: { redirect: to.fullPath } };
   if (state.loggedIn && to.path === "/login") return "/";
   const roles = to.meta.roles as string[] | undefined;
   if (roles && !roles.includes(state.role)) return "/";
-  document.title = `${to.meta.title || "个人主页"} · CodeLab`;
+  document.title = `${to.name === "dashboard" && state.role !== "student" ? "教学工作台" : to.meta.title || "个人主页"} · CodeLab`;
 });

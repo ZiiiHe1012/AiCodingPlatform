@@ -1,6 +1,6 @@
 import type { RouteLocationNormalized } from "vue-router";
 import type { Profile } from "./accounts";
-import type { api, ApiError } from "./api";
+import { request, type api } from "./api";
 import type { state } from "../store";
 import type { AssessmentReport } from "./contracts";
 
@@ -28,12 +28,18 @@ type UpdateJob = (job: JobProgress) => void;
 
 interface PlatformClient {
   readonly examReadOnly: boolean;
+  readonly serverNow: number;
+  readonly draft: Draft | null;
+  answerSummary(id: string): Promise<{
+    items: { id: string; title: string; answered: boolean; missing: string[] }[];
+    versions: Record<string, number>;
+  }>;
   workspace(scope:string, pid:string): Promise<WorkspaceInfo>;
   versions(key:string): Promise<{version:number; updatedAt:string}[]>;
   restoreDraft(key:string, version:number, expected:number): Promise<Draft>;
   runCommand(pid:string, files:ProjectFiles, command:string, update:UpdateJob): Promise<{message:string}>;
   fullCheck(pid:string, files:ProjectFiles, update:UpdateJob): Promise<{message:string}>;
-  askProject(pid:string, files:ProjectFiles, message:string, file:string, update:UpdateJob):
+  askProject(pid:string, files:ProjectFiles, message:string, file:string, update:UpdateJob, analysisOnly?:boolean):
     Promise<{text:string; changes?:ProjectFiles; suggestion:string; file:string; tokens:number}>;
   cancelJob(id:string): Promise<unknown>;
   usage(scope:string): Promise<ExamUsage>;
@@ -47,8 +53,8 @@ interface PlatformClient {
 
 export let platform: PlatformClient | undefined;
 
-export async function connectPlatform(services: typeof api, store: typeof state, error: typeof ApiError) {
+export async function connectPlatform(services: typeof api, store: typeof state) {
   const url = "/assets/codelab-backend.js";
   const { connectBackend } = await import(/* @vite-ignore */ url);
-  platform = connectBackend(services, store, error, executeBrowserTask);
+  platform = connectBackend(services, store, request, executeBrowserTask);
 }

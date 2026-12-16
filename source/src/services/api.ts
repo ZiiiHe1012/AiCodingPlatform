@@ -28,19 +28,28 @@ export async function request<T>(
   headers: Record<string, string> = {},
 ): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15000);
+  const timer = setTimeout(() => controller.abort(), path.endsWith("/preview") ? 45000 : 20000);
   try {
     const res = await fetch(baseURL + path, {
       method,
       credentials: "include",
       signal: controller.signal,
-      headers: { "Content-Type": "application/json", ...headers },
+      headers: {
+        "Content-Type": "application/json",
+        ...(state.profile && !(method === "GET" && path === "/users/me")
+          ? { "X-CodeLab-User": state.profile.id } : {}),
+        ...headers,
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (res.status === 204) return undefined as T;
     const data: Envelope<T> = await res.json();
     if (!res.ok) throw new ApiError(res.status, data.message, data.request_id);
     return data.data;
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    if (controller.signal.aborted) throw new ApiError(504, "请求超时，请重试");
+    throw new ApiError(503, navigator.onLine ? "暂时无法连接服务，请重试" : "网络已断开");
   } finally {
     clearTimeout(timer);
   }
@@ -60,12 +69,13 @@ export const api = {
     password: string,
     nickname: string,
     remember = false,
+    code = "",
   ): Promise<Profile> {
     if (!isMock)
       return request("POST", "/auth/register", {
         username,
         password,
-        nickname,
+        nickname, remember, code,
       });
     return registerAccount(username, password, nickname, remember);
   },
@@ -168,12 +178,13 @@ export const api = {
   async handIn(
     examId: string,
     snapshots: Record<string, Draft>,
+    options: { versions?: Record<string, number>; auto?: boolean } = {},
   ): Promise<{ receipt: string }> {
     if (!isMock)
       return request(
         "POST",
         `/exams/${examId}/answer-sheet`,
-        { drafts: snapshots },
+        options,
         { "Idempotency-Key": `${examId}:${userId()}` },
       );
     await delay();

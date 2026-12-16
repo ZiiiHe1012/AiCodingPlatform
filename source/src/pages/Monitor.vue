@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from "vue";
+import { ref, computed, onMounted, onBeforeUnmount } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { formatTime } from "../domain";
 import { request } from "../services/api";
@@ -32,6 +32,7 @@ const counts = computed(() => [
   {name:"待人工处理",value:snapshot.value?.counts.review,icon:"list"},
 ]);
 async function refresh() {
+  if (busy.value) return;
   busy.value = true;
   try {
     const data = await request<MonitorSnapshot>("GET", "/admin/tasks");
@@ -56,12 +57,19 @@ async function detail(task:Task) {
     detailOpen.value = true;
   } catch(e) { showError(e); }
 }
-onMounted(refresh);
+let interval: ReturnType<typeof setInterval>;
+onMounted(() => {
+  void refresh();
+  interval = setInterval(() => {
+    if (!document.hidden && !detailOpen.value && navigator.onLine) void refresh();
+  }, 15000);
+});
+onBeforeUnmount(() => clearInterval(interval));
 </script>
 <template>
   <div class="page-heading">
-    <h1>队列与测评服务</h1>
-    <el-button :loading="busy" @click="refresh"><Icon name="refresh" :size="16"/>刷新快照</el-button>
+    <h1>运行监控</h1>
+    <el-button :loading="busy" @click="refresh"><Icon name="refresh" :size="16"/>刷新</el-button>
   </div>
   <div v-if="snapshot?.queued_over_60" class="monitor-notice"><Icon name="clock"/>
     <span>{{ snapshot.queued_over_60 }} 个任务已等待超过 60 秒<span v-if="snapshot.queued_over_180">，其中 {{ snapshot.queued_over_180 }} 个超过 180 秒</span></span>
@@ -73,13 +81,12 @@ onMounted(refresh);
   </div>
   <section v-if="snapshot" class="panel">
     <div class="panel-heading"><div><h2>平台并发容量</h2>
-      <p>空闲代码执行槽 {{ snapshot.capacity.code.available }} / {{ snapshot.capacity.code.limit }}，等待获取 {{ snapshot.capacity.code.waiting }} · 空闲模型调用槽 {{ snapshot.capacity.model.available }} / {{ snapshot.capacity.model.limit }}，等待获取 {{ snapshot.capacity.model.waiting }}</p>
+      <p>执行中 {{ snapshot.capacity.code.in_use }} / {{ snapshot.capacity.code.limit }} · 模型调用中 {{ snapshot.capacity.model.in_use }} / {{ snapshot.capacity.model.limit }}</p>
     </div></div>
   </section>
   <section class="panel">
     <div class="panel-heading">
-      <div><h2>最近任务</h2><p v-if="snapshot" class="muted tiny">更新于 {{ formatTime(snapshot.updated_at) }} · 共 {{ snapshot.total }} 项，仅列最近 250 项</p>
-        <p v-if="snapshot" class="muted tiny">排队中的提交评测 {{ snapshot.queued_by_kind.grade }} · 公开测试 {{ snapshot.queued_by_kind.run }} · 原仓完整验证 {{ snapshot.queued_by_kind.full_check }} · Agent 作答 {{ snapshot.queued_by_kind.ai }}</p></div>
+      <div><h2>最近任务</h2><p v-if="snapshot" class="muted">共 {{ snapshot.total }} 项 · {{ formatTime(snapshot.updated_at) }}</p></div>
       <el-radio-group v-model="tab" size="small">
         <el-radio-button value="all">全部任务</el-radio-button>
         <el-radio-button v-for="(label, kind) in labels" :key="kind" :value="kind">{{ label }}</el-radio-button>

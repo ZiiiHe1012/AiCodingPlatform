@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, computed, watch } from "vue";
+import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
+import { useRoute } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { state } from "../store";
 import { dimensionNames, formatTime, weightedScore } from "../domain";
@@ -9,8 +10,10 @@ import { allPages, showError, type FinalSubmission, type GradeRow, type ProcessR
 import type { Exam, Submission } from "../types";
 import type { AssessmentReport } from "../services/contracts";
 
-const exams = computed(() => state.exams.filter(e => !e.personal && Array.isArray(e.participantIds)));
-const examId = ref(exams.value[0]?.id || "");
+const route = useRoute();
+const exams = computed(() => state.exams.filter(e => !e.personal && Array.isArray(e.participantIds) &&
+  !["已归档", "草稿"].includes(e.status)));
+const examId = ref(exams.value.find(e => e.id === route.query.exam)?.id || exams.value[0]?.id || "");
 const exam = computed(() => exams.value.find(e => e.id === examId.value));
 const filter = ref("全部状态");
 const allRows = ref<GradeRow[]>([]);
@@ -39,17 +42,43 @@ const adjustedScore = computed(() => {
   return weightedScore(scores.value as number[], weights.value);
 });
 
+const ended = ref(false);
 async function refresh() {
   const id = examId.value;
   if (!id) return;
   refreshing.value = true;
   try {
-    const rows = await allPages<GradeRow>("/exams/" + encodeURIComponent(id) + "/grades");
-    if (examId.value === id) allRows.value = rows;
+    const [rows, clock] = await Promise.all([
+      allPages<GradeRow>("/exams/" + encodeURIComponent(id) + "/grades"),
+      request<{ server_time: string; deadline: string }>("GET","/exams/" + encodeURIComponent(id) + "/clock"),
+    ]);
+    if (examId.value === id) {
+      allRows.value = rows;
+      ended.value = Date.parse(clock.server_time) >= Date.parse(clock.deadline);
+    }
   } catch (e) { if (examId.value === id) showError(e); }
   finally { if (examId.value === id) refreshing.value = false; }
 }
-watch(examId, () => { dialog.value = false; allRows.value = []; void refresh(); }, { immediate: true });
+watch(examId, () => {
+  dialog.value = ended.value = false;
+  filter.value = "全部状态";
+  allRows.value = [];
+  void refresh();
+}, { immediate: true });
+let timer: ReturnType<typeof setInterval>;
+function update() {
+  if (!dialog.value && !busy.value && !refreshing.value && !document.hidden) void refresh();
+}
+onMounted(() => {
+  window.addEventListener("focus", update);
+  timer = setInterval(() => {
+    if (!ended.value || allRows.value.some(row => row.status === "待评分")) update();
+  }, 15000);
+});
+onBeforeUnmount(() => {
+  clearInterval(timer);
+  window.removeEventListener("focus", update);
+});
 
 function title(item: FinalSubmission) {
   return (exam.value?.snapshots || state.problems).find(p => p.id === item.problemId)?.title || item.problemId;
@@ -87,7 +116,7 @@ async function loadPart() {
     weights.value = snap.problemSnapshot?.weights || [];
     scores.value = dimensionNames.map((_, i) => snap.scores?.[i] ?? feedback.dimensions.find(d => d.id === "D" + (i + 1))?.score);
     report.value = feedback;
-    if (snap.problemSnapshot?.requiresHumanReview) candidateEvidence.value = snap;
+    candidateEvidence.value = snap;
   } catch (e) { if (sequence === loadSequence) showError(e); }
   finally { if (sequence === loadSequence) loading.value = false; }
 }
@@ -135,17 +164,21 @@ async function exportCSV() {
     <div>
       <h1>班级成绩与复核</h1>
     </div>
-    <div class="button-row">
+    <div class="button-row" v-if="exams.length">
       <el-button :disabled="!examId" @click="exportCSV"
         ><Icon name="download" :size="16" />导出 CSV</el-button
       ><el-button
         type="primary"
-        :loading="busy" :disabled="!exam || !allRows.length || unresolved || exam.published"
+        :loading="busy" :disabled="!exam || !ended || !allRows.length || unresolved || exam.published || refreshing"
         @click="publish"
         >{{ exam?.published ? "成绩已发布" : "发布成绩" }}</el-button
       >
     </div>
   </div>
+  <el-empty v-if="!exams.length" description="暂无已发布的考试">
+    <RouterLink to="/exams/new" class="text-link">创建班级考试</RouterLink>
+  </el-empty>
+  <template v-else>
   <section class="panel filter-panel">
     <div class="filter-row">
       <el-select v-model="examId" style="width: 350px"
@@ -155,7 +188,7 @@ async function exportCSV() {
           :label="e.title"
           :value="e.id" /></el-select
       ><span class="tag blue">{{
-        exam?.published ? "成绩已发布" : "成绩未发布"
+        exam?.published ? "成绩已发布" : !ended ? "考试未结束" : unresolved ? "有未完成的评分" : "待发布成绩"
       }}</span>
     </div>
   </section>
@@ -246,17 +279,19 @@ async function exportCSV() {
       <el-empty v-if="!shown.length" description="暂无符合条件的成绩" />
     </div>
   </section>
-  <el-dialog v-model="dialog" title="评分复核与调整" width="630px">
+  </template>
+  <el-dialog v-model="dialog" title="评分复核与调整" width="min(720px,94vw)">
     <h3>{{ selected?.nickname }}</h3>
     <el-select v-if="selected?.submissions.length" v-model="selectedId" @change="loadPart" placeholder="选择题目">
       <el-option v-for="s in selected.submissions" :key="s.id" :value="s.id" :label="title(s)" />
     </el-select>
     <template v-if="part && report">
       <p><router-link :to="'/reports/' + part.id">查看本题完整报告</router-link></p>
-      <details v-if="candidateEvidence" open>
-        <summary>学生独立研判与验证证据</summary>
-        <p v-for="criterion in candidateEvidence.problemSnapshot?.acceptance.filter(a => a.id.startsWith('H-'))" :key="criterion.id">{{ criterion.expected }}</p>
-        <pre style="white-space:pre-wrap;overflow-wrap:anywhere">{{ candidateEvidence.explanation || "交卷快照中缺少研判说明" }}</pre>
+      <p v-if="candidateEvidence?.review" class="notice"><b>学生复核申请</b> {{ candidateEvidence.review }}</p>
+      <details v-if="candidateEvidence" :open="candidateEvidence.problemSnapshot?.requiresHumanReview">
+        <summary>{{ candidateEvidence.problemSnapshot?.requiresHumanReview ? "学生独立研判与验证证据" : "查看答卷与验证说明" }}</summary>
+        <p v-for="criterion in candidateEvidence.problemSnapshot?.acceptance?.filter(a => a.id.startsWith('H-'))" :key="criterion.id">{{ criterion.expected }}</p>
+        <pre style="white-space:pre-wrap;overflow-wrap:anywhere">{{ candidateEvidence.explanation || "未填写验证说明" }}</pre>
         <details v-for="(content, path) in candidateEvidence.files" :key="path"><summary>{{ path }}</summary>
           <pre style="white-space:pre-wrap;overflow-wrap:anywhere">{{ content }}</pre>
         </details>

@@ -6,27 +6,40 @@
   <title>AI 服务设置 · CodeLab</title>
   <style>
     * { box-sizing: border-box }
-    :root { color-scheme: light; font: 16px/1.6 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; color: #1e293b; background: #f5f7fb }
+    :root { color-scheme: light; font: 14px/1.6 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; color: #1e293b; background: #f5f7fb }
     body { margin: 0 }
     [hidden] { display: none !important }
     header { background: #fff; border-bottom: 1px solid #dde4ee }
-    header div { max-width: 810px; display: flex; align-items: center; justify-content: space-between; margin: auto; padding: 17px 24px }
+    header div { max-width: 930px; display: flex; align-items: center; justify-content: space-between; margin: auto; padding: 17px 24px }
     header strong { color: #1e40af; font-size: 21px; letter-spacing: -.04em }
     a { color: #234cb6; text-decoration: none }
     a:hover { text-decoration: underline }
-    main { max-width: 760px; padding: 38px 24px 64px; margin: auto }
-    h1 { margin: 0; font-size: clamp(26px,4vw,34px); letter-spacing: -.035em }
+    main { max-width: 930px; padding: 26px clamp(16px,3vw,24px) 48px; margin: auto }
+    h1 { margin: 0; font-size: clamp(24px,3vw,28px); letter-spacing: -.035em }
     main > h1 { margin-bottom: 20px }
-    .panel { background: white; border: 1px solid #dce3ef; border-radius: 12px; padding: clamp(18px,4vw,32px) }
+    .panel { background: white; border: 1px solid #dce3ef; border-radius: 12px; padding: clamp(16px,3vw,24px) }
     .panel + .panel { margin-top: 18px }
     h2 { margin: 0 0 18px; font-size: 19px }
-    .hint { color: #57667a; margin: -10px 0 16px }
     fieldset { border: 0; padding: 0; margin: 0 0 16px }
     legend { padding: 0; font-weight: 600 }
     .option { display: inline-flex; gap: 6px; align-items: center; margin: 6px 16px 0 0 }
     .option input { margin: 0 }
-    .strength-option { display: flex; align-items: baseline; gap: 8px; padding: 6px 0; cursor: pointer }
-    .strength-option small { margin: 0 }
+    input { accent-color: #2454c6 }
+    #strengthSettings fieldset { display: grid; gap: 12px; grid-template-columns: repeat(3,minmax(0,1fr)) }
+    .strength-option { display: flex; align-items: center; gap: 8px; padding: 16px 12px; cursor: pointer; border: 1px solid #dce3ef; border-radius: 10px }
+    .strength-option:has(:checked) { border-color: #2454c6; background: #f2f6ff; color: #1e40af }
+    .strength-option input { margin: 0 }
+    .strength-option span { display: grid; gap: 3px }
+    .strength-option em { color: #53657c; font-size: 13px; font-style: normal }
+    .option, .check { cursor: pointer }
+    #workflow fieldset, #workflow .field { display: inline-block; margin: 0 12px 12px 0; vertical-align: bottom }
+    #workflow button { display: block }
+    #modelState { font-size: 14px; color: #53657c; font-weight: 500; margin-left: 12px; overflow-wrap: anywhere }
+    @media(max-width:740px) {
+      #strengthSettings fieldset { grid-template-columns: 1fr; gap: 8px }
+      .strength-option { padding: 10px 12px }
+      .strength-option span { display:flex; align-items:baseline; flex-wrap:wrap; gap:8px }
+    }
     .field { display: block; font-weight: 600; margin-bottom: 18px }
     .field input { display: block; width: 100%; max-width: 100%; margin-top: 6px; padding: 10px 12px; font: inherit; color: inherit; background: #fff; border: 1px solid #bdc8d9; border-radius: 6px }
     #stepField input, #dailyLimitField input { width: 14rem }
@@ -51,23 +64,19 @@
     <button>登录</button>
   </form>
   <form id="strengthSettings" class="panel" hidden>
-    <h2>AI 辅助强度</h2>
-    <p class="hint">练习使用所选档位。考试取本场设置和平台上限中较低的一档，保存后从下一次提问起生效。</p>
-    <fieldset>
-      <legend>平台强度上限</legend>
-      <label class="strength-option"><input type="radio" name="strength" value="low" required><span><strong>低档 · 建设性建议</strong><small>指出问题、提供排查方向和验证建议，代码由学生修改。</small></span></label>
-      <label class="strength-option"><input type="radio" name="strength" value="medium"><span><strong>中档 · 详细指导</strong><small>结合当前代码分步讲解，仅在确有必要时提出局部修改。</small></span></label>
-      <label class="strength-option"><input type="radio" name="strength" value="high"><span><strong>高档 · 自主改码</strong><small>助手可以自行修改工作副本、运行公开测试，学生查看差异后采纳。</small></span></label>
+    <h2>平台辅助强度<span id="modelState"></span></h2>
+    <fieldset aria-label="平台强度上限">
+      <label class="strength-option"><input type="radio" name="strength" value="low" required><span><strong>低档 · 建设性建议</strong><em>只给思路和验证方向</em></span></label>
+      <label class="strength-option"><input type="radio" name="strength" value="medium"><span><strong>中档 · 详细指导</strong><em>分步讲解，必要时局部修改</em></span></label>
+      <label class="strength-option"><input type="radio" name="strength" value="high"><span><strong>高档 · 自主改码</strong><em>修改项目并运行公开测试</em></span></label>
     </fieldset>
     <button>保存辅助强度</button>
     <p role="status" aria-live="polite"></p>
   </form>
   <form id="workflow" class="panel" hidden>
-    <h2>AI 单次任务步骤上限</h2>
-    <p class="hint">每调用一次模型计一步，包括生成最终回复。此上限对全平台新发起的 AI 助手任务生效。考试的 AI 对话配额单独计算。</p>
-    <fieldset>
-      <legend>每个任务最多可执行的步骤</legend>
-      <label class="option"><input type="radio" name="mode" value="unlimited" checked>不限步数（默认）</label>
+    <h2>单次任务的模型调用次数</h2>
+    <fieldset aria-label="单次任务步骤上限">
+      <label class="option"><input type="radio" name="mode" value="unlimited" checked>不限步数</label>
       <label class="option"><input type="radio" name="mode" value="limited">自定义步数</label>
     </fieldset>
     <label id="stepField" class="field" hidden>最大步数<input name="max_steps" pattern="[1-9][0-9]*" inputmode="numeric" title="请输入大于零的整数" autocomplete="off" required disabled></label>
@@ -77,13 +86,13 @@
   <form id="settings" class="panel" hidden>
     <h2>模型服务连接</h2>
     <label class="field">模型接口地址<input type="url" name="url" maxlength="2048" placeholder="https://model.example.com/v1/chat/completions" autocomplete="off" spellcheck="false">
-    <small>填写供应商给出的完整 Chat Completions 接口地址。</small></label>
+    </label>
     <label class="field">模型名称<input name="name" maxlength="160" autocomplete="off" spellcheck="false" placeholder="供应商提供的模型 ID"></label>
     <label class="field">API 密钥<input type="password" name="key" maxlength="4096" autocomplete="new-password"><small id="keyState"></small></label>
     <label class="check"><input type="checkbox" name="clear_key">清除已保存的密钥</label>
     <fieldset id="dailyQuota">
       <legend>全平台每日模型请求额度</legend>
-      <small>今日已尝试 <span id="dailyCallsUsed"></span> 次。每日 UTC 00:00（北京时间 08:00）重新计数。</small>
+      <small>今日已用 <span id="dailyCallsUsed"></span> 次 · 北京时间 08:00 重置</small>
       <label class="option"><input type="radio" name="dailyMode" value="unlimited">不限</label>
       <label class="option"><input type="radio" name="dailyMode" value="paused">暂停调用</label>
       <label class="option"><input type="radio" name="dailyMode" value="limited">设置每日上限</label>
@@ -104,6 +113,7 @@
   const dailyLimitField = document.getElementById("dailyLimitField");
   let savedDailyLimit;
   const notice = document.getElementById("notice");
+  let account;
   const endpoint = "/api/v1/settings/ai";
   const strengthEndpoint = "/api/v1/settings/agent-strength";
   const workflowEndpoint = "/api/v1/settings/agent-workflow";
@@ -114,7 +124,7 @@
   async function api(path, method = "GET", body) {
     const response = await fetch(path, {
       method, credentials: "same-origin",
-      headers: body ? {"Content-Type":"application/json"} : {},
+      headers: { ...(body ? {"Content-Type":"application/json"} : {}), ...(account ? {"X-CodeLab-User":account} : {}) },
       body: typeof body === "string" ? body : JSON.stringify(body)
     });
     // Preserve the full decimal value even when it exceeds JavaScript's safe integer range.
@@ -134,7 +144,7 @@
     settings.elements.key.value = "";
     settings.elements.clear_key.checked = false;
     document.getElementById("keyState").textContent = config.key_configured
-      ? "已配置密钥。留空保留原值，填写后将更换密钥。" : "尚未配置密钥。无需鉴权的本地模型可留空。";
+      ? "已配置，留空保留" : "未配置";
     savedDailyLimit = config.daily_call_limit;
     dailyQuota.hidden = savedDailyLimit === undefined;
     settings.elements.dailyMode.value = savedDailyLimit == null ? "unlimited" : savedDailyLimit === 0 ? "paused" : "limited";
@@ -161,6 +171,7 @@
     workflow.hidden = false;
   }
   function showSignin() {
+    account = null;
     strengthSettings.hidden = true;
     strengthSettings.reset();
     workflow.hidden = true;
@@ -177,8 +188,11 @@
     }
     signin.hidden = true;
     message("");
-    showWorkflow(await api(workflowEndpoint));
-    strengthSettings.elements.strength.value = (await api(strengthEndpoint)).strength;
+    account = profile.id;
+    const [workflowConfig, status] = await Promise.all([api(workflowEndpoint), api(endpoint + "/status")]);
+    showWorkflow(workflowConfig);
+    document.getElementById("modelState").textContent = status.available ? status.model : "模型暂不可用";
+    strengthSettings.elements.strength.value = status.strength;
     strengthSettings.hidden = false;
     if (profile.role === "admin") showValues(await api(endpoint));
   }

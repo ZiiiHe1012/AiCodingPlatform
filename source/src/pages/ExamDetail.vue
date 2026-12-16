@@ -1,196 +1,186 @@
 <script setup lang="ts">
-import { openWorkspaceWindow } from "../workspaceWindow";
-import { ref, computed, onMounted, onBeforeUnmount, watch } from "vue";
-import { ElMessage } from "element-plus";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { ElMessage, ElMessageBox } from "element-plus";
+import { openWorkspaceWindow } from "../workspaceWindow";
 import { state } from "../store";
 import { aiStrengthLabels, formatTime } from "../domain";
-import { isMock } from "../services/api";
+import { isMock, request } from "../services/api";
 import { backend } from "../services/contracts";
 import { showError } from "../services/management";
 import Icon from "../components/Icon.vue";
-const route = useRoute(),
-  router = useRouter(),
-  agreed = ref(false);
-const exam = computed(() => state.exams.find((e) => e.id === route.params.id));
-const clock = ref(Date.now());
-let interval: ReturnType<typeof setInterval>;
-const refreshOnFocus = () => { void refreshPaper(true); };
-onMounted(() => {
-  interval = setInterval(() => { clock.value = Date.now(); }, 1000);
-  window.addEventListener("focus", refreshOnFocus);
-});
-onBeforeUnmount(() => { clearInterval(interval); window.removeEventListener("focus", refreshOnFocus); });
-const inWindow = computed(
-  () =>
-    exam.value &&
-    ((exam.value.id === "exam-1" && isMock) ||
-      (clock.value >= Date.parse(exam.value.start) &&
-        clock.value < Date.parse(exam.value.end))),
-);
-const ready = computed(
-  () => agreed.value && inWindow.value && !exam.value?.receipt,
-);
-const loadingPaper = ref(false);
-async function refreshPaper(force = false) {
-  const current = exam.value;
-  if (!current || isMock || (!force && current.problemIds.length) || loadingPaper.value) return;
-  loadingPaper.value = true;
+
+interface Progress {
+  total: number;
+  online: number;
+  submitted: number;
+  items: { user_id: string; nickname: string; submitted_at?: string; saved_at?: string; online: boolean }[];
+}
+const route = useRoute();
+const router = useRouter();
+const exam = computed(() => state.exams.find(e => e.id === route.params.id));
+const managing = computed(() => exam.value?.canManage && !exam.value.personal);
+const started = computed(() => exam.value?.status === "进行中" || (isMock && exam.value?.id === "exam-1"));
+const agreed = ref(false);
+const busy = ref(false);
+const progress = ref<Progress>();
+const loading = ref(false);
+const search = ref("");
+const rows = computed(() => progress.value?.items.filter(row => row.nickname.includes(search.value.trim())) || []);
+let timer: ReturnType<typeof setTimeout>;
+
+async function refresh(reloadPaper = true) {
+  const paper = exam.value;
+  if (!paper || isMock || loading.value || document.hidden) return;
+  clearTimeout(timer);
+  loading.value = true;
   try {
-    const latest = await backend.exams.detail(current.id);
-    if (exam.value?.id === current.id) Object.assign(exam.value, latest);
+    if (reloadPaper) Object.assign(paper, await backend.exams.detail(paper.id));
+    if (managing.value && !["草稿", "已归档"].includes(paper.status)) {
+      progress.value = await request<Progress>("GET", "/exams/" + paper.id + "/progress");
+      paper.submittedCount = progress.value.submitted;
+    }
   } catch (error) {
     showError(error);
   } finally {
-    loadingPaper.value = false;
+    loading.value = false;
+    if (exam.value === paper && ["已发布", "进行中"].includes(paper.status)) {
+      const boundary = Date.parse(paper.status === "已发布" ? paper.start : paper.end);
+      const delay = Math.max(1000, boundary - Date.parse(paper.serverTime!) + 150);
+      timer = setTimeout(() => refresh(true), Math.min(delay, managing.value ? 20000 : 60000));
+    }
   }
 }
-watch(inWindow, open => { if (open) void refreshPaper(); }, { immediate: true });
-function openWorkspace() {
-  const first = exam.value?.problemIds[0];
-  if (!first || !exam.value) {
-    void refreshPaper();
-    ElMessage.info("试题尚未加载，请按服务器开考时间稍后重试。");
-    return;
-  }
-  openWorkspaceWindow(first, exam.value.id);
+function resume() { void refresh(); }
+onMounted(() => {
+  void refresh(false);
+  window.addEventListener("focus", resume);
+  document.addEventListener("visibilitychange", resume);
+});
+onBeforeUnmount(() => {
+  clearTimeout(timer);
+  window.removeEventListener("focus", resume);
+  document.removeEventListener("visibilitychange", resume);
+});
+async function change(publish: boolean) {
+  const paper = exam.value;
+  if (!paper || busy.value) return;
+  busy.value = true;
+  try {
+    if (publish) {
+      await ElMessageBox.confirm("发布后将固定试题和参加名单。", "发布考试", { confirmButtonText: "确认发布" });
+      await backend.exams.publish(paper.id);
+    } else {
+      const { value } = await ElMessageBox.prompt("填写取消原因", "取消考试", {
+        inputPattern: /\S/, inputErrorMessage: "请输入原因", confirmButtonText: "确认取消", cancelButtonText: "返回",
+      });
+      await backend.exams.cancel(paper.id, value.trim());
+    }
+    await refresh();
+    ElMessage.success(publish ? "考试已发布" : "已取消考试");
+  } catch (error) { showError(error); }
+  finally { busy.value = false; }
+}
+function enter() {
+  const paper = exam.value;
+  if (paper?.problemIds.length) openWorkspaceWindow(paper.problemIds[0], paper.id);
 }
 </script>
-<template>
-  <el-empty v-if="!exam" description="考试不存在或无权访问" /><template v-else
-    ><button class="text-link back-link" @click="router.push('/exams')">
-      <Icon name="back" :size="16" />返回考试中心
-    </button>
-    <div class="page-heading">
-      <div>
-        <h1>{{ exam.title }}</h1>
-      </div>
-      <span class="tag" :class="exam.status === '进行中' ? 'green' : 'blue'">{{
-        exam.receipt ? "已交卷" : exam.status
-      }}</span>
-    </div>
-    <div class="exam-detail-grid">
-      <div>
-        <section class="panel briefing-panel">
-          <div class="briefing-stats">
-            <div>
-              <span>题目数量</span
-              ><b>{{ exam.problemCount ?? exam.problemIds.length }} <small>道</small></b>
-            </div>
-            <div>
-              <span>考试时长</span
-              ><b
-                >{{
-                  Math.round(
-                    (Date.parse(exam.end) - Date.parse(exam.start)) / 60000,
-                  )
-                }}
-                <small>分钟</small></b
-              >
-            </div>
-            <div v-if="exam.snapshots?.length">
-              <span>工程任务</span
-              ><b class="language-label">{{
-                [...new Set((exam.snapshots || []).map((p) => p.type))].join(
-                  " / ",
-                )
-              }}</b>
-            </div>
-          </div>
-          <div class="exam-time-row">
-            <Icon name="calendar" />{{ formatTime(exam.start) }} —
-            {{ formatTime(exam.end) }}<span class="tag gray">固定截止时间</span>
-          </div>
-        </section>
-        <section class="panel form-panel">
-          <h2>考试规则与注意事项</h2>
-          <div class="rule-list">
-            <div
-              v-for="(r, i) in [
-                [
-                  '统一的 AI 辅助条件',
-                  `本场使用 ${exam.model}，每人最多 ${exam.requests} 次成功请求、累计 ${exam.tokens} token，任一额度用尽将暂停 AI。`,
-                ],
-                [
-                  '草稿保存与断线恢复',
-                  '整个项目自动保存。离开前可导出项目，交卷后代码、测试和验证记录一并冻结。',
-                ],
-                [
-                  '截止与最终答卷',
-                  '窗口内可迟到进入，截止时间不顺延。交卷后不可修改；最终答卷采用每题最后确认的快照，未作答题记零。',
-                ],
-                [
-                  '评分与成绩复核',
-                  '评分由客观测试与六维评价构成。模型不可用时保持待评。公布后 48 小时内可申请复核。',
-                ],
-                [
-                  'AI 协作与交付',
-                  `可读范围为${exam.aiContext}。本场上限为${aiStrengthLabels[exam.aiMode === '仅分析建议' ? 'low' : exam.aiStrength ?? 'high']}，平台设置可进一步降低强度。交付内容包括${exam.deliverables.join('、')}。`,
-                ],
-              ]"
-              :key="i"
-            >
-              <span>{{ String(i + 1).padStart(2, "0") }}</span>
-              <div>
-                <h3>{{ r[0] }}</h3>
-                <p>{{ r[1] }}</p>
-              </div>
-            </div>
-          </div>
-        </section>
-      </div>
-      <aside>
-        <section class="panel form-panel">
-          <h2>考前确认</h2>
-          <div class="environment-check">
-            <div><Icon name="success" />浏览器已就绪</div>
-            <div><Icon name="success" />项目编辑器已就绪</div>
-          </div>
 
-          <template v-if="exam.receipt"
-            ><div class="success-box">
-              <Icon name="success" />
-              <h3>已成功交卷</h3>
-              <code>{{ exam.receipt }}</code>
-              <p>同一场次只生成一份最终答卷。</p>
-            </div>
-            <el-button
-              class="full-width"
-              @click="openWorkspace"
-              >查看只读工作台</el-button
-            ></template
-          ><template v-else
-            ><el-checkbox v-model="agreed" class="rules-checkbox"
-              >我已阅读并理解上述考试规则</el-checkbox
-            ><el-button
-              type="primary"
-              class="full-width"
-              :disabled="!ready || loadingPaper"
-              @click="openWorkspace"
-              ><Icon name="arrow" :size="16" />进入考试</el-button
-            >
-            <p v-if="!inWindow" class="muted">当前不在考试时段</p></template
-          >
-        </section>
-        <section class="panel form-panel compact-panel">
-          <h3>本场题目</h3>
-          <p v-if="!exam.problemIds.length" class="muted">试题在开考后公布。</p>
-          <div
-            v-for="(id, i) in exam.problemIds"
-            :key="id"
-            class="exam-problem-row"
-          >
-            <span>{{ String(i + 1).padStart(2, "0") }}</span
-            ><b>{{
-              (
-                exam.snapshots?.find((p) => p.id === id) ||
-                state.problems.find((p) => p.id === id)
-              )?.title
-            }}</b
-            ><small>{{ exam.weights[i] }}%</small>
+<template>
+  <el-empty v-if="!exam" description="考试不存在或无权访问" />
+  <template v-else>
+    <RouterLink class="text-link back-link" to="/exams"><Icon name="back" :size="16" />考试中心</RouterLink>
+    <div class="page-heading">
+      <h1>{{ exam.title }}</h1>
+      <span class="tag" :class="started ? 'green' : 'blue'">{{ exam.receipt ? "已交卷" : exam.status }}</span>
+    </div>
+    <div class="paper-layout">
+      <section class="panel paper-info">
+        <h2>{{ exam.className }}</h2>
+        <div class="exam-time-row">
+          <Icon name="calendar" :size="17" />{{ formatTime(exam.start) }} — {{ formatTime(exam.end) }}（北京时间）
+        </div>
+        <dl>
+          <dt>考试安排</dt><dd>{{ exam.problemCount ?? exam.problemIds.length }} 道题 · {{ Math.round((Date.parse(exam.end) - Date.parse(exam.start)) / 60000) }} 分钟</dd>
+          <dt>AI 额度</dt><dd>{{ exam.model === "course-coder-v1" ? "平台默认" : exam.model }} · {{ exam.requests }} 次 · {{ exam.tokens.toLocaleString() }} Token</dd>
+          <dt>辅助范围</dt><dd>{{ exam.aiContext }} · {{ aiStrengthLabels[exam.aiStrength || "high"] }}</dd>
+          <dt>交付内容</dt><dd>{{ exam.deliverables.join("、") }}</dd>
+        </dl>
+        <div v-if="managing" class="actions">
+          <el-button v-if="['草稿', '已发布'].includes(exam.status)" :disabled="busy" @click="change(false)">取消考试</el-button>
+          <el-button v-if="exam.status === '草稿'" :disabled="busy" @click="router.push('/exams/new?draft=' + exam.id)">编辑草稿</el-button>
+          <el-button v-if="exam.status === '草稿'" type="primary" :loading="busy" @click="change(true)">发布考试</el-button>
+          <el-button v-else-if="exam.status !== '已归档'" type="primary" @click="router.push('/grades?exam=' + exam.id)">查看成绩</el-button>
+        </div>
+        <div v-else-if="exam.receipt" class="actions">
+          <span>回执 {{ exam.receipt }}</span>
+          <el-button @click="enter">查看只读工作台</el-button>
+          <el-button v-if="exam.published" type="primary" @click="router.push('/reports')">查看成绩</el-button>
+        </div>
+        <template v-else-if="exam.participating !== false">
+          <p class="rule">请独立作答。交卷后不可修改，到时自动提交已同步的内容。</p>
+          <el-checkbox v-model="agreed">我已阅读并理解上述考试规则</el-checkbox>
+          <div class="actions">
+            <el-button type="primary" :disabled="!agreed || !started || !exam.problemIds.length" @click="enter">
+              {{ started ? "进入考试" : exam.status === "已发布" ? "等待开考" : exam.status }}
+            </el-button>
           </div>
-        </section>
-      </aside>
-    </div></template
-  >
+        </template>
+      </section>
+      <section class="panel paper-list">
+        <h2>考试题目</h2>
+        <p v-if="!exam.problemIds.length" class="muted">开考后显示</p>
+        <div v-for="(id, i) in exam.problemIds" :key="id" class="question">
+          <span>{{ i + 1 }}</span>
+          <b>{{ exam.snapshots?.find(p => p.id === id)?.title || id }}</b>
+          <span>{{ exam.weights[i] }}%</span>
+        </div>
+      </section>
+    </div>
+    <section v-if="managing && progress && !['草稿','已归档'].includes(exam.status)" class="panel roster">
+      <div class="panel-heading">
+        <h2>考试进度</h2>
+        <span>在线 {{ progress.online }} · 已交卷 {{ progress.submitted }} / {{ progress.total }}</span>
+        <el-input v-model="search" placeholder="搜索学生" clearable />
+        <el-button :loading="loading" @click="refresh()">刷新</el-button>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>学生</th><th>状态</th><th>上次保存</th><th>交卷时间</th></tr></thead>
+          <tbody><tr v-for="row in rows" :key="row.user_id">
+            <td>{{ row.nickname }}</td>
+            <td><span class="tag" :class="row.submitted_at ? 'blue' : row.online ? 'green' : 'gray'">
+              {{ row.submitted_at ? "已交卷" : row.online ? "作答中" : row.saved_at ? "离线" : "未进入" }}
+            </span></td>
+            <td>{{ row.saved_at ? formatTime(row.saved_at) : "—" }}</td>
+            <td>{{ row.submitted_at ? formatTime(row.submitted_at) : "—" }}</td>
+          </tr></tbody>
+        </table>
+        <el-empty v-if="!rows.length" description="暂无匹配的学生" />
+      </div>
+    </section>
+  </template>
 </template>
+
+<style scoped>
+.paper-layout { display:grid; grid-template-columns:minmax(0, 1.6fr) minmax(300px, 1fr); gap:20px; align-items:start; }
+.paper-info, .paper-list { padding:24px; overflow-wrap:anywhere; }
+.paper-info .exam-time-row { font-size:14px; margin:12px 0; padding:0; flex-wrap:wrap; }
+dl { display:grid; grid-template-columns:6em minmax(0, 1fr); gap:13px; padding:20px 0; border-block:1px solid var(--line); }
+dt, .roster .panel-heading span { color:#61718c; }
+dd { margin:0; }
+.actions, .roster .panel-heading { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+.actions { margin-top:18px; }
+.actions .el-button + .el-button { margin-left:0; }
+.rule { line-height:1.8; margin-bottom:6px; }
+.paper-list h2 { margin-bottom:14px; }
+.question { display:flex; gap:14px; padding:14px 0; line-height:1.6; color:#63758f; border-top:1px solid var(--line); }
+.question b { flex:1; color:#233858; }
+.roster { margin-top:20px; }
+.roster h2 { margin-right:auto; }
+.roster .el-input { max-width:170px; }
+.roster table { min-width:540px; }
+@media(max-width:1000px) { .paper-layout { grid-template-columns:1fr; } }
+@media(max-width:580px) { .paper-info, .paper-list { padding:16px; } }
+</style>

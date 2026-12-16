@@ -24,7 +24,7 @@ const list = computed(() => projects.value.filter(p => visibility(p) ===
   && p.title.includes(query.value)));
 const canEdit = (p: BankProblem) => canManageBank(banks.value.find(b => b.id === p.bank_id));
 async function refresh() {
-  const [b, p] = await Promise.all([request<Bank[]>("GET","/banks"), allPages<BankProblem>("/problems?manage=1")]);
+  const [b, p] = await Promise.all([request<Bank[]>("GET","/banks"), allPages<BankProblem>("/problems?manage=1&view=summary")]);
   banks.value = b;
   projects.value = p;
   if (!selectedBank.value) selectedBank.value = ownBanks.value[0]?.id || "";

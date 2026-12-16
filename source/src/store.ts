@@ -1,4 +1,3 @@
-import { platform } from "./services/platform";
 import { reactive, watch } from "vue";
 import { currentProfile, type Profile } from "./services/accounts";
 import { upgradeProblem } from "./project";
@@ -62,9 +61,10 @@ const initial: State = {
     { id: "u-admin", name: "平台管理员", role: "admin", enabled: true },
   ],
 };
+const mock = import.meta.env.VITE_USE_MOCK === "true" || import.meta.env.MODE === "test";
 let saved: Partial<State> = {};
 try {
-  saved = JSON.parse(localStorage.getItem("codelab-demo-v1") || "{}");
+  if (mock) saved = JSON.parse(localStorage.getItem("codelab-demo-v1") || "{}");
 } catch {
   /* damaged cache uses seed */
 }
@@ -125,10 +125,10 @@ for (const classroom of saved.classes || []) {
 for (const exam of saved.exams || []) {
   if (exam.className === "软件工程 2023 级 1 班") exam.className = "示例班级";
 }
-const session = currentProfile();
+const session = mock ? currentProfile() : null;
 export const state = reactive<State>({
   ...initial,
-  ...saved,
+  ...(mock ? saved : { name: "", problems: [], exams: [], classes: [], submissions: [], banks: [], users: [] }),
   profile: session,
   loggedIn: !!session,
   ...(session ? { name: session.nickname, role: session.role } : {}),
@@ -141,11 +141,9 @@ export function applyAccount(profile: Profile | null) {
     state.role = profile.role;
   }
 }
-localStorage.setItem("codelab-demo-v1", JSON.stringify(state));
-watch(
+if (mock) watch(
   state,
   () => {
-    if (platform?.live) return;
     try {
       localStorage.setItem("codelab-demo-v1", JSON.stringify(state));
     } catch {

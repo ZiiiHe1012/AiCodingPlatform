@@ -6,16 +6,20 @@
     <meta name="theme-color" content="#1e40af" />
     <meta
       name="description"
-      content="AI Coding 考试平台课程展示原型，支持题库练习、班级考试与六维评分。"
+      content="在线完成工程练习与班级考试，查看项目反馈与六维评分。"
     />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232955c9'/%3E%3Cpath d='M11 10L5 16L11 22M21 10L27 16L21 22M18 7L14 25' stroke='white' stroke-width='2.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E" />
     <title>CodeLab · AI Coding 考试平台</title>
-    <script type="module" crossorigin src="/assets/index-Di2ej92s.js"></script>
-    <link rel="modulepreload" crossorigin href="/assets/element-plus-CzR4bXdX.js">
-    <link rel="modulepreload" crossorigin href="/assets/monaco-CRR7gc-5.js">
-    <link rel="stylesheet" crossorigin href="/assets/monaco-fPaj345y.css">
-    <link rel="stylesheet" crossorigin href="/assets/index-Dr7O2gKV.css">
+    <script type="module" crossorigin src="/assets/index-wxoOnPGy.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-Z0YP3lrv.css">
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <div style="display:grid;place-content:center;min-height:90vh;text-align:center;color:#2955c9;font:600 24px system-ui">
+        CodeLab
+        <button hidden id="retry" style="margin-top:20px;padding:10px 16px">加载失败，点击重试</button>
+        <noscript>请启用 JavaScript 后访问 CodeLab。</noscript>
+      </div>
+    </div>
   </body>
 </html>

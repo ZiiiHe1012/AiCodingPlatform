@@ -70,7 +70,6 @@ const sample = `curl -X POST ${location.origin}/api/v1/submissions \\\n  -H "Aut
   <section class="panel">
     <div class="panel-heading">
       <h2>我的 API 凭证</h2>
-      <span class="muted tiny">明文仅显示一次</span>
     </div>
     <div class="table-scroll">
       <table>
@@ -154,13 +153,11 @@ const sample = `curl -X POST ${location.origin}/api/v1/submissions \\\n  -H "Aut
         ><code>{{ path }}</code>
         <p>{{ desc }}</p>
       </div>
-      <p class="tiny muted">
-        统一前缀 /api/v1。响应包含 code、message、data、request_id。轮询建议从 3
-        秒开始并逐步退避。每个凭证每分钟最多接收 10 份新提交，同时最多有 5 份未完成提交。
-      </p>
-      <p class="tiny muted">
-        401 未认证 · 403 无权限 · 409 状态冲突 · 429 限流 · 503 暂不可用
-      </p>
+      <details>
+        <summary>请求格式与限制</summary>
+        <p>统一前缀 /api/v1，响应包含 code、message、data、request_id。</p>
+        <p>每个凭证每分钟可提交 10 次，同时可保留 5 份待处理提交。</p>
+      </details>
     </section>
   </div>
   <el-dialog v-model="dialog" title="创建 API 凭证" width="520px"

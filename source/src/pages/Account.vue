@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ref, computed } from "vue";
+import { ref, computed, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import { state, applyAccount } from "../store";
 import { platform } from "../services/platform";
-import { api } from "../services/api";
+import { api, request } from "../services/api";
 import {
   signOut,
   updateProfile,
@@ -18,6 +18,8 @@ const route = useRoute(),
   router = useRouter();
 const login = computed(() => route.path === "/login");
 const register = ref(route.query.mode === "register"),
+  inviteRequired = ref(false),
+  invite = ref(""),
   username = ref(""),
   password = ref(""),
   confirmation = ref(""),
@@ -37,6 +39,15 @@ const oldPassword = ref(""),
   passwordBusy = ref(false),
   passwordError = ref("");
 const colorNames = ["蓝色", "薄荷", "紫色", "琥珀", "玫瑰", "石板"];
+watch(register, async (creating) => {
+  if (!creating || !platform || !login.value) return;
+  try {
+    const policy = await request<{ invite_required: boolean }>("GET", "/auth/registration");
+    inviteRequired.value = policy.invite_required;
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}, { immediate: true });
 function switchMode(value: boolean) {
   register.value = value;
   password.value = confirmation.value = error.value = "";
@@ -45,7 +56,7 @@ function switchMode(value: boolean) {
 function destination() {
   const value = String(route.query.redirect || "/");
   return value.startsWith("/") &&
-    !value.startsWith("//") &&
+    !value.startsWith("//") && !value.includes("\\") &&
     !value.startsWith("/login")
     ? value
     : "/";
@@ -60,6 +71,8 @@ async function auth() {
     errors.value.password = "请输入 8–64 位密码";
   if (register.value && !nickname.value.trim())
     errors.value.nickname = "请填写昵称";
+  if (register.value && inviteRequired.value && !invite.value.trim())
+    errors.value.invite = "请输入老师提供的班级邀请码";
   if (register.value && confirmation.value !== password.value)
     errors.value.confirmation = "两次输入的密码不一致";
   if (Object.keys(errors.value).length) return;
@@ -69,8 +82,9 @@ async function auth() {
       ? await api.register(
           username.value.trim(),
           password.value,
-          nickname.value,
+          nickname.value.trim(),
           remember.value,
+          invite.value.trim(),
         )
       : await api.login(username.value.trim(), password.value, remember.value);
     applyAccount(profile);
@@ -207,6 +221,11 @@ async function logout(create = false) {
               errors.confirmation
             }}</span></label
           >
+          <label v-if="register && inviteRequired">
+            班级邀请码
+            <el-input v-model="invite" autocomplete="off" maxlength="32" placeholder="班级邀请码" />
+            <span v-if="errors.invite" class="field-error">{{ errors.invite }}</span>
+          </label>
           <el-checkbox v-model="remember">保持登录</el-checkbox>
           <p v-if="error" role="alert" class="field-error account-error">
             {{ error }}
