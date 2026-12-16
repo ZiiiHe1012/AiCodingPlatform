@@ -1,0 +1,34 @@
+[
+  {
+    "dimension": "D1",
+    "module": "subprocess",
+    "function": "call",
+    "expected": 0,
+    "args": [
+      [
+        "python",
+        "-c",
+        "from unittest.mock import patch\nfrom sympy import S\nfrom sympy.stats import Arcsin, Laplace, StudentT, cdf\nfrom sympy.stats.crv import SingleContinuousDistribution\nwith patch.object(SingleContinuousDistribution, \"compute_cdf\", side_effect=AssertionError):\n    assert cdf(Arcsin(\"X\", 1, 9))(5) == S.Half\n    assert cdf(Laplace(\"L\", 2, 5))(2) == S.Half\n    assert cdf(StudentT(\"T\", 5))(0) == S.Half\nimport pytest\nraise SystemExit(pytest.main(['-q', '--tb=short', '--disable-warnings', '-x', 'sympy/stats/tests/test_continuous_rv.py::test_arcsin', 'sympy/stats/tests/test_continuous_rv.py::test_precomputed_cdf']))"
+      ]
+    ]
+  },
+  {
+    "dimension": "D2",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "--tb=short",
+        "--disable-warnings",
+        "sympy/stats/tests/test_continuous_rv.py::test_chi",
+        "sympy/stats/tests/test_continuous_rv.py::test_trapezoidal",
+        "sympy/stats/tests/test_continuous_rv.py::test_quadratic_u"
+      ]
+    ],
+    "expected": 0
+  }
+]

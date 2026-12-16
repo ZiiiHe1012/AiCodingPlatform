@@ -139,6 +139,7 @@
     return result.data;
   }
   function showValues(config) {
+    document.getElementById("modelState").textContent = config.available ? config.name : "模型暂不可用";
     settings.elements.url.value = config.url;
     settings.elements.namedItem("name").value = config.name;
     settings.elements.key.value = "";

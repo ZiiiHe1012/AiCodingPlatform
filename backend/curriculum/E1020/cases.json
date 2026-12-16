@@ -1,0 +1,38 @@
+[
+  {
+    "dimension": "D1",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "tests/runtests.py",
+        "--parallel=1",
+        "--verbosity=1",
+        "invalid_models_tests.test_relative_fields.ComplexClashTests.test_clash_parent_link",
+        "invalid_models_tests.test_models.OtherModelTests.test_onetoone_with_parent_model"
+      ]
+    ],
+    "expected": 0
+  },
+  {
+    "dimension": "D2",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "tests/runtests.py",
+        "--parallel=1",
+        "--verbosity=1",
+        "invalid_models_tests.test_relative_fields.SelfReferentialFKClashTests.test_clash_under_explicit_related_name",
+        "invalid_models_tests.test_relative_fields.SelfReferentialFKClashTests.test_reverse_query_name_clash",
+        "invalid_models_tests.test_relative_fields.ComplexClashTests.test_complex_clash",
+        "migrations.test_state.ModelStateTests.test_abstract_model_children_inherit_indexes",
+        "invalid_models_tests.test_models.FieldNamesTests.test_db_column_clash",
+        "invalid_models_tests.test_relative_fields.SelfReferentialM2MClashTests.test_accessor_clash"
+      ]
+    ],
+    "expected": 0
+  }
+]

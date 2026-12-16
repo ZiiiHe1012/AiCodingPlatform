@@ -1,0 +1,37 @@
+[
+  {
+    "dimension": "D1",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "tests/runtests.py",
+        "--parallel=1",
+        "--verbosity=1",
+        "queries.tests.QuerySetBitwiseOperationTests.test_conflicting_aliases_during_combine"
+      ]
+    ],
+    "expected": 0
+  },
+  {
+    "dimension": "D2",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "tests/runtests.py",
+        "--parallel=1",
+        "--verbosity=1",
+        "queries.tests.QuerySetSupportsPythonIdioms.test_can_combine_queries_using_and_and_or_operators",
+        "queries.tests.QuerySetSupportsPythonIdioms.test_slicing_cannot_combine_queries_once_sliced",
+        "queries.tests.Queries6Tests.test_col_alias_quoted",
+        "queries.tests.ValuesQuerysetTests.test_named_values_list_expression_with_default_alias",
+        "queries.tests.QuerySetBitwiseOperationTests.test_or_with_both_slice",
+        "queries.tests.QuerySetBitwiseOperationTests.test_or_with_both_slice_and_ordering"
+      ]
+    ],
+    "expected": 0
+  }
+]

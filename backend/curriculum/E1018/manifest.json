@@ -1,0 +1,62 @@
+{
+  "title": "Django · 管理后台关联筛选的排序优先级",
+  "repository": "django/django",
+  "entryFile": "django/contrib/admin/filters.py",
+  "duration": 180,
+  "tags": [
+    "SWE-bench Verified",
+    "原仓实战",
+    "人工研判",
+    "后台筛选",
+    "字段元数据"
+  ],
+  "description": "后台的关联筛选把模型上定义的默认排序丢掉了。沿筛选器、字段和反向关系的选项生成过程找出原因。",
+  "requirements": [
+    "保留显式后台排序，未设置时尊重模型默认值，同时处理仅显示相关记录的筛选器。",
+    "用默认顺序和后台顺序相反的关联模型验证优先级，并解释在哪一层做回退。",
+    "提交一个能区分修复前后行为的回归测试，记录失败位置与验证结果。"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "scenario": "后台没有配置排序，关联模型设置了默认顺序",
+      "expected": "正向与反向的关联选项均采用模型顺序。"
+    },
+    {
+      "id": "AC-2",
+      "scenario": "后台显式设定相反顺序",
+      "expected": "显式排序优先，筛选范围不扩大。"
+    },
+    {
+      "id": "AC-3",
+      "scenario": "独立验证与教师复核",
+      "expected": "用默认顺序和后台顺序相反的关联模型验证优先级，并解释在哪一层做回退。"
+    }
+  ],
+  "source": "SWE-bench Verified · django__django-11400 · 固定提交 1f8382d34d54061eddc41df6994e20ee38c60907",
+  "benchmark": {
+    "repo": "django/django",
+    "pullRequest": 11400,
+    "instanceId": "django__django-11400",
+    "baseCommit": "1f8382d34d54061eddc41df6994e20ee38c60907",
+    "difficulty": "1-4 hours",
+    "row": 47,
+    "license": "BSD-3-Clause"
+  },
+  "stack": "Python / Django",
+  "commands": {
+    "setup": "",
+    "test": "python tests/runtests.py --parallel=1 --verbosity=1 model_fields.tests.GetChoicesOrderingTests.test_get_choices_default_ordering model_fields.tests.GetChoicesOrderingTests.test_get_choices_reverse_related_field_default_ordering admin_filters.tests.ListFiltersTests.test_relatedfieldlistfilter_reverse_relationships_default_ordering admin_filters.tests.ListFiltersTests.test_relatedfieldlistfilter_foreignkey_default_ordering admin_filters.tests.ListFiltersTests.test_relatedonlyfieldlistfilter_foreignkey_ordering admin_filters.tests.ListFiltersTests.test_relatedonlyfieldlistfilter_foreignkey_default_ordering model_fields.tests.GetFieldDisplayTests.test_choices_and_field_display candidate",
+    "start": ""
+  },
+  "constraints": [
+    "保持上游公开接口及原有测试行为。",
+    "在现有源码中完成修复，在tests/candidate/tests.py补充回归测试。"
+  ],
+  "evaluation": {
+    "timeout": 75,
+    "memory": 768,
+    "network": "禁用"
+  },
+  "codeLines": 11051
+}

@@ -1,0 +1,42 @@
+[
+  {
+    "dimension": "D1",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "--tb=short",
+        "--disable-warnings",
+        "testing/test_reports.py::TestReportSerialization::test_chained_exceptions[TestReport]",
+        "testing/test_reports.py::TestReportSerialization::test_chained_exceptions[CollectReport]"
+      ]
+    ],
+    "expected": 0
+  },
+  {
+    "dimension": "D2",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "--tb=short",
+        "--disable-warnings",
+        "testing/test_reports.py::TestReportSerialization::test_xdist_report_longrepr_reprcrash_130",
+        "testing/test_reports.py::TestReportSerialization::test_reprentries_serialization_170",
+        "testing/test_reports.py::TestReportSerialization::test_reprentries_serialization_196",
+        "testing/test_reports.py::TestReportSerialization::test_itemreport_outcomes",
+        "testing/test_reports.py::TestReportSerialization::test_collectreport_passed",
+        "testing/test_reports.py::TestReportSerialization::test_collectreport_fail"
+      ]
+    ],
+    "expected": 0
+  }
+]

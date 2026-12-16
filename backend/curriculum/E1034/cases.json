@@ -1,0 +1,42 @@
+[
+  {
+    "dimension": "D1",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "--tb=short",
+        "--disable-warnings",
+        "testing/test_collection.py::test_does_not_eagerly_collect_packages",
+        "testing/test_collection.py::test_does_not_put_src_on_path"
+      ]
+    ],
+    "expected": 0
+  },
+  {
+    "dimension": "D2",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "--tb=short",
+        "--disable-warnings",
+        "testing/test_collection.py::TestCollector::test_check_equality",
+        "testing/test_collection.py::TestCollector::test_getparent",
+        "testing/test_collection.py::TestCollector::test_getcustomfile_roundtrip",
+        "testing/test_collection.py::TestCollector::test_can_skip_class_with_test_attr",
+        "testing/test_collection.py::TestSession::test_collect_subdir_event_ordering",
+        "testing/test_collection.py::test_collect_sub_with_symlinks[True]"
+      ]
+    ],
+    "expected": 0
+  }
+]

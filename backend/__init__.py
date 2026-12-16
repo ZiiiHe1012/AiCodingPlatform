@@ -167,7 +167,10 @@ def create_app(config=None):
 
     evaluation.init_app(app)
     backups.init_app(app)
+    from .production import init_classroom, serve_production
     app.cli.add_command(auth.create_user_command)
+    app.cli.add_command(init_classroom)
+    app.cli.add_command(serve_production)
 
     @app.cli.command("serve")
     @click.option("--host", default="127.0.0.1", show_default=True)

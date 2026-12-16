@@ -1,0 +1,41 @@
+[
+  {
+    "dimension": "D1",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "--tb=short",
+        "--disable-warnings",
+        "tests/test_domain_cpp.py::test_expressions"
+      ]
+    ],
+    "expected": 0
+  },
+  {
+    "dimension": "D2",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "--tb=short",
+        "--disable-warnings",
+        "tests/test_domain_cpp.py::test_type_definitions",
+        "tests/test_domain_cpp.py::test_concept_definitions",
+        "tests/test_domain_cpp.py::test_function_definitions",
+        "tests/test_domain_cpp.py::test_templates",
+        "tests/test_domain_cpp.py::test_template_args",
+        "tests/test_domain_cpp.py::test_member_definitions"
+      ]
+    ],
+    "expected": 0
+  }
+]

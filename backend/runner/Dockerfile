@@ -10,7 +10,13 @@ WORKDIR /opt/codelab/upstream
 COPY upstream/*.tar.gz upstream/SHA256SUMS ./
 RUN sha256sum -c SHA256SUMS && mkdir pytest sympy \
     && tar -xzf pytest-dev__pytest-10356.tar.gz -C pytest && tar -xzf sympy__sympy-18199.tar.gz -C sympy \
-    && cp /opt/codelab/benchmark/lib/python3.9/site-packages/_pytest/_version.py pytest/src/_pytest/
+    && cp /opt/codelab/benchmark/lib/python3.9/site-packages/_pytest/_version.py pytest/src/_pytest/ \
+    && rm -- *.tar.gz
+COPY --chmod=0644 upstream/*-verified.tar.xz upstream/verified.sha256 upstream/registry.json ./
+RUN sha256sum -c verified.sha256 && python -c "import glob,tarfile; [tarfile.open(p).extractall(filter='data') for p in glob.glob('*-verified.tar.xz')]" \
+    && cp /opt/codelab/benchmark/lib/python3.9/site-packages/_pytest/_version.py E1033/src/_pytest/ \
+    && cp /opt/codelab/benchmark/lib/python3.9/site-packages/_pytest/_version.py E1034/src/_pytest/ \
+    && rm -- *-verified.tar.xz
 
 FROM python:3.12-slim-bookworm
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
@@ -26,8 +32,7 @@ COPY --from=javascript /opt/codelab/js /opt/codelab/js
 COPY --from=benchmarks /usr/local/lib/libpython3.9.so.1.0 /usr/local/lib/
 COPY --from=benchmarks /usr/local/lib/python3.9 /usr/local/lib/python3.9
 COPY --from=benchmarks /opt/codelab/benchmark /opt/codelab/benchmark
-COPY --from=benchmarks /opt/codelab/upstream/pytest /opt/codelab/upstream/pytest
-COPY --from=benchmarks /opt/codelab/upstream/sympy /opt/codelab/upstream/sympy
+COPY --from=benchmarks /opt/codelab/upstream /opt/codelab/upstream
 RUN ldconfig && /opt/codelab/benchmark/bin/python -c 'import ssl, pytest, mpmath'
 COPY --chmod=0644 entry.py preview.cjs /opt/codelab/
 COPY --chmod=0644 js-entry.mjs vitest.config.mjs /opt/codelab/js/

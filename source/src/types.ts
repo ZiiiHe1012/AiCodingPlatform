@@ -45,8 +45,9 @@ export interface Problem {
   status: "已发布" | "草稿" | "预检通过" | "已下架";
   source: string;
   requiresHumanReview?: boolean;
+  codeLines?: number;
   benchmark?: {
-    repo: string; issue: number; pullRequest: number; instanceId: string; baseCommit: string;
+    repo: string; issue?: number; pullRequest: number; instanceId: string; baseCommit: string;
     difficulty: string; row: number; license: string;
   };
   weights: number[];
@@ -54,6 +55,8 @@ export interface Problem {
 export type AgentStrength = "low" | "medium" | "high";
 export interface ExamUsage {
   strength?: AgentStrength;
+  model?: string;
+  available?: boolean;
   requests: number;
   tokens: number;
 }
@@ -68,6 +71,7 @@ export interface Exam {
   className: string;
   start: string;
   end: string;
+  durationMinutes?: number | null;
   status: "草稿" | "已发布" | "进行中" | "已结束" | "成绩已发布" | "已归档";
   problemIds: string[];
   problemCount?: number;

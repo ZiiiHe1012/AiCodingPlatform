@@ -1,0 +1,62 @@
+{
+  "title": "SymPy · 置换子类的构造与运算闭包",
+  "repository": "sympy/sympy",
+  "entryFile": "sympy/combinatorics/permutations.py",
+  "duration": 180,
+  "tags": [
+    "SWE-bench Verified",
+    "原仓实战",
+    "人工研判",
+    "组合数学",
+    "类工厂"
+  ],
+  "description": "自定义Permutation子类创建或参与运算后变成基类，附加行为随之消失。",
+  "requirements": [
+    "追踪构造、工厂和运算结果的类型传播，保持置换的数值语义和基类接口。",
+    "构造带额外方法的子类，证明只改构造入口会在哪个后续操作丢失类型。",
+    "提交一个能区分修复前后行为的回归测试，记录失败位置与验证结果。"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "scenario": "由数组、循环或工厂方法构造子类",
+      "expected": "结果类型符合调用者，映射与基类一致。"
+    },
+    {
+      "id": "AC-2",
+      "scenario": "子类置换连续组合、求逆或取幂",
+      "expected": "保留应有的子类行为，原有基类调用不变。"
+    },
+    {
+      "id": "AC-3",
+      "scenario": "独立验证与教师复核",
+      "expected": "构造带额外方法的子类，证明只改构造入口会在哪个后续操作丢失类型。"
+    }
+  ],
+  "source": "SWE-bench Verified · sympy__sympy-12489 · 固定提交 aa9780761ad8c3c0f68beeef3a0ce5caac9e100b",
+  "benchmark": {
+    "repo": "sympy/sympy",
+    "pullRequest": 12489,
+    "instanceId": "sympy__sympy-12489",
+    "baseCommit": "aa9780761ad8c3c0f68beeef3a0ce5caac9e100b",
+    "difficulty": "1-4 hours",
+    "row": 429,
+    "license": "BSD-3-Clause"
+  },
+  "stack": "Python / SymPy",
+  "commands": {
+    "setup": "",
+    "test": "python -m pytest -q --tb=short --disable-warnings sympy/combinatorics/tests/test_permutations.py::test_Permutation_subclassing sympy/combinatorics/tests/test_permutations.py::test_Permutation tests/test_candidate.py",
+    "start": ""
+  },
+  "constraints": [
+    "保持上游公开接口及原有测试行为。",
+    "在现有源码中完成修复，在tests/test_candidate.py补充回归测试。"
+  ],
+  "evaluation": {
+    "timeout": 75,
+    "memory": 768,
+    "network": "禁用"
+  },
+  "codeLines": 10283
+}

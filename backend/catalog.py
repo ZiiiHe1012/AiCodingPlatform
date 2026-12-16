@@ -3,7 +3,6 @@ import json
 import math
 import secrets
 import sqlite3
-from pathlib import Path
 
 from flask import Blueprint, g, request
 
@@ -48,16 +47,20 @@ def init_db(conn):
           validation_id TEXT UNIQUE, result TEXT, created_project TEXT REFERENCES projects(id));
     """)
     conn.execute("INSERT OR IGNORE INTO banks(id,name) VALUES(?,?)", (BUILTIN, "内置题库"))
-    for p in json.loads(Path(__file__).with_name("catalog_seed.json").read_text(encoding="utf-8")):
-        conn.execute("INSERT OR IGNORE INTO projects VALUES(?,?)", (p["id"], BUILTIN))
-        conn.execute("""INSERT OR IGNORE INTO problem_versions
-            (problem_id,seq,version,status,metadata) VALUES(?,2,?,?,?)""",
-                     (p["id"], p["version"], p["status"], obj(p)))
+    # Keep exam snapshots, drafts and submissions attached to their original IDs.
+    conn.executemany("""UPDATE problem_versions SET status='已退役'
+        WHERE problem_id=? AND status!='已退役'
+          AND problem_id IN (SELECT id FROM projects WHERE bank_id='builtin')""",
+        [(f"E{n}",) for n in range(1001, 1015)])
     for p, private, reference in curriculum.projects():
         conn.execute("INSERT OR IGNORE INTO projects VALUES(?,?)", (p["id"], BUILTIN))
+        seq = 2 if p["version"] == "v1.1" else 1
+        if seq == 2:
+            conn.execute("""UPDATE problem_versions SET status='已下架'
+                WHERE problem_id=? AND version='v1.0' AND status='已发布'""", (p["id"],))
         conn.execute("""INSERT OR IGNORE INTO problem_versions
-            (problem_id,seq,version,status,metadata,private_tests,reference_files) VALUES(?,1,?,?,?,?,?)""",
-                     (p["id"], p["version"], p["status"], obj(p), obj(private), obj(reference)))
+            (problem_id,seq,version,status,metadata,private_tests,reference_files) VALUES(?,?,?,?,?,?,?)""",
+                     (p["id"], seq, p["version"], p["status"], obj(p), obj(private), obj(reference)))
     conn.commit()
 
 
@@ -126,7 +129,7 @@ def problem_dict(row):
 
 
 PROJECT_QUERY = """SELECT v.*, b.name bank_name, b.id bank_id, b.owner_id
-                   FROM problem_versions v JOIN projects p ON p.id=v.problem_id
+                   FROM problem_versions v JOIN projects p ON p.id=v.problem_id AND v.status!='已退役'
                    JOIN banks b ON b.id=p.bank_id"""
 
 
@@ -176,7 +179,7 @@ def public_metadata(raw):
     if "benchmark" in raw:
         benchmark = raw["benchmark"]
         text_keys = ("repo", "instanceId", "baseCommit", "difficulty", "license")
-        number_keys = ("issue", "pullRequest", "row")
+        number_keys = ("pullRequest", "row") + (("issue",) if isinstance(benchmark, dict) and "issue" in benchmark else ())
         if (not isinstance(benchmark, dict) or not all(isinstance(benchmark.get(k), str) for k in text_keys)
                 or not all(type(benchmark.get(k)) is int and benchmark[k] >= 0 for k in number_keys)):
             fail(400, "SWE-bench 来源信息无效")
@@ -272,7 +275,8 @@ def list_projects():
     else:
         sql += " AND v.status='已发布'"
     # Filter the latest visible version before reading its (possibly multi-MB) file map.
-    ranked = sql.replace("SELECT v.*,", "SELECT ROW_NUMBER() OVER (PARTITION BY p.id ORDER BY v.seq DESC) rn, v.*,", 1)
+    ranked = sql.replace("SELECT v.*,", """SELECT ROW_NUMBER() OVER (PARTITION BY p.id ORDER BY v.seq DESC) rn,
+                         v.rowid rid, v.problem_id, v.version, v.status,""", 1)
     query = request.args
     page, size = pagination()
     current_only = """SELECT problem_id,COUNT(*) attempts,
@@ -280,7 +284,8 @@ def list_projects():
                        AVG(CASE WHEN status='COMPLETED' THEN CASE WHEN json_extract(scores,'$[0]')=100 THEN 100.0 ELSE 0.0 END END) passRate
                        FROM submissions WHERE user_id=? AND exam_id IS NULL AND kind='practice' GROUP BY problem_id"""
     # The catalog never infers practice statistics from unpublished exam grades.
-    filtered = " FROM (" + ranked + ") r LEFT JOIN (" + current_only + ") s ON s.problem_id=r.problem_id WHERE r.rn=1"
+    filtered = (" FROM (" + ranked + ") r JOIN problem_versions v ON v.rowid=r.rid LEFT JOIN ("
+                + current_only + ") s ON s.problem_id=r.problem_id WHERE r.rn=1")
     args.append(current)
     keyword = (query.get("q") or query.get("keyword") or "").strip()
     if keyword:
@@ -313,10 +318,10 @@ def list_projects():
         filtered += " AND coalesce(s.solved,0)=?"
         args.append(query["solved"].lower() == "true")
     total = db().execute("SELECT count(*)" + filtered, args).fetchone()[0]
-    fields = "r.problem_id,r.version,r.status,r.bank_name,r.bank_id,r.metadata"
+    fields = "r.problem_id,r.version,r.status,r.bank_name,r.bank_id,v.metadata"
     if query.get("view") == "summary":
         fields = """r.problem_id,r.version,r.status,r.bank_name,r.bank_id,
-                    json_remove(r.metadata,'$.files') metadata"""
+                    json_remove(v.metadata,'$.files') metadata"""
     rows = db().execute("SELECT " + fields + ",s.attempts,s.solved,s.passRate" + filtered +
                         " ORDER BY r.problem_id LIMIT ? OFFSET ?", [*args, size, (page-1)*size])
     items = [{**problem_dict(r), "attempts": r["attempts"] or 0, "solved": bool(r["solved"]),

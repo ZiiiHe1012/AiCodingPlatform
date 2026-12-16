@@ -5,7 +5,14 @@ import re
 import secrets
 import sqlite3
 from datetime import datetime, timezone
-from pathlib import PureWindowsPath
+
+try:
+    from ntpath import isreserved
+except ImportError:  # Python 3.12 and earlier
+    from pathlib import PureWindowsPath
+
+    def isreserved(name):
+        return PureWindowsPath(name).is_reserved()
 
 from flask import abort, current_app, g, jsonify, request
 
@@ -77,7 +84,7 @@ def files(value):
         parts = path.split("/")
         if (not path or len(path) > 240 or re.search(r'[\\:*?"<>|\x00-\x1f]', path)
                 or any(part in ("", ".", "..") or part.endswith((" ", "."))
-                       or PureWindowsPath(part).is_reserved() for part in parts)):
+                       or isreserved(part) for part in parts)):
             fail(422, "工程包含无效的相对路径")
         key = path.casefold()
         if key in names:

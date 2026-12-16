@@ -1,0 +1,38 @@
+[
+  {
+    "dimension": "D1",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "tests/runtests.py",
+        "--parallel=1",
+        "--verbosity=1",
+        "deprecation.test_middleware_mixin.MiddlewareMixinTests.test_coroutine",
+        "deprecation.test_middleware_mixin.MiddlewareMixinTests.test_deprecation"
+      ]
+    ],
+    "expected": 0
+  },
+  {
+    "dimension": "D2",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "tests/runtests.py",
+        "--parallel=1",
+        "--verbosity=1",
+        "cache.tests.CacheUtils.test_cache_key_varies_by_url",
+        "deprecation.test_middleware_mixin.MiddlewareMixinTests.test_passing_explicit_none",
+        "deprecation.test_middleware_mixin.MiddlewareMixinTests.test_sync_to_async_uses_base_thread_and_connection",
+        "cache.tests.CacheI18nTest.test_cache_key_i18n_timezone",
+        "cache.tests.CacheI18nTest.test_cache_key_i18n_translation",
+        "cache.tests.CacheI18nTest.test_cache_key_i18n_translation_accept_language"
+      ]
+    ],
+    "expected": 0
+  }
+]

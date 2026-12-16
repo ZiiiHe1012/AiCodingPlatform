@@ -5,11 +5,14 @@ import re
 import shlex
 from pathlib import Path
 
+ROOT = Path(__file__).with_suffix("")
+UPSTREAM_IDS = frozenset(json.loads((ROOT.parent / "runner/upstream/registry.json").read_text(encoding="utf-8")))
+
 
 def full_check_command(problem_id):
-    if problem_id not in {"E1015", "E1016"}:
+    if problem_id not in UPSTREAM_IDS:
         return None
-    manifest = Path(__file__).with_suffix("") / problem_id / "manifest.json"
+    manifest = ROOT / problem_id / "manifest.json"
     return shlex.split(json.loads(manifest.read_text(encoding="utf-8"))["commands"]["test"])
 
 
@@ -18,8 +21,8 @@ def _file_tree(root):
             for path in sorted(root.rglob("*")) if path.is_file() and path.suffix in {".py", ".txt", ".md"}}
 
 
-def projects():
-    for manifest in sorted(Path(__file__).with_suffix("").glob("E*/manifest.json")):
+def projects(root=ROOT):
+    for manifest in sorted(root.glob("E*/manifest.json")):
         folder = manifest.parent
         project = dict(id=folder.name, version="v1.0", status="已发布", type="缺陷修复", difficulty="困难",
                        stack="Python 3.12 / pytest", requiresHumanReview=True,
@@ -37,8 +40,6 @@ def projects():
 
 # Match only the original distributed README, never a teacher's or student's edits.
 _PREVIOUS_READMES = {
-    "E1013": "bf47d7e8c3bf53681f2d91ca804a2d7cf8f789df5c46c956f1d3b67b7c14297b",
-    "E1014": "3367458aba16c33a819ac67c8007c99505f86c7d6b2cb1b10f25d6302c7253d9",
     "E1015": "52aa6daa2b9f5ebeb39938d6b29ac6b0f8ee7b82bc3641e183d0844bdda3ac3f",
     "E1016": "3d8c5ef731523d3d6ed65aec57ff74565c26628c3771f4a91fbd74b54390a3c2",
 }
@@ -53,7 +54,7 @@ def refresh_readmes(conn):
         if not row or not isinstance(row[0], str) or hashlib.sha256(row[0].encode()).hexdigest() != previous_hash:
             continue
         old = row[0]
-        new = (Path(__file__).with_suffix("") / pid / "project" / "README.md").read_text(encoding="utf-8")
+        new = (ROOT / pid / "project" / "README.md").read_text(encoding="utf-8")
         conn.execute("""UPDATE problem_versions SET metadata=json_set(metadata, '$.files."README.md"', ?)
             WHERE problem_id=? AND version='v1.0'""", (new, pid))
         # Keep an untouched history entry and every other file in the current practice draft.

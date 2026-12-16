@@ -1,0 +1,62 @@
+{
+  "title": "pytest · 收集阶段的无关包导入",
+  "repository": "pytest-dev/pytest",
+  "entryFile": "src/_pytest/python.py",
+  "duration": 180,
+  "tags": [
+    "SWE-bench Verified",
+    "原仓实战",
+    "人工研判",
+    "包发现",
+    "路径隔离"
+  ],
+  "description": "运行局部测试时，收集器会提前导入无关目录中的初始化模块，触发副作用并改变模块搜索路径。",
+  "requirements": [
+    "区分目录遍历与真正的测试包收集，保留显式选择和正常包内导入。",
+    "让无关包在导入时留下可见记录，对比运行单文件与运行整个目录的差别。",
+    "提交一个能区分修复前后行为的回归测试，记录失败位置与验证结果。"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "scenario": "扫描含多个非测试包的目录",
+      "expected": "无关包不被提前导入，源代码目录未意外加入搜索路径。"
+    },
+    {
+      "id": "AC-2",
+      "scenario": "显式选择嵌套测试模块",
+      "expected": "正确发现用例，包内导入和集合顺序不受影响。"
+    },
+    {
+      "id": "AC-3",
+      "scenario": "独立验证与教师复核",
+      "expected": "让无关包在导入时留下可见记录，对比运行单文件与运行整个目录的差别。"
+    }
+  ],
+  "source": "SWE-bench Verified · pytest-dev__pytest-6197 · 固定提交 e856638ba086fcf5bebf1bebea32d5cf78de87b4",
+  "benchmark": {
+    "repo": "pytest-dev/pytest",
+    "pullRequest": 6197,
+    "instanceId": "pytest-dev__pytest-6197",
+    "baseCommit": "e856638ba086fcf5bebf1bebea32d5cf78de87b4",
+    "difficulty": "1-4 hours",
+    "row": 338,
+    "license": "MIT"
+  },
+  "stack": "Python / pytest",
+  "commands": {
+    "setup": "",
+    "test": "python -m pytest -q --tb=short --disable-warnings testing/test_collection.py::test_does_not_eagerly_collect_packages testing/test_collection.py::test_does_not_put_src_on_path testing/test_collection.py::TestCollector::test_collect_versus_item tests/test_candidate.py",
+    "start": ""
+  },
+  "constraints": [
+    "保持上游公开接口及原有测试行为。",
+    "在现有源码中完成修复，在tests/test_candidate.py补充回归测试。"
+  ],
+  "evaluation": {
+    "timeout": 75,
+    "memory": 768,
+    "network": "禁用"
+  },
+  "codeLines": 10214
+}

@@ -52,12 +52,15 @@ const confirmed = exam.value?.receipt
 const pendingDraft = exam.value?.receipt || (exam.value && platform?.examReadOnly) ? null : localDraft(unsyncedKey);
 const initial = pendingDraft || confirmed;
 const diverged = pendingDraft && pendingDraft.version !== (confirmed?.version || 0);
-const files = ref<ProjectFiles>({
-  ...(initial?.files || problem.value?.files || {}),
-});
+const upstream = computed(() => !!problem.value?.benchmark && problem.value.tags.includes("原仓实战"));
+function workspaceFiles(draft?: Draft | null) {
+  // Older practice drafts may predate the expanded upstream checkout.
+  if (upstream.value && !exam.value) return { ...problem.value!.files, ...draft?.files };
+  return { ...(draft?.files || problem.value?.files || {}) };
+}
+const files = ref<ProjectFiles>(workspaceFiles(initial));
 const workspaceInfo = ref<WorkspaceInfo | null>(null);
 const studentSandbox = ref<InstanceType<typeof StudentSandbox> | null>(null);
-const upstream = computed(() => ["E1015", "E1016"].includes(problem.value?.id || ""));
 const historyRows = ref<{version:number; updatedAt:string}[]>([]);
 interface ChatMessage {
   role: string;
@@ -214,8 +217,10 @@ async function refreshUsage() {
   try { state.aiUsage[userId() + ":" + scope] = await platform.usage(scope); }
   catch { /* Refresh on next entry. */ }
 }
+const modelLabel = computed(() => usage.value.model || exam.value?.model || workspaceInfo.value?.model ||
+  (platform?.live ? "未配置模型" : "course-coder-v1"));
 const aiAllowed = computed(() =>
-  canUseAI(
+  !offline.value && usage.value.available !== false && canUseAI(
     usage.value.requests,
     usage.value.tokens,
     exam.value?.requests || 40,
@@ -337,7 +342,7 @@ async function restoreVersion(target: number) {
   if (!await saveCurrent()) return ElMessage.warning("当前内容尚未保存，无法恢复。");
   try {
     const restored = await platform.restoreDraft(key, target, version.value);
-    files.value = { ...restored.files }; file.value = restored.activeFile;
+    files.value = workspaceFiles(restored); file.value = restored.activeFile;
     explanation.value = restored.explanation; version.value = restored.version;
     chat.value = restored.aiHistory || [];
     clearTimeout(saveTimer);
@@ -724,8 +729,8 @@ onBeforeUnmount(() => {
               <li v-for="c in problem.constraints" :key="c">{{ c }}</li>
             </ul>
             <h3>开发环境</h3>
-            <p>{{ problem.stack }} · 建议 {{ problem.duration }} 分钟</p>
-            <div class="code-sample">
+            <p>{{ problem.stack }}<template v-if="problem.codeLines"> · {{ problem.codeLines.toLocaleString() }}行源码</template> · 建议{{ problem.duration }}分钟</p>
+            <div v-if="!upstream" class="code-sample">
               <code>{{
                 [
                   problem.commands.setup,
@@ -742,9 +747,7 @@ onBeforeUnmount(() => {
               <template v-if="problem.benchmark">
                 <p>{{ problem.benchmark.instanceId }} · 上游人工估时 {{ problem.benchmark.difficulty }} · {{ problem.benchmark.license }}</p>
                 <ul>
-                  <li><a :href="'https://huggingface.co/datasets/princeton-nlp/SWE-bench_Verified/viewer/default/test?row=' + problem.benchmark.row" target="_blank" rel="noopener noreferrer">SWE-bench Verified 数据记录</a></li>
-                  <li><a :href="'https://github.com/' + problem.benchmark.repo + '/issues/' + problem.benchmark.issue" target="_blank" rel="noopener noreferrer">完整原题 #{{ problem.benchmark.issue }}</a></li>
-                  <li><a :href="'https://github.com/' + problem.benchmark.repo + '/pull/' + problem.benchmark.pullRequest" target="_blank" rel="noopener noreferrer">上游 PR #{{ problem.benchmark.pullRequest }}</a></li>
+                  <li v-if="problem.benchmark.issue && !exam"><a :href="'https://github.com/' + problem.benchmark.repo + '/issues/' + problem.benchmark.issue" target="_blank" rel="noopener noreferrer">完整原题 #{{ problem.benchmark.issue }}</a></li>
                   <li><a :href="'https://codeload.github.com/' + problem.benchmark.repo + '/zip/' + problem.benchmark.baseCommit" target="_blank" rel="noopener noreferrer">下载完整原仓基线 {{ problem.benchmark.baseCommit.slice(0, 12) }}</a></li>
                 </ul>
               </template>
@@ -907,10 +910,10 @@ onBeforeUnmount(() => {
             <span class="icon-tile"><Icon name="sparkles" :size="19" /></span>
             <div>
               <b>AI 编程助手</b>
-              <small>{{ exam?.model || workspaceInfo?.model || (platform?.live ? "未配置模型" : "course-coder-v1") }}</small>
+              <small>{{ modelLabel }}</small>
               <small v-if="usage.strength">{{ aiStrengthLabels[usage.strength] }}</small>
             </div>
-            <span v-if="workspaceInfo?.model && !offline && aiAllowed" class="online-dot" />
+            <span v-if="aiAllowed" class="online-dot" />
           </div>
           <div class="ai-budget">
             <div>
@@ -965,7 +968,7 @@ onBeforeUnmount(() => {
               <details v-if="m.requestId" class="request-details">
                 <summary>调用详情</summary>
                 <span
-                  >{{ m.requestId }} · {{ exam?.model || workspaceInfo?.model || (platform?.live ? "未配置模型" : "course-coder-v1") }} ·
+                  >{{ m.requestId }} · {{ modelLabel }} ·
                   {{ m.time }}</span
                 >
               </details>
@@ -985,7 +988,7 @@ onBeforeUnmount(() => {
               :rows="3"
               :disabled="!aiAllowed || frozen"
               :placeholder="
-                aiAllowed ? '描述你的问题…' : '额度已用尽，仍可继续独立作答'
+                aiAllowed ? '描述你的问题…' : offline || usage.available === false ? 'AI 暂不可用' : '本次额度已用尽'
               "
               @keydown.ctrl.enter.prevent="ask()"
               @keydown.meta.enter.prevent="ask()"

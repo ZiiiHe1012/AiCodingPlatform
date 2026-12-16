@@ -62,17 +62,18 @@ def approval(scenario):
 
 
 # The server supplies one of these course problem IDs. No host or student-provided paths select a checkout.
-UPSTREAM = {"E1015": ("pytest", "src/_pytest/mark/structures.py", "src"),
-            "E1016": ("sympy", "sympy/ntheory/residue_ntheory.py", ".")}
+UPSTREAM = Path("/opt/codelab/upstream")
 BENCHMARK_BIN = Path("/opt/codelab/benchmark/bin")
 
 
 def main():
     envelope = json.load(sys.stdin)
     req = envelope["instruction"]
-    profile = UPSTREAM.get(envelope.get("problem_id"))
+    profile = None
+    if "problem_id" in envelope:
+        profile = json.loads((UPSTREAM / "registry.json").read_text())[envelope["problem_id"]]
     if len(sys.argv) == 1:
-        print("CODELAB-UPSTREAM-READY/4" if profile else "CODELAB-RUNNER-READY/2", flush=True)
+        print("CODELAB-UPSTREAM-READY/5" if profile else "CODELAB-RUNNER-READY/2", flush=True)
     if profile and len(sys.argv) == 1:
         # Historical checkouts run with their pinned interpreter. Other courses retain Python 3.12.
         return subprocess.run([str(BENCHMARK_BIN / "python"), "-I", __file__, "--upstream"],
@@ -80,19 +81,20 @@ def main():
     with tempfile.TemporaryDirectory(prefix="job-", dir="/tmp") as tmp:
         root = Path(tmp)
         if profile:
-            checkout, editable, imports = profile
+            imports = root / profile["imports"]
             if req["action"] not in ("call", "command"):
                 raise ValueError("原仓工程只支持公开命令和独立验收。")
-            shutil.copytree(Path("/opt/codelab/upstream") / checkout, root, dirs_exist_ok=True)
+            shutil.copytree(UPSTREAM / profile["checkout"], root, dirs_exist_ok=True)
             os.environ.update(PATH=str(BENCHMARK_BIN) + os.pathsep + os.environ["PATH"],
-                              PYTHONPATH=str(root / imports), PYTEST_DISABLE_PLUGIN_AUTOLOAD="1")
-            sys.path.insert(0, str(root / imports))
+                              PYTHONPATH=str(imports), PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
+                              PYTHONDONTWRITEBYTECODE="1", OPENBLAS_NUM_THREADS="1", TZ="UTC", LC_ALL="C.UTF-8")
+            sys.path.insert(0, str(imports))
         for relative, content in envelope["project"].items():
             target = (root / relative).resolve()
             if not target.is_relative_to(root) or target == root:
                 raise ValueError("工程文件路径无效")
-            if profile and relative != editable and (req["action"] == "call" or target.exists()):
-                # Private probes see only the designated source edit and the immutable upstream tests.
+            if profile and relative not in profile["editable"] and (req["action"] == "call" or target.exists()):
+                # Student tests run in public checks only. Never replace the upstream tests.
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content, encoding="utf-8")

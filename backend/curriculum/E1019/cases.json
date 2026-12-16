@@ -1,0 +1,37 @@
+[
+  {
+    "dimension": "D1",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "tests/runtests.py",
+        "--parallel=1",
+        "--verbosity=1",
+        "delete.tests.FastDeleteTests.test_fast_delete_combined_relationships"
+      ]
+    ],
+    "expected": 0
+  },
+  {
+    "dimension": "D2",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "tests/runtests.py",
+        "--parallel=1",
+        "--verbosity=1",
+        "delete.tests.FastDeleteTests.test_fast_delete_fk",
+        "delete.tests.FastDeleteTests.test_fast_delete_inheritance",
+        "delete.tests.FastDeleteTests.test_fast_delete_instance_set_pk_none",
+        "delete.tests.FastDeleteTests.test_fast_delete_joined_qs",
+        "delete.tests.FastDeleteTests.test_fast_delete_large_batch",
+        "delete.tests.FastDeleteTests.test_fast_delete_m2m"
+      ]
+    ],
+    "expected": 0
+  }
+]

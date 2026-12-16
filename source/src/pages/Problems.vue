@@ -4,7 +4,6 @@ import { ref, computed, watch } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { state } from "../store";
 import type { Problem } from "../types";
-import { taskTypes } from "../data";
 import Icon from "../components/Icon.vue";
 const route = useRoute(),
   router = useRouter();
@@ -15,7 +14,11 @@ const query = ref(String(route.query.q || "")),
   status = ref(""),
   tag = ref(""),
   page = ref(1);
-const stacks = computed(() => [...new Set(state.problems.map(p => p.stack))]);
+const published = computed(() => state.problems.filter(p => p.status === "已发布"));
+const stacks = computed(() => [...new Set(published.value.map(p => p.stack))]);
+const difficulties = computed(() => [...new Set(published.value.map(p => p.difficulty))]);
+const types = computed(() => [...new Set(published.value.map(p => p.type))]);
+const repositories = computed(() => [...new Set(published.value.filter(p => p.codeLines).map(p => p.stack))]);
 function completion(p: Problem) {
   if (p.solved) return "已完成";
   if (p.draftAt || p.attempts) return "进行中";
@@ -23,9 +26,8 @@ function completion(p: Problem) {
 }
 const keyword = computed(() => query.value.trim().toLowerCase());
 const filtered = computed(() =>
-  state.problems.filter(
+  published.value.filter(
     (p) =>
-      p.status === "已发布" &&
       (!keyword.value ||
         `${p.title}${p.id}${p.tags.join("")}`
           .toLowerCase()
@@ -38,7 +40,7 @@ const filtered = computed(() =>
   ),
 );
 const tags = computed(() => [
-  ...new Set(state.problems.flatMap((p) => p.tags)),
+  ...new Set(published.value.flatMap((p) => p.tags)),
 ]);
 watch([query, difficulty, type, stack, status, tag], () => { page.value = 1; });
 function clear() {
@@ -61,20 +63,21 @@ function clear() {
       ><Icon name="folder" :size="16" />管理我的题库</el-button
     >
   </div>
-  <div class="problem-type-grid">
+  <div v-if="repositories.length" class="problem-type-grid">
     <button
-      v-for="(t, i) in taskTypes"
+      v-for="(t, i) in repositories"
       :key="t"
-      :class="{ active: type === t }"
-      @click="type = type === t ? '' : t"
+      :class="{ active: stack === t }"
+      :aria-pressed="stack === t"
+      @click="stack = stack === t ? '' : t"
     >
       <span class="icon-tile"
-        ><Icon :name="['code', 'settings', 'list', 'shield'][i]" :size="21"
+        ><Icon :name="['list', 'code', 'settings', 'book', 'chart'][i] || 'code'" :size="21"
       /></span>
       <div>
-        <b>{{ t }}</b
+        <b>{{ t.split(' / ').at(-1) }}</b
         ><small
-          >{{ state.problems.filter((p) => p.type === t).length }} 道题目</small
+          >{{ published.filter(p => p.stack === t).length }}道题目</small
         >
       </div>
       <Icon name="diagonal" :size="16" />
@@ -90,12 +93,13 @@ function clear() {
         ><template #prefix
           ><Icon name="search" :size="16" /></template></el-input
       ><el-select
+        v-if="difficulties.length > 1"
         v-model="difficulty"
         placeholder="全部难度"
         clearable
         aria-label="题目难度"
         ><el-option
-          v-for="d in ['简单', '中等', '困难']"
+          v-for="d in difficulties"
           :key="d"
           :value="d" /></el-select
       ><el-select
@@ -113,7 +117,10 @@ function clear() {
         aria-label="能力标签"
         ><el-option v-for="t in tags" :key="t" :value="t" /></el-select
       ><el-select
-        v-model="stack"
+        v-if="types.length > 1" v-model="type" placeholder="任务类型" clearable aria-label="任务类型"
+        ><el-option v-for="t in types" :key="t" :value="t" /></el-select
+      ><el-select
+        v-if="stacks.length !== repositories.length" v-model="stack"
         placeholder="技术栈"
         clearable
         aria-label="技术栈"
@@ -153,8 +160,8 @@ function clear() {
                   >{{ p.title }}</a
                 >
                 <div class="table-sub">
-                  {{ p.id }}
-                  <button v-for="label in p.tags" :key="label" class="catalog-tag"
+                  {{ p.id }}<template v-if="p.codeLines"> · {{ p.codeLines.toLocaleString() }}行源码</template>
+                  <button v-for="label in p.codeLines ? p.tags.slice(-2) : p.tags" :key="label" class="catalog-tag"
                     :aria-label="'筛选标签 ' + label" @click.stop="tag = label">{{ label }}</button>
                 </div>
               </td>

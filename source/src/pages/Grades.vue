@@ -32,7 +32,11 @@ const weights = ref<number[]>([]);
 const reason = ref("");
 const report = ref<AssessmentReport>();
 const candidateEvidence = ref<Submission>();
-const records = ref<ProcessRecord[]>([]);
+const records = ref<ProcessRecord[]>();
+const processStatus: Record<string, string> = {
+  queued: "排队中", running: "执行中", done: "已完成", failed: "执行失败",
+  review: "待复核", cancelled: "已取消", code_error: "测试未通过",
+};
 const busy = ref(false);
 const loading = ref(false);
 const refreshing = ref(false);
@@ -81,13 +85,13 @@ onBeforeUnmount(() => {
 });
 
 function title(item: FinalSubmission) {
-  return (exam.value?.snapshots || state.problems).find(p => p.id === item.problemId)?.title || item.problemId;
+  return item.title || (exam.value?.snapshots || state.problems).find(p => p.id === item.problemId)?.title || item.problemId;
 }
 async function edit(row: GradeRow) {
   selected.value = row;
   selectedId.value = row.submissions[0]?.id || "";
   reason.value = "";
-  records.value = [];
+  records.value = undefined;
   dialog.value = true;
   await Promise.all([loadPart(), loadRecords(row)]);
 }
@@ -306,9 +310,9 @@ async function exportCSV() {
       </template>
     </template>
     <h3>作答过程记录</h3>
-    <p v-if="!records.length" class="muted">暂无已记录的操作</p>
+    <p v-if="records?.length === 0" class="muted">暂无作答记录</p>
     <details v-for="rec in records" :key="rec.id">
-      <summary>{{ {grade:'提交评测',ai:'AI 助手',run:'公开测试',full_check:'原仓完整验证'}[rec.kind] }} · {{ rec.problem_id }} · {{ rec.status }}</summary>
+      <summary>{{ {grade:'提交评测',ai:'AI 助手',run:'公开测试',full_check:'原仓完整验证'}[rec.kind] }} · {{ rec.problem_id }} · {{ processStatus[rec.status] || rec.status }}</summary>
       <p v-for="(event,index) in rec.events" :key="index">{{ formatTime(event.at) }} · {{ event.event }} {{ event.detail }}</p>
     </details>
     <template #footer><el-button @click="dialog = false">关闭</el-button>

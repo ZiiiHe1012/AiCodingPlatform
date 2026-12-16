@@ -62,8 +62,9 @@ const exams = computed(() => state.exams.filter(e => {
       <p>{{ exam.className }}</p>
       <div class="exam-info">
         <span
-          ><Icon name="calendar" :size="15" />{{ formatTime(exam.start) }} —
-          {{ formatTime(exam.end) }}</span
+          ><Icon name="calendar" :size="15" />
+          <template v-if="exam.status === '草稿' && exam.durationMinutes">发布后立即开始 · {{ exam.durationMinutes }} 分钟</template>
+          <template v-else>{{ formatTime(exam.start) }} — {{ formatTime(exam.end) }}</template></span
         ><span
           ><Icon name="file" :size="15" />{{ exam.problemCount ?? exam.problemIds.length }} 道题目
           <template v-if="exam.canManage && !exam.personal && exam.participantIds?.length"><i /> 已交卷 {{ exam.submittedCount }} / {{ exam.participantIds.length }}</template></span

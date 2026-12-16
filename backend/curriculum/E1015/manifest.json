@@ -1,5 +1,5 @@
 {
-  "title": "pytest原仓修复：让测试类正确继承多个基类的标记",
+  "title": "pytest · 让测试类正确继承多个基类的标记",
   "repository": "pytest-dev/pytest",
   "entryFile": "src/_pytest/mark/structures.py",
   "duration": 150,
@@ -58,5 +58,7 @@
     "timeout": 75,
     "memory": 512,
     "network": "禁用"
-  }
+  },
+  "codeLines": 10317,
+  "version": "v1.1"
 }

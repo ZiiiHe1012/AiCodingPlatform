@@ -147,10 +147,13 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
     }
     return profile;
   }
-  function reference(pid,eid) {
+  function workspaceProblem(pid,eid) {
     const problem=state.exams.find(e=>e.id===eid)?.snapshots?.find(p=>p.id===pid)||state.problems.find(p=>p.id===pid);
     if(!problem) throw new Error('题目不存在或无权访问');
-    return pid+'@'+problem.version;
+    return problem;
+  }
+  function reference(pid,eid) {
+    return pid+'@'+workspaceProblem(pid,eid).version;
   }
   const runsInTab = new Map();
   async function cancelJob(id) {
@@ -194,7 +197,15 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
   const remote={
     login:(username,password,remember)=>authenticate('login',{username,password,remember}),
     register:(username,password,nickname,remember,code)=>authenticate('register',{username,password,nickname,remember,code}),
-    saveDraft:(key,value)=>request('/drafts/'+encodeURIComponent(key),'PUT',value),
+    async saveDraft(key,value) {
+      const url='/drafts/'+encodeURIComponent(key);
+      const problem=workspaceProblem(key.split(':')[2],activeExam);
+      if (!problem.codeLines || !problem.files || !Object.keys(problem.files).every(k=>k in value.files))
+        return request(url,'PUT',value);
+      const files=Object.fromEntries(Object.entries(value.files).filter(([k,v])=>v!==problem.files[k]));
+      const saved=await request(url,'PUT',{...value,baseVersion:problem.version,files});
+      return {...value,...saved};
+    },
     async submit(pid,files,explanation,idempotencyKey,eid,history=[]) {
       return upsert(state.submissions,await request('/submissions','POST',{problem_version_id:reference(pid,eid),
         files,explanation,exam_id:eid,ai_history:history},{'Idempotency-Key':idempotencyKey}));

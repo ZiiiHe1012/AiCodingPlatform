@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from backend import evaluation
@@ -7,6 +8,29 @@ from test.support import ApiTestCase
 
 
 class ClassroomTests(ApiTestCase):
+    def test_countdown_starts_at_publication_even_for_old_drafts(self):
+        student, _ = self.student("exam_learner")
+        room = self.request(self.teacher, "POST", "/classes", data={"name": "课堂短测"}, status=201)
+        self.request(student, "POST", "/classes/join", data={"code": room["code"]})
+        spec = {"title": "随堂测验", "classId": room["id"], "problemIds": ["E1002"], "weights": [100]}
+        for minutes in (0, True, 1.5, 1441):
+            self.request(self.teacher, "POST", "/exams", data={**spec, "durationMinutes": minutes}, status=422)
+        draft = self.request(self.teacher, "POST", "/exams", data={**spec, "durationMinutes": 5}, status=201)
+        url = "/exams/" + draft["id"]
+        later = datetime.now(timezone.utc) + timedelta(days=14)
+        with patch("backend.exams.now", return_value=later.isoformat(timespec="milliseconds")):
+            paper = self.request(self.teacher, "POST", url + "/publish", data={})
+            self.assertEqual(paper["status"], "进行中")
+            self.assertEqual(paper["start"], later.isoformat(timespec="milliseconds"))
+            self.assertEqual(paper["end"], (later + timedelta(minutes=5)).isoformat(timespec="milliseconds"))
+            self.assertEqual(self.request(student, "GET", url + "/clock")["deadline"], paper["end"])
+            self.request(self.teacher, "POST", url + "/publish", data={}, status=409)
+        scheduled = self.request(self.teacher, "POST", "/exams", data={**spec, "durationMinutes": 5}, status=201)
+        fixed = self.request(self.teacher, "PATCH", "/exams/" + scheduled["id"], data={
+            "durationMinutes": None, "start": later.isoformat(), "end": (later + timedelta(hours=1)).isoformat()})
+        self.assertIsNone(fixed.get("durationMinutes"))
+        self.assertEqual(fixed["start"], later.isoformat(timespec="milliseconds"))
+
     def test_learner_sees_effective_model_only_and_no_connection_details(self):
         student, _ = self.student("ai_learner")
         admin = self.login_builtin("builtin-admin")
@@ -15,6 +39,12 @@ class ClassroomTests(ApiTestCase):
         self.request(student, "GET", "/settings/ai", status=403)
         self.assertEqual(self.request(student, "GET", "/settings/ai/status"),
                          {"model": "course-model", "strength": "high", "available": False, "max_steps": None})
+        usage = self.request(student, "GET", "/ai/usage?scope=practice-E1002")
+        self.assertEqual((usage["model"], usage["available"]), ("course-model", False))
+        self.assertTrue({"url", "key", "api_key", "daily_call_limit"}.isdisjoint(usage))
+        self.request(admin, "PUT", "/settings/ai", data={"url": "https://example.invalid/chat",
+                     "name": "course-model", "daily_call_limit": None})
+        self.assertTrue(self.request(student, "GET", "/ai/usage?scope=practice-E1002")["available"])
 
     def test_pending_practice_limit_allows_a_retry_of_an_accepted_submission(self):
         student, _ = self.student("repeat_practice")

@@ -1,0 +1,62 @@
+{
+  "title": "Django · 合并迁移中的复合约束变更",
+  "repository": "django/django",
+  "entryFile": "django/db/migrations/operations/models.py",
+  "duration": 180,
+  "tags": [
+    "SWE-bench Verified",
+    "原仓实战",
+    "人工研判",
+    "迁移优化",
+    "依赖顺序"
+  ],
+  "description": "多次变更复合唯一约束和联合索引时，迁移优化器保留了可以抵消的中间操作。",
+  "requirements": [
+    "减少独立的重复操作，同时保留字段删除、改名等存在先后依赖的操作。",
+    "用两条只相差一次字段改名的迁移链说明优化边界，比较迁移前后的最终状态。",
+    "提交一个能区分修复前后行为的回归测试，记录失败位置与验证结果。"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "scenario": "同一模型交替调整联合索引和唯一约束",
+      "expected": "可以安全合并的变更只保留必要操作。"
+    },
+    {
+      "id": "AC-2",
+      "scenario": "中间删除或改名了参与约束的字段",
+      "expected": "保留必要顺序，最终字段和约束与原迁移等价。"
+    },
+    {
+      "id": "AC-3",
+      "scenario": "独立验证与教师复核",
+      "expected": "用两条只相差一次字段改名的迁移链说明优化边界，比较迁移前后的最终状态。"
+    }
+  ],
+  "source": "SWE-bench Verified · django__django-15268 · 固定提交 0ab58c120939093fea90822f376e1866fc714d1f",
+  "benchmark": {
+    "repo": "django/django",
+    "pullRequest": 15268,
+    "instanceId": "django__django-15268",
+    "baseCommit": "0ab58c120939093fea90822f376e1866fc714d1f",
+    "difficulty": "1-4 hours",
+    "row": 183,
+    "license": "BSD-3-Clause"
+  },
+  "stack": "Python / Django",
+  "commands": {
+    "setup": "",
+    "test": "python tests/runtests.py --parallel=1 --verbosity=1 migrations.test_autodetector.AutodetectorTests.test_foo_together_ordering migrations.test_autodetector.AutodetectorTests.test_remove_field_and_foo_together migrations.test_autodetector.AutodetectorTests.test_rename_field_and_foo_together migrations.test_autodetector.AutodetectorTests.test_add_model_order_with_respect_to_index_foo_together candidate",
+    "start": ""
+  },
+  "constraints": [
+    "保持上游公开接口及原有测试行为。",
+    "在现有源码中完成修复，在tests/candidate/tests.py补充回归测试。"
+  ],
+  "evaluation": {
+    "timeout": 75,
+    "memory": 768,
+    "network": "禁用"
+  },
+  "codeLines": 10681
+}

@@ -63,8 +63,9 @@ onMounted(async () => {
     draftId.value = paper.id;
     title.value = paper.title;
     classId.value = rooms.find(c => c.id === paper.classId)?.id || "";
-    range.value = [new Date(paper.start), new Date(paper.end)];
-    immediate.value = Date.parse(paper.start) <= Date.now();
+    immediate.value = !!paper.durationMinutes;
+    if (paper.durationMinutes) duration.value = paper.durationMinutes;
+    else range.value = [new Date(paper.start), new Date(paper.end)];
     limitRoster.value = !!paper.selectedParticipants;
     selectedStudents.value = paper.selectedParticipants || [];
     selection.value = paper.problemIds.filter(id => state.problems.some(p => p.id === id));
@@ -136,14 +137,16 @@ function next() {
     if (!personal.value && limitRoster.value && !selectedStudents.value.length)
       return ElMessage.warning("请选择参加考试的学生");
     if (
-      !personal.value &&
+      !personal.value && !immediate.value &&
       (!range.value?.[0] || !range.value[1] ||
         range.value[1].getTime() <= Date.now() ||
-        (!immediate.value && range.value[1] <= range.value[0]))
+        range.value[1] <= range.value[0])
     )
       return ElMessage.warning("请选择未来有效的起止时间");
-    if (duration.value < 1 || duration.value > 300)
-      return ElMessage.warning("模拟时长须为 1–300 分钟");
+    const maxMinutes = personal.value ? 300 : 1440;
+    if ((personal.value || immediate.value) &&
+        (!Number.isInteger(duration.value) || duration.value < 1 || duration.value > maxMinutes))
+      return ElMessage.warning(`时长须为 1–${maxMinutes} 分钟的整数`);
   }
   if (
     step.value === 1 &&
@@ -161,8 +164,8 @@ async function publish(asDraft = false) {
   busy.value = true;
   try {
     const start = personal.value || immediate.value ? new Date() : range.value[0],
-      end = personal.value
-        ? new Date(Date.now() + duration.value * 60000)
+      end = personal.value || immediate.value
+        ? new Date(start.getTime() + duration.value * 60000)
         : range.value[1];
     const exam: Exam = {
       id: "exam-" + Date.now(),
@@ -172,6 +175,7 @@ async function publish(asDraft = false) {
         : state.classes.find((c) => c.id === classId.value)!.name,
       start: start.toISOString(),
       end: end.toISOString(),
+      durationMinutes: !personal.value && immediate.value ? duration.value : null,
       status: personal.value ? "进行中" : asDraft ? "草稿" : "已发布",
       classId: personal.value ? undefined : classId.value,
       problemIds: [...selection.value],
@@ -253,15 +257,14 @@ async function publish(asDraft = false) {
             </el-select>
           </el-form-item><el-form-item v-if="!personal" label="考试时间（北京时间） *"
             ><el-checkbox v-model="immediate">发布后立即开始</el-checkbox>
-            <el-date-picker v-if="immediate" v-model="range[1]" :clearable="false" type="datetime" placeholder="截止时间" />
-            <el-date-picker v-else
+            <el-date-picker v-if="!immediate"
               v-model="range"
               :clearable="false" type="datetimerange"
               start-placeholder="开始时间"
               end-placeholder="截止时间"
               format="YYYY-MM-DD HH:mm" /></el-form-item
-          ><el-form-item v-else label="模拟时长（分钟）"
-            ><el-input-number v-model="duration" :min="1" :max="300" :step="15"
+          ><el-form-item v-if="personal || immediate" :label="personal ? '模拟时长（分钟）' : '考试时长（分钟）'"
+            ><el-input-number v-model="duration" :min="1" :max="personal ? 300 : 1440" :step="personal ? 15 : 5" :precision="0"
           /></el-form-item> </el-form
       ></template>
       <template v-if="step === 1"
@@ -411,7 +414,8 @@ async function publish(asDraft = false) {
             }}
           </p>
           <p v-if="!personal">
-            {{ immediate ? "立即开考" : formatTime(range[0].toISOString()) }} — {{ formatTime(range[1].toISOString()) }}
+            <template v-if="immediate">发布后立即开始 · {{ duration }} 分钟</template>
+            <template v-else>{{ formatTime(range[0].toISOString()) }} — {{ formatTime(range[1].toISOString()) }}</template>
             · {{ limitRoster ? selectedStudents.length : classroom?.members.length }} 人
           </p>
           <p v-else>{{ duration }} 分钟</p>

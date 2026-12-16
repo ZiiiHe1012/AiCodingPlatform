@@ -112,9 +112,12 @@ def daily_call_limit(conn=None):
 def public_options():
     options = model_options()
     usage = db().execute("SELECT attempts FROM model_daily_usage WHERE utc_day=date('now')").fetchone()
+    calls = usage[0] if usage else 0
+    limit = daily_call_limit(db())
+    configured = bool(options["url"] and options["name"])
     return {"url": options["url"], "name": options["name"],
-            "daily_call_limit": daily_call_limit(db()), "daily_calls_used": usage[0] if usage else 0,
-            "key_configured": bool(options["key"]), "configured": bool(options["url"] and options["name"])}
+            "daily_call_limit": limit, "daily_calls_used": calls, "key_configured": bool(options["key"]),
+            "configured": configured, "available": configured and (limit is None or calls < limit)}
 
 
 def clean_text(value, maximum, label):
@@ -151,9 +154,8 @@ def page():
 @bp.get("/api/v1/settings/ai/status")
 def classroom_ai():
     settings = public_options()
-    limit = settings["daily_call_limit"]
     return ok({"model": settings["name"], "strength": agent_strength(), "max_steps": agent_max_steps(),
-               "available": settings["configured"] and (limit is None or settings["daily_calls_used"] < limit)})
+               "available": settings["available"]})
 
 
 @bp.route("/api/v1/settings/ai", methods=["GET", "PUT"])

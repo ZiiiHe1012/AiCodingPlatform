@@ -33,7 +33,7 @@ class FullCheckTests(ApiTestCase):
         self.assertEqual(self.request(admin, "GET", "/admin/tasks")["queued_by_kind"]["full_check"], 0)
 
     @skipUnless(os.getenv("CODELAB_VERIFY_UPSTREAM"), "Requires the trusted grading image")
-    def test_both_original_checkouts_run_red_then_green(self):
+    def test_all_original_checkouts_run_red_then_green(self):
         student, _ = self.student("full_check_originals")
         for problem, _, reference in curriculum.projects():
             if not curriculum.full_check_command(problem["id"]):

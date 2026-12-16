@@ -13,7 +13,7 @@ from .student_runner import RunnerUnavailable
 
 bp = Blueprint("local_runner", __name__)
 DEVICE_ENDPOINTS = {"local_runner.connect", "local_runner.poll", "local_runner.result"}
-DEFAULT_IMAGE = "ghcr.io/ziiihe1012/aicodingplatform/runner:4"
+DEFAULT_IMAGE = "ghcr.io/ziiihe1012/aicodingplatform/runner:5"
 OFFLINE = "本机运行器未连接，请在个人沙箱中配对并启动运行器。"
 HEARTBEAT = 20
 
@@ -70,7 +70,7 @@ def connect():
     data = body()
     code = string(data.get("code"), "配对码", 80)
     protocol = data.get("protocol", 3)
-    if type(protocol) is not int or protocol not in (3, 4):
+    if type(protocol) is not int or protocol not in (3, 4, 5):
         fail(422, "运行器协议不兼容，请重新下载本机运行器。")
     conn = db()
     conn.execute("BEGIN IMMEDIATE")
@@ -118,8 +118,8 @@ def enqueue(workspace, payload, run_id=None, *, browser_job=None):
         device, note = device_state(workspace["user_id"])
         if not device:
             raise RunnerUnavailable(note)
-        if "problem_id" in payload and device["protocol"] < 4:
-            raise RunnerUnavailable("本题需要 v4 本机运行器，请重新下载并配对。")
+        if "problem_id" in payload and device["protocol"] < 5:
+            raise RunnerUnavailable("本题需要v5本机运行器，请重新下载并配对。")
         target = device["token"]
     conn = db()
     outstanding = conn.execute("SELECT count(*) FROM local_tasks WHERE device=? AND expires>? AND result IS NULL",

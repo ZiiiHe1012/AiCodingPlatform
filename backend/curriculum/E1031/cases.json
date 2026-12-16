@@ -1,0 +1,49 @@
+[
+  {
+    "dimension": "D1",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "--tb=short",
+        "--disable-warnings",
+        "sympy/printing/pretty/tests/test_pretty.py::test_MatrixElement_printing",
+        "sympy/printing/tests/test_ccode.py::test_MatrixElement_printing",
+        "sympy/printing/tests/test_fcode.py::test_MatrixElement_printing",
+        "sympy/printing/tests/test_jscode.py::test_MatrixElement_printing",
+        "sympy/printing/tests/test_julia.py::test_MatrixElement_printing",
+        "sympy/printing/tests/test_latex.py::test_MatrixElement_printing",
+        "sympy/printing/tests/test_octave.py::test_MatrixElement_printing",
+        "sympy/printing/tests/test_rcode.py::test_MatrixElement_printing",
+        "sympy/printing/tests/test_str.py::test_MatrixElement_printing",
+        "sympy/printing/pretty/tests/test_pretty.py::test_MatrixSymbol_printing",
+        "sympy/printing/tests/test_latex.py::test_MatrixSymbol_printing",
+        "sympy/printing/tests/test_str.py::test_MatrixSymbol_printing"
+      ]
+    ],
+    "expected": 0
+  },
+  {
+    "dimension": "D2",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "--tb=short",
+        "--disable-warnings",
+        "sympy/printing/pretty/tests/test_pretty.py::test_pretty_unicode_str",
+        "sympy/printing/pretty/tests/test_pretty.py::test_pretty_ordering",
+        "sympy/printing/pretty/tests/test_pretty.py::test_negative_fractions"
+      ]
+    ],
+    "expected": 0
+  }
+]

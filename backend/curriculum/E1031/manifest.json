@@ -1,0 +1,62 @@
+{
+  "title": "SymPy · 矩阵差在多种输出中的符号一致性",
+  "repository": "sympy/sympy",
+  "entryFile": "sympy/printing/latex.py",
+  "duration": 180,
+  "tags": [
+    "SWE-bench Verified",
+    "原仓实战",
+    "人工研判",
+    "表达式排版",
+    "优先级"
+  ],
+  "description": "相减的两个矩阵符号被输出为加上一个负倍数。需要统一文本、二维排版和LaTeX的表示。",
+  "requirements": [
+    "识别可提取的负号，保留括号、乘法顺序和矩阵元素访问的优先级。",
+    "同时构造负系数乘积和嵌套减法，说明在字符串上替换负号会产生哪种误判。",
+    "提交一个能区分修复前后行为的回归测试，记录失败位置与验证结果。"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "scenario": "两个矩阵符号相减",
+      "expected": "各输出端均显示减法，不产生冗余的负一系数。"
+    },
+    {
+      "id": "AC-2",
+      "scenario": "含负号的复合矩阵或元素参与表达式",
+      "expected": "括号和优先级正确，标量打印不受影响。"
+    },
+    {
+      "id": "AC-3",
+      "scenario": "独立验证与教师复核",
+      "expected": "同时构造负系数乘积和嵌套减法，说明在字符串上替换负号会产生哪种误判。"
+    }
+  ],
+  "source": "SWE-bench Verified · sympy__sympy-14248 · 固定提交 9986b38181cdd556a3f3411e553864f11912244e",
+  "benchmark": {
+    "repo": "sympy/sympy",
+    "pullRequest": 14248,
+    "instanceId": "sympy__sympy-14248",
+    "baseCommit": "9986b38181cdd556a3f3411e553864f11912244e",
+    "difficulty": "1-4 hours",
+    "row": 443,
+    "license": "BSD-3-Clause"
+  },
+  "stack": "Python / SymPy",
+  "commands": {
+    "setup": "",
+    "test": "python -m pytest -q --tb=short --disable-warnings sympy/printing/pretty/tests/test_pretty.py::test_MatrixElement_printing sympy/printing/tests/test_ccode.py::test_MatrixElement_printing sympy/printing/tests/test_fcode.py::test_MatrixElement_printing sympy/printing/tests/test_jscode.py::test_MatrixElement_printing sympy/printing/tests/test_julia.py::test_MatrixElement_printing sympy/printing/tests/test_latex.py::test_MatrixElement_printing sympy/printing/tests/test_octave.py::test_MatrixElement_printing sympy/printing/tests/test_rcode.py::test_MatrixElement_printing sympy/printing/tests/test_str.py::test_MatrixElement_printing sympy/printing/pretty/tests/test_pretty.py::test_MatrixSymbol_printing sympy/printing/tests/test_latex.py::test_MatrixSymbol_printing sympy/printing/tests/test_str.py::test_MatrixSymbol_printing sympy/printing/pretty/tests/test_pretty.py::test_pretty_ascii_str tests/test_candidate.py",
+    "start": ""
+  },
+  "constraints": [
+    "保持上游公开接口及原有测试行为。",
+    "在现有源码中完成修复，在tests/test_candidate.py补充回归测试。"
+  ],
+  "evaluation": {
+    "timeout": 75,
+    "memory": 768,
+    "network": "禁用"
+  },
+  "codeLines": 10666
+}

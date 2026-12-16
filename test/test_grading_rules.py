@@ -66,3 +66,29 @@ class RubricTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             grading.validate_rubric({"dimensions": self.rows}, self.project, self.weights,
                                     require_criteria=True)
+
+    def test_large_upstream_review_preserves_line_numbers_and_deleted_lines(self):
+        prefix = "".join(f"item_{i} = {i}\n" for i in range(14000))
+        before = prefix + "return 1\nobsolete = 3\n"
+        after = prefix + "return 2 * n\n"
+        initial = {"main.py": before, "other.py": prefix}
+        final = {"main.py": after, "other.py": prefix, "tests/test_more.py": "assert double(0) == 0"}
+        snapshot = {"problemSnapshot": {"id": "E1026", "files": initial, "weights": self.weights}, "files": final}
+        for row in self.rows:
+            row["evidence"][0]["line"] = 14001
+        with patch.object(grading.model_client, "chat", return_value=({"dimensions": self.rows}, 100)) as chat:
+            scored = grading.review_project(snapshot, [], [], lambda: None, "test", "grade")
+        self.assertEqual(len(scored), 4)
+        prompt = json.loads(chat.call_args.args[0][1]["content"])
+        self.assertNotIn("other.py", prompt["files"])
+        self.assertIn("14001 | return 2 * n", prompt["files"]["main.py"])
+        self.assertIn("obsolete = 3", prompt["baseline_for_changed_or_deleted_files"]["main.py"])
+        self.assertIn("assert double(0)", prompt["files"]["tests/test_more.py"])
+        self.assertLess(len(prompt["files"]["main.py"]), 1000)
+
+    def test_large_rewrites_are_not_silently_truncated(self):
+        snapshot = {"problemSnapshot": {"id": "E1026", "files": {}, "weights": self.weights},
+                    "files": {"new.py": "X" * (grading.MAX_CONTEXT_BYTES + 10)}}
+        with patch.object(grading.model_client, "chat") as chat, self.assertRaisesRegex(ValueError, "人工评阅"):
+            grading.review_project(snapshot, [], [], lambda: None, "test", "grade")
+        chat.assert_not_called()

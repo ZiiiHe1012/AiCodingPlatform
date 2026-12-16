@@ -1,0 +1,62 @@
+{
+  "title": "xarray · 重置多重索引后的坐标一致性",
+  "repository": "pydata/xarray",
+  "entryFile": "xarray/core/dataset.py",
+  "duration": 300,
+  "tags": [
+    "SWE-bench Verified",
+    "原仓实战",
+    "人工研判",
+    "多重索引",
+    "数据模型"
+  ],
+  "description": "重置多重索引后，Dataset可能保留已经不存在的坐标名，导致数据变量计数、访问或后续分组异常。",
+  "requirements": [
+    "处理整体和局部重置、丢弃与转换两种策略，同步Dataset和DataArray的索引、坐标及变量。",
+    "构造带两个命名层级和附加坐标的数据集，比较部分重置、完全重置以及后续分组的行为。",
+    "提交一个能区分修复前后行为的回归测试，记录失败位置与验证结果。"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "scenario": "只重置多重索引中的一层",
+      "expected": "保留其余层级和维度，所有坐标都有对应变量。"
+    },
+    {
+      "id": "AC-2",
+      "scenario": "切换drop并在DataArray中重复操作",
+      "expected": "坐标与数据变量计数一致，原数据不变。"
+    },
+    {
+      "id": "AC-3",
+      "scenario": "独立验证与教师复核",
+      "expected": "构造带两个命名层级和附加坐标的数据集，比较部分重置、完全重置以及后续分组的行为。"
+    }
+  ],
+  "source": "SWE-bench Verified · pydata__xarray-6992 · 固定提交 45c0a114e2b7b27b83c9618bc05b36afac82183c",
+  "benchmark": {
+    "repo": "pydata/xarray",
+    "pullRequest": 6992,
+    "instanceId": "pydata__xarray-6992",
+    "baseCommit": "45c0a114e2b7b27b83c9618bc05b36afac82183c",
+    "difficulty": ">4 hours",
+    "row": 316,
+    "license": "Apache-2.0"
+  },
+  "stack": "Python / xarray",
+  "commands": {
+    "setup": "",
+    "test": "python -m pytest -q --tb=short --disable-warnings xarray/tests/test_dataarray.py::TestDataArray::test_reset_index xarray/tests/test_dataset.py::TestDataset::test_reset_index xarray/tests/test_dataset.py::TestDataset::test_reset_index_drop_dims 'xarray/tests/test_dataset.py::TestDataset::test_reset_index_drop_convert[foo-False-dropped0-converted0-renamed0]' 'xarray/tests/test_dataset.py::TestDataset::test_reset_index_drop_convert[foo-True-dropped1-converted1-renamed1]' 'xarray/tests/test_dataset.py::TestDataset::test_reset_index_drop_convert[x-False-dropped2-converted2-renamed2]' 'xarray/tests/test_dataset.py::TestDataset::test_reset_index_drop_convert[x-True-dropped3-converted3-renamed3]' 'xarray/tests/test_dataset.py::TestDataset::test_reset_index_drop_convert[arg4-False-dropped4-converted4-renamed4]' 'xarray/tests/test_dataset.py::TestDataset::test_reset_index_drop_convert[arg5-True-dropped5-converted5-renamed5]' 'xarray/tests/test_dataset.py::TestDataset::test_reset_index_drop_convert[arg6-False-dropped6-converted6-renamed6]' 'xarray/tests/test_dataset.py::TestDataset::test_reset_index_drop_convert[arg7-True-dropped7-converted7-renamed7]' xarray/tests/test_groupby.py::test_groupby_drops_nans xarray/tests/test_dataarray.py::TestDataArray::test_repr_multiindex tests/test_candidate.py",
+    "start": ""
+  },
+  "constraints": [
+    "保持上游公开接口及原有测试行为。",
+    "在现有源码中完成修复，在tests/test_candidate.py补充回归测试。"
+  ],
+  "evaluation": {
+    "timeout": 75,
+    "memory": 768,
+    "network": "禁用"
+  },
+  "codeLines": 10537
+}

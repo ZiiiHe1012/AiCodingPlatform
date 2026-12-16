@@ -1,0 +1,62 @@
+{
+  "title": "Sphinx · C++用户定义字面量的解析与显示",
+  "repository": "sphinx-doc/sphinx",
+  "entryFile": "sphinx/domains/cpp.py",
+  "duration": 300,
+  "tags": [
+    "SWE-bench Verified",
+    "原仓实战",
+    "人工研判",
+    "语法解析",
+    "语法树"
+  ],
+  "description": "文档中的C++表达式含有带单位后缀的数值或字符串，解析器会中途停止，导致签名显示不完整。",
+  "requirements": [
+    "处理字面量和后缀的边界、语法树构建与输出，兼容已有C和C++表达式。",
+    "比较合法后缀、普通数值后缀和分隔开的标识符，说明何时应拒绝输入。",
+    "提交一个能区分修复前后行为的回归测试，记录失败位置与验证结果。"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "scenario": "浮点、整数、字符或字符串带用户定义后缀",
+      "expected": "解析能完整消费合法表达式，后缀在输出中保留。"
+    },
+    {
+      "id": "AC-2",
+      "scenario": "字面量参与更大的组合表达式",
+      "expected": "普通标识符不会被误吞，旧有表达式仍可往返。"
+    },
+    {
+      "id": "AC-3",
+      "scenario": "独立验证与教师复核",
+      "expected": "比较合法后缀、普通数值后缀和分隔开的标识符，说明何时应拒绝输入。"
+    }
+  ],
+  "source": "SWE-bench Verified · sphinx-doc__sphinx-7590 · 固定提交 2e506c5ab457cba743bb47eb5b8c8eb9dd51d23d",
+  "benchmark": {
+    "repo": "sphinx-doc/sphinx",
+    "pullRequest": 7590,
+    "instanceId": "sphinx-doc__sphinx-7590",
+    "baseCommit": "2e506c5ab457cba743bb47eb5b8c8eb9dd51d23d",
+    "difficulty": ">4 hours",
+    "row": 392,
+    "license": "BSD-2-Clause"
+  },
+  "stack": "Python / Sphinx",
+  "commands": {
+    "setup": "",
+    "test": "python -m pytest -q --tb=short --disable-warnings tests/test_domain_cpp.py::test_expressions tests/test_domain_cpp.py::test_fundamental_types tests/test_candidate.py",
+    "start": ""
+  },
+  "constraints": [
+    "保持上游公开接口及原有测试行为。",
+    "在现有源码中完成修复，在tests/test_candidate.py补充回归测试。"
+  ],
+  "evaluation": {
+    "timeout": 75,
+    "memory": 768,
+    "network": "禁用"
+  },
+  "codeLines": 10010
+}

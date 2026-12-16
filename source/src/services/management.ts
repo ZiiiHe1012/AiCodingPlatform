@@ -21,6 +21,7 @@ export function showError(error: unknown) {
 export interface FinalSubmission {
   id: string;
   problemId: string;
+  title?: string | null;
   status: string;
   version: number;
   scores: number[] | null;

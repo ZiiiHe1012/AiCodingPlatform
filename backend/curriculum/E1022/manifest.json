@@ -1,0 +1,62 @@
+{
+  "title": "Django · 异步请求链中的响应传递",
+  "repository": "django/django",
+  "entryFile": "django/middleware/cache.py",
+  "duration": 180,
+  "tags": [
+    "SWE-bench Verified",
+    "原仓实战",
+    "人工研判",
+    "ASGI",
+    "中间件"
+  ],
+  "description": "异步请求经过缓存、会话或安全中间件时，响应钩子可能拿到尚未等待的协程。",
+  "requirements": [
+    "让同步和异步处理链都把真正的响应交给响应钩子，保留短路和异常行为。",
+    "记录混合中间件的调用顺序，解释同步适配层与异步边界放在哪里。",
+    "提交一个能区分修复前后行为的回归测试，记录失败位置与验证结果。"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "scenario": "异步视图通过会话、缓存或安全中间件",
+      "expected": "响应钩子收到HTTP响应且只执行一次。"
+    },
+    {
+      "id": "AC-2",
+      "scenario": "同步视图或中间件提前返回",
+      "expected": "请求不会重复执行，兼容行为保留。"
+    },
+    {
+      "id": "AC-3",
+      "scenario": "独立验证与教师复核",
+      "expected": "记录混合中间件的调用顺序，解释同步适配层与异步边界放在哪里。"
+    }
+  ],
+  "source": "SWE-bench Verified · django__django-13344 · 固定提交 e39e727ded673e74016b5d3658d23cbe20234d11",
+  "benchmark": {
+    "repo": "django/django",
+    "pullRequest": 13344,
+    "instanceId": "django__django-13344",
+    "baseCommit": "e39e727ded673e74016b5d3658d23cbe20234d11",
+    "difficulty": "1-4 hours",
+    "row": 108,
+    "license": "BSD-3-Clause"
+  },
+  "stack": "Python / Django",
+  "commands": {
+    "setup": "",
+    "test": "python tests/runtests.py --parallel=1 --verbosity=1 deprecation.test_middleware_mixin.MiddlewareMixinTests.test_coroutine deprecation.test_middleware_mixin.MiddlewareMixinTests.test_deprecation cache.tests.PrefixedCacheUtils.test_cache_key_varies_by_url candidate",
+    "start": ""
+  },
+  "constraints": [
+    "保持上游公开接口及原有测试行为。",
+    "在现有源码中完成修复，在tests/candidate/tests.py补充回归测试。"
+  ],
+  "evaluation": {
+    "timeout": 75,
+    "memory": 768,
+    "network": "禁用"
+  },
+  "codeLines": 10116
+}

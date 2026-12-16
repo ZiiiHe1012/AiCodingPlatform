@@ -1,0 +1,62 @@
+{
+  "title": "Django · 按父对象预取前几条关联记录",
+  "repository": "django/django",
+  "entryFile": "django/db/models/fields/related_descriptors.py",
+  "duration": 180,
+  "tags": [
+    "SWE-bench Verified",
+    "原仓实战",
+    "人工研判",
+    "预取查询",
+    "窗口函数"
+  ],
+  "description": "需要批量展示每位作者最近的两本书。给Prefetch传入已切片的查询会报错，直接对全部记录切片又会让部分作者没有结果。",
+  "requirements": [
+    "分别处理反向外键和双向多对多关系，保留每组的排序、起点和上限，避免逐父对象查询。",
+    "用数据量不均的两个分组比较全局截断与分组截断，说明数据库能力受限时怎样处理。",
+    "提交一个能区分修复前后行为的回归测试，记录失败位置与验证结果。"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "scenario": "同一批父对象分别取排序后的指定区间",
+      "expected": "每组只得到自己的区间，不串组且不遗漏短组。"
+    },
+    {
+      "id": "AC-2",
+      "scenario": "反转排序或切换关联方向",
+      "expected": "排序按组生效，不带切片的预取保持原状。"
+    },
+    {
+      "id": "AC-3",
+      "scenario": "独立验证与教师复核",
+      "expected": "用数据量不均的两个分组比较全局截断与分组截断，说明数据库能力受限时怎样处理。"
+    }
+  ],
+  "source": "SWE-bench Verified · django__django-15957 · 固定提交 f387d024fc75569d2a4a338bfda76cc2f328f627",
+  "benchmark": {
+    "repo": "django/django",
+    "pullRequest": 15957,
+    "instanceId": "django__django-15957",
+    "baseCommit": "f387d024fc75569d2a4a338bfda76cc2f328f627",
+    "difficulty": "1-4 hours",
+    "row": 211,
+    "license": "BSD-3-Clause"
+  },
+  "stack": "Python / Django",
+  "commands": {
+    "setup": "",
+    "test": "python tests/runtests.py --parallel=1 --verbosity=1 prefetch_related.tests.PrefetchLimitTests.test_foreignkey_reverse prefetch_related.tests.PrefetchLimitTests.test_m2m_forward prefetch_related.tests.PrefetchLimitTests.test_m2m_reverse prefetch_related.tests.PrefetchLimitTests.test_reverse_ordering prefetch_related.tests.DefaultManagerTests.test_m2m_then_m2m candidate",
+    "start": ""
+  },
+  "constraints": [
+    "保持上游公开接口及原有测试行为。",
+    "在现有源码中完成修复，在tests/candidate/tests.py补充回归测试。"
+  ],
+  "evaluation": {
+    "timeout": 75,
+    "memory": 768,
+    "network": "禁用"
+  },
+  "codeLines": 11278
+}

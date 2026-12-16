@@ -1,0 +1,62 @@
+{
+  "title": "Django · 合并查询时的别名冲突",
+  "repository": "django/django",
+  "entryFile": "django/db/models/sql/query.py",
+  "duration": 180,
+  "tags": [
+    "SWE-bench Verified",
+    "原仓实战",
+    "人工研判",
+    "查询合并",
+    "别名重写"
+  ],
+  "description": "复杂关联查询通过逻辑运算组合时，旧别名和目标别名可能重叠，引发断言失败或错误引用。",
+  "requirements": [
+    "跟踪连接、过滤条件与子查询里对别名的引用，保证重命名后仍指向对应的表。",
+    "用左右表连接顺序不同的查询复现冲突，并说明为何仅删除断言不够。",
+    "提交一个能区分修复前后行为的回归测试，记录失败位置与验证结果。"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "scenario": "合并具有重叠中间别名的查询",
+      "expected": "不触发断言，结果与逻辑条件一致。"
+    },
+    {
+      "id": "AC-2",
+      "scenario": "交换左右查询再复用原对象",
+      "expected": "不污染原查询，不破坏已有连接与筛选。"
+    },
+    {
+      "id": "AC-3",
+      "scenario": "独立验证与教师复核",
+      "expected": "用左右表连接顺序不同的查询复现冲突，并说明为何仅删除断言不够。"
+    }
+  ],
+  "source": "SWE-bench Verified · django__django-15128 · 固定提交 cb383753c0e0eb52306e1024d32a782549c27e61",
+  "benchmark": {
+    "repo": "django/django",
+    "pullRequest": 15128,
+    "instanceId": "django__django-15128",
+    "baseCommit": "cb383753c0e0eb52306e1024d32a782549c27e61",
+    "difficulty": "1-4 hours",
+    "row": 180,
+    "license": "BSD-3-Clause"
+  },
+  "stack": "Python / Django",
+  "commands": {
+    "setup": "",
+    "test": "python tests/runtests.py --parallel=1 --verbosity=1 queries.tests.QuerySetBitwiseOperationTests.test_conflicting_aliases_during_combine queries.tests.QuerySetExceptionTests.test_invalid_order_by_raw_column_alias candidate",
+    "start": ""
+  },
+  "constraints": [
+    "保持上游公开接口及原有测试行为。",
+    "在现有源码中完成修复，在tests/candidate/tests.py补充回归测试。"
+  ],
+  "evaluation": {
+    "timeout": 75,
+    "memory": 768,
+    "network": "禁用"
+  },
+  "codeLines": 11177
+}

@@ -1,6 +1,6 @@
 # AiCodingPlatform
 
-教师在网页发布工程题、设定AI辅助强度并复核成绩。学生打开答题网页，浏览器在本机执行普通题的公开测试、终端命令和网页预览。Flask保存草稿、接入模型并组织评分，正式交卷的隐藏用例在教师端的独立容器中重跑。
+教师在网页发布工程题、设定AI辅助强度并复核成绩。学生在网页打开独立的代码工作区，点击「完整验证」即可在教师端的隔离环境运行原仓测试。Flask保存草稿、接入模型并组织评分，正式交卷的隐藏用例在教师端的独立容器中重跑。
 
 ## 教师启动平台
 
@@ -16,28 +16,47 @@ python -m pip install -r requirements.txt
 python -m flask --app app serve
 ```
 
-在本机打开 http://127.0.0.1:4173 。交付包已含前端构建结果。教师端的Docker用于正式评分和原仓题完整验证，在同一台机器上运行 `docker build -t codelab-runner:4 backend/runner`。已使用本项目Lima实例的Mac需先执行 `limactl start codelab-exam`，再在启动Flask的终端执行 `export DOCKER_HOST="unix://$HOME/.lima/codelab-exam/sock/docker.sock"`。使用Docker Desktop的电脑直接使用其Linux容器引擎。
+在本机打开 http://127.0.0.1:4173 。交付包已含前端构建结果。教师端的Docker用于正式评分和原仓题完整验证，在同一台机器上运行 `docker build -t codelab-runner:5 backend/runner`。已使用本项目Lima实例的Mac需先执行 `limactl start codelab-exam`，再在启动Flask的终端执行 `export DOCKER_HOST="unix://$HOME/.lima/codelab-exam/sock/docker.sock"`。使用Docker Desktop的电脑直接使用其Linux容器引擎。
 
 ### 从旧版服务端个人容器升级
 
 先停止同一数据库的所有旧版 `serve` 和 `worker` 进程，再启动新版。旧版创建的考试容器带有 `io.codelab.workspace` 标签，以 `/bin/sleep 8h` 运行。Docker 正常运行时，容器自启动起满八小时退出，由 `--rm` 自动回收。管理员可在原服务端执行 `docker ps --filter label=io.codelab.workspace` 查看剩余容器。
 
+## 教师发布考试
+
+先在「我的班级」创建班级，邀请学生加入。进入「创建班级考试」，选择班级、题目和权重，设置本场AI强度和额度。定时考试使用固定的起止时间。选择「发布后立即开始」时按分钟设置时长，保存草稿不会开始计时，服务器从确认发布时起计算截止时间。
+
+考试详情显示在线、已保存和已交卷的学生。截止后进入「成绩与复核」，处理待复核项目后发布成绩。学生在「学习记录」查看六维报告。
+
 ## 学生打开答题网页
 
 1. 用桌面Chrome或Edge打开教师提供的网址，登录并选择题目，或在考试详情点「进入考试」。答题工作台会在独立大窗口打开，原页面仍保留。本机演示使用上面的回环地址；多台电脑上课时使用课堂网站的HTTPS地址。
-2. 修改代码后点「检查项目」。普通Python题通过Pyodide运行真正的pytest；内置Node.js、TypeScript和Vue题在浏览器中执行公开用例。运行所需的课程资源随网站交付，浏览器首次运行时自动加载。
-3. 点「个人沙箱」打开命令终端。按Enter执行命令，用上下方向键查看历史命令，输入 `cls` 清屏。有网页入口的题可以点「构建网页预览」打开另一个大窗口，直接点击和输入；改动后点「重新构建」。浏览器阻止弹窗时，终端和预览会在当前页面全屏显示。练习页另有「启动Vite服务」，使用联网的WebContainers工具链安装项目依赖并运行Vite；内置题的常规预览与测试只从课堂站点加载资源。考试页使用离线课程工具。草稿照常同步到Flask。
-4. 标有「原仓实战」的两道题依赖固定的Linux版本。点「完整验证」才将当前代码排入教师端队列，运行该题的公开测试。浏览器返回的日志只用于调试；正式得分依据教师端重跑的隐藏测试及人工复核。
+2. 从题库按项目筛选，打开题目，在真实源码中定位问题并补写测试。个人沙箱按屏幕可用区域打开，浏览器拦截弹窗时会在当前页面铺满显示。
+3. 在编辑器或个人沙箱点击「完整验证」。教师端会创建一次性容器，把当前代码叠加到对应的完整源码中，执行固定公开用例和学生测试。学生无需安装Docker或下载仓库。原始版本含待修复缺陷，先观察失败位置再验证改动。
+4. 填写独立诊断、方案取舍和验证证据，提交后由教师端独立执行固定验收。草稿按改动保存，刷新和恢复历史版本时还原完整文件。教师自行导入的普通Python和网页题仍支持浏览器内测试与预览。
 
 教师让多台电脑访问本地服务时，可执行 `python -m flask --app app serve --host 0.0.0.0`，在HTTPS入口转发到Flask。保留Flask返回的COOP和COEP响应头，以便浏览器启用跨源隔离。向全班开放前，按启动提示修改演示账号密码。
 
 ## AI与难题
 
 - **教师或管理员**在「AI服务设置」选择低、中、高档，教师还可在组卷时为单场考试设置更低的上限。低档只分析，中档以指导为主、必要时提出局部修改，高档允许整文件修改建议。学生在工作台预览并应用建议。
-- **题库**保留原有12题。用标签「原仓实战」可找到pytest和SymPy的两道SWE-bench Verified原题。「SWE-bench」标签下另有对应的两道课程改编题。原题附固定基线、原仓链接、许可证和可重跑的回归测试。完整验证会把当前作答叠加到固定版本的原仓源码中运行。
-- **人工复核**覆盖四道新题。学生填写独立诊断、方案取舍和验证证据，教师在成绩页对照最终交卷快照复核。学生设备的公开测试结果只作为调试反馈。考试到时仍会封存已保存的作答。
+- **题库**含22道[SWE-bench Verified](https://huggingface.co/datasets/princeton-nlp/SWE-bench_Verified)原仓题，覆盖Django、pytest、SymPy、Sphinx和xarray。每题可编辑源码至少一万行，未计入文档字符串、空行、注释和测试。来源、许可和统计详见[题目清单](backend/runner/upstream/SOURCES.md)。
+- **人工复核**覆盖所有内置题的正式交卷。评阅模型读取学生改动及相邻代码，引用的行号对应实际作答。教师核对独立诊断、设计取舍和验证结果。考试到时仍会封存已保存的作答。
+- **升级**后旧入门题及课程缩编题退出可选题库。历史考试和草稿保留。已有考试草稿如包含退役题，发布前请重新选题。保留旧版程序与数据库备份，回退时成对恢复。
 
 完整源码包供课程团队使用，包含教师评分材料。考生通过答题网页获取公开项目和浏览器运行时。隐藏用例与评分参考保存在教师端。
+
+## 课堂服务器
+
+在Linux上将代码放入 `/opt/codelab`，由独立普通账号运行一个服务进程。该账号需有可写的数据和备份目录，使用支持cgroup v2资源限制的rootless Docker并构建上面的v5镜像。服务账号的用户级systemd需允许开机运行。
+
+1. 用项目虚拟环境执行 `python -m pip install -r deploy/requirements.txt`。将 `deploy/codelab.env` 复制到服务账号的 `~/.config/codelab.env`，权限设为600。配置中的数据库路径用于初始化和运行，升级现有系统时沿用原数据库并先备份。
+2. 在同一终端执行 `set -a; . ~/.config/codelab.env; set +a`，再执行 `python -m flask --app app init-classroom`，分别设置管理员和教师密码。执行 `sh deploy/check-runner.sh` 检查镜像、CPU、进程和内存限制。
+3. 将 `deploy/codelab.service` 放入 `~/.config/systemd/user/`，执行 `systemctl --user daemon-reload` 和 `systemctl --user enable --now codelab`。Waitress仅监听127.0.0.1的4173端口，队列、考试计时和备份随服务启动。
+4. 用同机Caddy反向代理，将 `deploy/Caddyfile` 中的示例IP替换为实际公网IP。只有80端口开放的课堂可改用 `deploy/campus/` 内的两份配置，由HAProxy将TLS和证书验证分别转给Caddy，访问地址需显式写成 `https://实际IP:80/login`。上线前检查浏览器证书和 `/api/v1/health`。
+5. 管理员在「AI服务设置」配置模型、密钥和每日额度。新安装的示例配置暂停计费请求，数据库中保存的额度优先。教师创建班级并单独分享邀请码。
+
+在同一服务环境中运行 `python -m flask --app app backup` 生成在线快照。使用 `python -m backend.backups restore 快照路径 新数据库路径` 恢复到新文件，核对后再停服切换。数据库与备份含私密信息，须独立于源码保存。
 
 ## 运行测试
 
@@ -45,4 +64,4 @@ python -m flask --app app serve
 python -m unittest discover -s test -p "test_*.py"
 ```
 
-实跑四道新题的公开测试和教师端隐藏用例时，先构建上述v4镜像，再将 `CODELAB_VERIFY_UPSTREAM` 设为 `1`，并将 `CODELAB_STUDENT_IMAGE` 和 `CODELAB_RUNNER_IMAGE` 均设为本机已有的v4镜像名，运行 `python -m unittest -v test.test_upstream_exams`。浏览器验收另需安装Google Chrome和Python包 `playwright`，在项目根目录运行 `python -m unittest -v test.browser_flow test.browser_python test.browser_workspace_window test.browser_windows`。JavaScript运行时的独立浏览器用例还需要Node.js，先在 `source` 下执行 `npm ci`，再回到项目根目录运行 `python -m unittest -v test.browser_javascript`。
+实跑全部22题的公开测试和教师端隐藏用例时，先构建上述v5镜像，再将 `CODELAB_VERIFY_UPSTREAM` 设为 `1`，并将 `CODELAB_STUDENT_IMAGE` 和 `CODELAB_RUNNER_IMAGE` 均设为本机已有的v5镜像名，运行 `python -m unittest -v test.test_upstream_exams test.test_full_check`。浏览器验收另需安装Google Chrome和Python包 `playwright`，在项目根目录运行 `python -m unittest -v test.browser_classroom test.browser_flow test.browser_python test.browser_workspace_window test.browser_windows`。JavaScript运行时的独立浏览器用例还需要Node.js，先在 `source` 下执行 `npm ci`，再回到项目根目录运行 `python -m unittest -v test.browser_javascript`。

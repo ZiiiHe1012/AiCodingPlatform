@@ -221,7 +221,16 @@ def report(sid):
     has_ai = len(ai_dims) == 4 and not manual
     note = job["error"] if allowed and not manual and job and job["state"] in ("review", "failed") else None
     rubric = details.get("rubric_version", "rubric-1")
+    exam_result = None
+    if allowed and row["exam_id"] and row["kind"] == "final":
+        exam = exams.exam_row(row["exam_id"])
+        grades = rows_for(exam, row["user_id"])
+        if grades and grades[0]["score"] is not None:
+            weights = exams.problem_weights(json.loads(exam["config"]))
+            exam_result = {"score": grades[0]["score"], "weight": weights[row["problem_id"]],
+                           "answered": len(grades[0]["submissions"]), "total": len(weights)}
     return ok({"submission_id": sid, "report_status": "completed" if scores is not None else "pending",
+               "exam_result": exam_result,
                "status": row["status"], "score": round(weighted(scores, submitted["problemSnapshot"]["weights"]), 2) if scores is not None else None,
                "dimensions": dims, "scoring_version": f"{rubric}/r{row['version']}" if allowed else None,
                "grading_method": method, "grading_note": note, "score_visible": allowed,
@@ -281,17 +290,19 @@ def adjustment(sid):
     return ok(serialize(get_row(sid)))
 
 
-def rows_for(exam):
+def rows_for(exam, user_id=None):
     cfg = json.loads(exam["config"])
     weights_by_problem = exams.problem_weights(cfg)
     participants = db().execute("""SELECT u.id,u.nickname,s.id AS sheet_id FROM participants p
         JOIN users u ON u.id=p.user_id LEFT JOIN sheets s ON s.exam_id=p.exam_id AND s.user_id=p.user_id
-        WHERE p.exam_id=? ORDER BY u.id""", (exam["id"],))
+        WHERE p.exam_id=? AND (? IS NULL OR p.user_id=?) ORDER BY u.id""", (exam["id"], user_id, user_id))
     grouped = {}
     for part in db().execute("""SELECT s.id,s.user_id,s.problem_id,s.status,s.version,s.scores,
+            json_extract(s.payload,'$.problemSnapshot.title') title,
             json_extract(s.payload,'$.problemSnapshot.weights') weights,r.submission_id reviewed
         FROM submissions s LEFT JOIN reviews r ON r.submission_id=s.id AND r.version=s.version
-        WHERE s.exam_id=? AND s.kind='final' ORDER BY s.rowid""", (exam["id"],)):
+        WHERE s.exam_id=? AND s.kind='final' AND (? IS NULL OR s.user_id=?)
+        ORDER BY s.rowid""", (exam["id"], user_id, user_id)):
         # Legacy duplicate aliases retained the last final submission in the student's receipt.
         grouped.setdefault(part["user_id"], {})[part["problem_id"]] = part
     result = []
@@ -301,7 +312,7 @@ def rows_for(exam):
         dims, total, pending, reviewing, parts = [0.0]*6, 0.0, False, False, []
         for row in finals:
             scores = json.loads(row["scores"]) if row["scores"] else None
-            parts.append({"id": row["id"], "problemId": row["problem_id"], "status": row["status"],
+            parts.append({"id": row["id"], "problemId": row["problem_id"], "title": row["title"], "status": row["status"],
                           "version": row["version"], "scores": scores})
             if scores is None or row["status"] != "COMPLETED":
                 pending = True
