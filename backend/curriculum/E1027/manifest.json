@@ -1,0 +1,62 @@
+{
+  "title": "Django · 精简计数查询中的无用标注",
+  "repository": "django/django",
+  "entryFile": "django/db/models/sql/query.py",
+  "duration": 180,
+  "tags": [
+    "SWE-bench Verified",
+    "原仓实战",
+    "人工研判",
+    "聚合查询",
+    "依赖分析"
+  ],
+  "description": "带有多层标注的查询只需返回数量，生成的SQL却仍计算无关表达式。筛掉多余列时又不能删除过滤和分组依赖。",
+  "requirements": [
+    "沿表达式、筛选条件和聚合之间的引用找出真正需要的标注。",
+    "给出一个不能删除的间接引用，比较改动前后的SQL和计数结果。",
+    "提交一个能区分修复前后行为的回归测试，记录失败位置与验证结果。"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "scenario": "查询包含未被使用的普通或聚合标注",
+      "expected": "计数不执行多余表达式，结果不变。"
+    },
+    {
+      "id": "AC-2",
+      "scenario": "标注被其他标注、过滤条件或分组使用",
+      "expected": "传递依赖保留，计数与查询实际行数一致。"
+    },
+    {
+      "id": "AC-3",
+      "scenario": "独立验证与教师复核",
+      "expected": "给出一个不能删除的间接引用，比较改动前后的SQL和计数结果。"
+    }
+  ],
+  "source": "SWE-bench Verified · django__django-16263 · 固定提交 321ecb40f4da842926e1bc07e11df4aabe53ca4b",
+  "benchmark": {
+    "repo": "django/django",
+    "pullRequest": 16263,
+    "instanceId": "django__django-16263",
+    "baseCommit": "321ecb40f4da842926e1bc07e11df4aabe53ca4b",
+    "difficulty": "1-4 hours",
+    "row": 223,
+    "license": "BSD-3-Clause"
+  },
+  "stack": "Python / Django",
+  "commands": {
+    "setup": "",
+    "test": "python tests/runtests.py --parallel=1 --verbosity=1 aggregation.tests.AggregateAnnotationPruningTests.test_non_aggregate_annotation_pruned aggregation.tests.AggregateAnnotationPruningTests.test_unreferenced_aggregate_annotation_pruned aggregation.tests.AggregateAnnotationPruningTests.test_unused_aliased_aggregate_pruned aggregation.tests.AggregateAnnotationPruningTests.test_referenced_aggregate_annotation_kept candidate",
+    "start": ""
+  },
+  "constraints": [
+    "保持上游公开接口及原有测试行为。",
+    "在现有源码中完成修复，在tests/candidate/tests.py补充回归测试。"
+  ],
+  "evaluation": {
+    "timeout": 75,
+    "memory": 768,
+    "network": "禁用"
+  },
+  "codeLines": 11561
+}

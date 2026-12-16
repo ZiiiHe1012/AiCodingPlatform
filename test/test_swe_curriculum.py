@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from backend import catalog, curriculum, evaluation, grading, model_client
 from backend.core import db
-from test.support import ApiTestCase
+from test.support import ApiTestCase, FIXTURES
 
 
 EVIDENCE = """## 独立诊断
@@ -27,18 +27,18 @@ class CurriculumTests(ApiTestCase):
         student, _ = self.student("student_catalog")
         with self.app.app_context():
             connection = db()
-            connection.execute("DELETE FROM problem_versions WHERE problem_id IN ('E1013','E1014')")
-            connection.execute("DELETE FROM projects WHERE id IN ('E1013','E1014')")
             old = connection.execute("SELECT metadata FROM problem_versions WHERE problem_id='E1001'").fetchone()[0]
             for _ in range(2):
                 catalog.init_db(connection)
             self.assertEqual(connection.execute("SELECT count(*) FROM problem_versions WHERE problem_id='E1013'").fetchone()[0], 1)
             self.assertEqual(connection.execute("SELECT metadata FROM problem_versions WHERE problem_id='E1001'").fetchone()[0], old)
-        listed = self.request(student, "GET", "/problems?tag=SWE-bench&difficulty=困难")
-        self.assertTrue({"E1013", "E1014"}.issubset({p["id"] for p in listed["items"]}))
-        for pid in ("E1013", "E1014"):
+        for client in (student, self.login_builtin("builtin-admin")):
+            listed = self.request(client, "GET", "/problems?manage=1&view=summary&page_size=100")
+            self.assertEqual({p["id"] for p in listed["items"]}, curriculum.UPSTREAM_IDS)
+            self.request(client, "GET", "/problems/E1001?manage=1", status=404)
+        for pid in ("E1017", "E1036"):
             problem = self.request(student, "GET", "/problems/" + pid)
-            self.assertEqual(problem["benchmark"]["difficulty"], "1-4 hours")
+            self.assertEqual(problem["difficulty"], "困难")
             self.assertTrue(problem["requiresHumanReview"])
             path = "/problem-versions/" + problem["problem_version_id"]
             self.request(student, "GET", path + "/author-materials", status=403)
@@ -58,7 +58,8 @@ class CurriculumTests(ApiTestCase):
         practice = f"practice-{pid}"
         original = self.request(student, "GET", "/problems/" + pid)["files"]["README.md"]
         checks = {pid: hashlib.sha256(old.encode()).hexdigest()}
-        with self.app.app_context(), patch.dict(curriculum._PREVIOUS_READMES, checks, clear=True):
+        with (self.app.app_context(), patch.dict(curriculum._PREVIOUS_READMES, checks, clear=True),
+              patch.object(curriculum, "ROOT", FIXTURES / "curriculum")):
             conn = db()
             conn.execute("""UPDATE problem_versions SET metadata=json_set(metadata, '$.files."README.md"', ?)
                 WHERE problem_id=?""", (old, pid))
@@ -85,9 +86,7 @@ for case in json.load(sys.stdin):
     actual = fn(*case['args'])
     assert actual == case['expected'], (case, actual)
 """
-        for project, private, reference in curriculum.projects():
-            if project["id"] not in {"E1013", "E1014"}:
-                continue
+        for project, private, reference in curriculum.projects(FIXTURES / "curriculum"):
             with self.subTest(project=project["id"]), TemporaryDirectory() as temp:
                 def write(contents):
                     for name, content in contents.items():

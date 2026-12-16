@@ -103,6 +103,8 @@ class StudentBrowserTests(BrowserTestCase):
             server_docker.assert_not_called()
 
     def test_student_edits_checks_and_hands_in_the_saved_project(self):
+        admin = self.login_builtin("builtin-admin")
+        self.request(admin, "PUT", "/settings/ai", data={"name": "offline", "url": "https://model.invalid"})
         room = self.request(self.teacher, "POST", "/classes", status=201, data={"name": "浏览器测试班"})
         self.request(self.student_client, "POST", "/classes/join", data={"code": room["code"]})
         now = datetime.now(timezone.utc)
@@ -146,9 +148,7 @@ class StudentBrowserTests(BrowserTestCase):
             ({"action": "test"}, 5),
             ({"action": "finish", "text": "请确认金额汇总的修改。"}, 5),
         ]
-        with (self.app.app_context(),
-              patch.object(model_client, "model_options", return_value={"url": "https://model.invalid", "name": "offline"}),
-              patch.object(model_client, "chat", side_effect=model_actions) as model):
+        with self.app.app_context(), patch.object(model_client, "chat", side_effect=model_actions) as model:
             self.assertTrue(evaluation.work_once(posted.value.json()["data"]["job_id"]))
         self.assertIn("ImportError", model.call_args.args[0][-1]["content"])
         page.get_by_role("button", name="预览文件建议").click()
@@ -221,7 +221,8 @@ class StudentBrowserTests(BrowserTestCase):
             page.get_by_role("button", name="进入考试").click()
         page = work.value
         page.get_by_text("题目来源", exact=True).click()
-        expect(page.get_by_role("link", name="完整原题 #7792")).to_be_visible()
+        expect(page.get_by_role("link", name="下载完整原仓基线")).to_be_visible()
+        expect(page.get_by_role("link", name="上游 PR")).to_have_count(0)
         with page.expect_response(lambda r: r.url.endswith("/submissions") and r.request.method == "POST") as denied:
             page.get_by_role("button", name="提交项目").click()
         self.assertEqual(denied.value.status, 422)

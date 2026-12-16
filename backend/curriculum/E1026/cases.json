@@ -1,0 +1,40 @@
+[
+  {
+    "dimension": "D1",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "tests/runtests.py",
+        "--parallel=1",
+        "--verbosity=1",
+        "prefetch_related.tests.PrefetchLimitTests.test_foreignkey_reverse",
+        "prefetch_related.tests.PrefetchLimitTests.test_m2m_forward",
+        "prefetch_related.tests.PrefetchLimitTests.test_m2m_reverse",
+        "prefetch_related.tests.PrefetchLimitTests.test_reverse_ordering"
+      ]
+    ],
+    "expected": 0
+  },
+  {
+    "dimension": "D2",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "tests/runtests.py",
+        "--parallel=1",
+        "--verbosity=1",
+        "prefetch_related.tests.LookupOrderingTest.test_order",
+        "prefetch_related.tests.ForeignKeyToFieldTest.test_foreignkey",
+        "prefetch_related.tests.ForeignKeyToFieldTest.test_m2m",
+        "prefetch_related.tests.ForeignKeyToFieldTest.test_m2m_manager_reused",
+        "prefetch_related.tests.MultiDbTests.test_using_is_honored_m2m",
+        "prefetch_related.tests.MultiTableInheritanceTest.test_foreignkey"
+      ]
+    ],
+    "expected": 0
+  }
+]

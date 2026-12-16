@@ -1,0 +1,17 @@
+{
+	default_sni 192.0.2.10
+}
+
+192.0.2.10 {
+	tls {
+		issuer acme https://acme-v02.api.letsencrypt.org/directory {
+			profile shortlived
+		}
+	}
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+	request_body {
+		max_size 22MiB
+	}
+	reverse_proxy 127.0.0.1:4173
+}

@@ -1,0 +1,38 @@
+[
+  {
+    "dimension": "D1",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "tests/runtests.py",
+        "--parallel=1",
+        "--verbosity=1",
+        "queries.test_qs_combinators.QuerySetSetOperationTests.test_union_with_values_list_and_order",
+        "queries.test_qs_combinators.QuerySetSetOperationTests.test_union_with_values_list_on_annotated_and_unannotated"
+      ]
+    ],
+    "expected": 0
+  },
+  {
+    "dimension": "D2",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "tests/runtests.py",
+        "--parallel=1",
+        "--verbosity=1",
+        "queries.test_qs_combinators.QuerySetSetOperationTests.test_count_intersection",
+        "queries.test_qs_combinators.QuerySetSetOperationTests.test_count_union",
+        "queries.test_qs_combinators.QuerySetSetOperationTests.test_count_union_empty_result",
+        "queries.test_qs_combinators.QuerySetSetOperationTests.test_intersection_with_empty_qs",
+        "queries.test_qs_combinators.QuerySetSetOperationTests.test_intersection_with_values",
+        "queries.test_qs_combinators.QuerySetSetOperationTests.test_simple_intersection"
+      ]
+    ],
+    "expected": 0
+  }
+]

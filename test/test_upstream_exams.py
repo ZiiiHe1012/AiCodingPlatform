@@ -1,3 +1,4 @@
+import ast
 import json
 import os
 import time
@@ -5,10 +6,61 @@ from unittest import skipUnless
 from unittest.mock import patch
 
 from backend import catalog, curriculum, evaluation, grading, model_client, student_runner
+from backend.core import db
 from test.support import ApiTestCase
 
 
 class UpstreamExams(ApiTestCase):
+    legacy_fixtures = False
+
+    def test_partial_saves_preserve_complete_old_versions_and_reject_stale_bases(self):
+        student, uid = self.student("large_draft")
+        p = self.request(student, "GET", "/problems/E1036")
+        path = f"/drafts/{uid}:practice-E1036:E1036"
+        filename = "tests/test_candidate.py"
+        changes = {filename: "def test_added(): pass"}
+        draft = {"baseVersion": p["version"], "activeFile": filename, "version": 0, "files": changes}
+        self.request(student, "PUT", path, data={**draft, "baseVersion":"v0.1"}, status=409)
+        receipt = self.request(student, "PUT", path, data=draft)
+        self.assertEqual(receipt["version"], 1)
+        self.assertNotIn("files", receipt)
+        self.assertEqual(self.request(student, "GET", path)["files"], p["files"] | changes)
+        self.request(student, "PUT", path, data={**draft, "files": {}, "version": 1})
+        self.assertEqual(self.request(student, "GET", path)["files"], p["files"])
+        restored = self.request(student, "POST", path + "/restore", data={"version": 1, "expected_version": 2})
+        self.assertEqual(restored["files"], p["files"] | changes)
+        self.assertEqual(restored["version"], 3)
+        with self.app.app_context():
+            sizes = db().execute("SELECT length(data) FROM drafts WHERE user_id=?", (uid,)).fetchall()
+            self.assertEqual(len(sizes), 3)
+            self.assertLess(max(row[0] for row in sizes), 1000)
+
+    def test_verified_only_catalog_and_editable_source_counts(self):
+        student, _ = self.student("verified_reader")
+        catalog_page = self.request(student, "GET", "/problems?view=summary&page_size=100")
+        self.assertEqual(catalog_page["total"], 22)
+        self.assertEqual(len({p["benchmark"]["instanceId"] for p in catalog_page["items"]}), 22)
+        self.assertEqual(sum(p["benchmark"]["difficulty"] == ">4 hours" for p in catalog_page["items"]), 3)
+        registry = json.loads((curriculum.ROOT.parent / "runner/upstream/registry.json").read_text())
+        for p, _, reference in curriculum.projects():
+            with self.subTest(pid=p["id"]):
+                self.assertEqual(p["difficulty"], "困难")
+                self.assertTrue(p["requiresHumanReview"])
+                self.assertFalse(catalog.problems_with(p))
+                editable = set(registry[p["id"]]["editable"])
+                self.assertLessEqual(set(reference), editable)
+                count = 0
+                for path in editable:
+                    self.assertNotIn("tests", path.split("/"))
+                    text = p["files"][path]
+                    docs = {i for node in ast.walk(ast.parse(text)) if isinstance(node, ast.Expr)
+                            and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+                            for i in range(node.lineno, node.end_lineno + 1)}
+                    count += sum(i not in docs and bool(s.strip()) and not s.lstrip().startswith("#")
+                                 for i, s in enumerate(text.splitlines(), 1))
+                self.assertEqual(p["codeLines"], count)
+                self.assertGreaterEqual(count, 10000)
+
     def test_assistant_can_read_the_upstream_function_beyond_the_first_page(self):
         student, _ = self.student("upstream_assistant")
         p = self.request(student, "GET", "/problems/E1016")
@@ -31,7 +83,7 @@ class UpstreamExams(ApiTestCase):
     def test_original_sources_are_editable_and_reference_versions_are_private(self):
         student, _ = self.student("upstream_reader")
         originals = [p for p in curriculum.projects() if "原仓实战" in p[0]["tags"]]
-        self.assertEqual({p[0]["id"] for p in originals}, {"E1015", "E1016"})
+        self.assertEqual({p[0]["id"] for p in originals}, curriculum.UPSTREAM_IDS)
         for problem, hidden, reference in originals:
             with self.subTest(problem=problem["id"]):
                 seen = self.request(student, "GET", "/problems/" + problem["id"])
@@ -43,12 +95,12 @@ class UpstreamExams(ApiTestCase):
                 self.assertNotIn("reference_files", seen)
                 self.assertNotIn("private_tests", seen)
 
-    @skipUnless(os.getenv("CODELAB_VERIFY_UPSTREAM"), "Requires the v4 student and grading Docker images")
+    @skipUnless(os.getenv("CODELAB_VERIFY_UPSTREAM"), "Requires the v5 student and grading Docker images")
     def test_public_runs_and_independent_grading_before_and_after_repairs(self):
         student, _ = self.student("upstream_candidate")
         code = self.request(student, "POST", "/local-runner/pair", data={})["code"]
         device = self.app.test_client(use_cookies=False)
-        connection = self.request(device, "POST", "/local-runner/connect", data={"code": code, "protocol": 4})
+        connection = self.request(device, "POST", "/local-runner/connect", data={"code": code, "protocol": 5})
         auth = {"Authorization": "Runner " + connection["token"]}
         image = os.environ["CODELAB_STUDENT_IMAGE"]
         for problem, private, reference in curriculum.projects():
@@ -57,7 +109,7 @@ class UpstreamExams(ApiTestCase):
                     files = {**problem["files"], **(reference if repaired else {})}
                     self.request(device, "POST", "/local-runner/poll", data={}, headers=auth)
                     job = self.request(student, "POST", "/runs", status=202, data={
-                        "async": True, "files": files, "problem_version_id": problem["id"] + "@v1.0",
+                        "async": True, "files": files, "problem_version_id": problem["id"] + "@" + problem["version"],
                     })
                     task = self.take_task(device, auth)
                     ticket = {"id": task["id"], "nonce": task["nonce"]}

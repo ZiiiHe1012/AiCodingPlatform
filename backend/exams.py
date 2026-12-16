@@ -3,7 +3,7 @@ import json
 import math
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, g, request
 
@@ -156,9 +156,16 @@ def build(data, personal):
             or any(not isinstance(p, str) for p in pids)
             or len({catalog.version_parts(p, None)[0] for p in pids}) != len(pids)):
         fail(422, "应选 1–20 道不重复的工程题")
-    start, end = iso(data.get("start")), iso(data.get("end"))
-    if start >= end or end <= now():
-        fail(422, "请选择有效考试时段")
+    minutes = data.get("durationMinutes") if not personal else None
+    if minutes is None:
+        start, end = iso(data.get("start")), iso(data.get("end"))
+        if start >= end or end <= now():
+            fail(422, "请选择有效考试时段")
+    else:
+        if type(minutes) is not int or not 1 <= minutes <= 1440:
+            fail(422, "考试时长须为1至1440分钟的整数")
+        start = now()
+        end = (datetime.fromisoformat(start) + timedelta(minutes=minutes)).isoformat(timespec="milliseconds")
     room = None if personal else catalog.managed_class(data.get("classId") or string(data.get("className"), "班级", 100))
     name = "个人模拟 · 仅自己可见" if personal else room["name"]
     members = [uid()] if personal else catalog.class_roster(room["id"])
@@ -177,6 +184,8 @@ def build(data, personal):
               "leaderboard": bool(data.get("leaderboard")) and not personal}
     if room:
         config["classId"] = room["id"]
+    if minutes is not None:
+        config["durationMinutes"] = minutes
     public_board = data.get("publicLeaderboard", False)
     if type(public_board) is not bool:
         fail(422, "公开匿名榜设置须为布尔值")
@@ -272,11 +281,12 @@ def publish(eid):
     row = manage(eid)
     if row["state"] != "draft":
         fail(409, "仅草稿可以发布")
-    cfg, _, _, snaps, members = build(editable_config(row), False)
+    cfg, start, end, snaps, members = build(editable_config(row), False)
     if not members:
         fail(422, "考试名单为空")
     members_snapshot(eid, members)
-    db().execute("UPDATE exams SET state='published',config=?,snapshots=? WHERE id=?", (obj(cfg), obj(snaps), eid))
+    db().execute("UPDATE exams SET state='published',start=?,end=?,config=?,snapshots=? WHERE id=?",
+                 (start, end, obj(cfg), obj(snaps), eid))
     audit("发布考试", cfg["title"])
     return ok(exam_data(exam_row(eid)))
 
@@ -381,7 +391,17 @@ def saved(user, scope, pid, version=None):
         sql += " AND version=?"
         args.append(version)
     r = db().execute(sql + " ORDER BY version DESC LIMIT 1", args).fetchone()
-    return json.loads(r[0]) if r else None
+    if not r:
+        return None
+    draft = json.loads(r[0])
+    if base := draft.pop("baseVersion", None):
+        # Each revision refers directly to a frozen public template, never to another draft.
+        stored = db().execute("SELECT metadata FROM problem_versions WHERE problem_id=? AND version=?",
+                              (pid, base)).fetchone()
+        if not stored:
+            fail(409, "草稿对应的原始工程不可用，请联系教师恢复。")
+        draft["files"] = json.loads(stored[0])["files"] | draft["files"]
+    return draft
 
 
 def draft_scope(key, write=False):
@@ -392,8 +412,8 @@ def draft_scope(key, write=False):
     if not scope:
         fail(422, "缺少草稿范围")
     exam = None if scope == "practice-" + pid else scope
-    context(pid, exam, write)
-    return user, scope, pid
+    problem, _ = context(pid, exam, write)
+    return (user, scope, pid), problem
 
 
 def _chat_time(value):
@@ -454,12 +474,20 @@ def history(value, *, draft=False):
     return turns
 
 
-def write_draft(args, data, expected):
+def write_draft(args, data, expected, problem):
     old = saved(*args)
     ver = old["version"] if old else 0
     if type(expected) is not int or expected != ver:
         fail(409, "草稿版本冲突，请恢复服务器版本")
-    content = files(data.get("files"))
+    content = data.get("files")
+    template = problem["files"] if problem.get("codeLines") and args[2] in curriculum.UPSTREAM_IDS else None
+    if "baseVersion" in data:
+        if not template or data["baseVersion"] != problem["version"]:
+            fail(409, "草稿对应的题目版本已变化，请先下载草稿再刷新。")
+        if not isinstance(content, dict):
+            fail(422, "请提供工程文件。")
+        content = template | content
+    content = files(content)
     active_file = data.get("activeFile")
     if not isinstance(active_file, str) or active_file not in content:
         fail(422, "当前文件不在工程中")
@@ -467,19 +495,27 @@ def write_draft(args, data, expected):
              "aiHistory": history(data.get("aiHistory", []), draft=True), "version": ver + 1, "updatedAt": now()}
     if old and all(old[k] == draft[k] for k in ("files", "activeFile", "explanation", "aiHistory")):
         return old
-    db().execute("INSERT INTO drafts VALUES(?,?,?,?,?)", (*args, ver + 1, obj(draft)))
+    stored = draft
+    if template and template.keys() <= content.keys():
+        changed = {k: v for k, v in content.items() if template.get(k) != v}
+        stored = {**draft, "baseVersion": problem["version"], "files": changed}
+    db().execute("INSERT INTO drafts VALUES(?,?,?,?,?)", (*args, ver + 1, obj(stored)))
     return draft
 
 
 @bp.route("/drafts/<key>", methods=["GET", "PUT"])
 def draft(key):
     if request.method == "GET":
-        value = saved(*draft_scope(key))
+        args, _ = draft_scope(key)
+        value = saved(*args)
         return ok(value) if value else fail(404, "没有已保存的草稿")
     lock()
-    args = draft_scope(key, True)
+    args, problem = draft_scope(key, True)
     data = body()
-    return ok(write_draft(args, data, data.get("version")))
+    result = write_draft(args, data, data.get("version"), problem)
+    if "baseVersion" in data:
+        return ok({"version": result["version"], "updatedAt": result["updatedAt"]})
+    return ok(result)
 
 
 @bp.get("/exams/<eid>/drafts/<pid>")
@@ -489,7 +525,7 @@ def exam_draft(eid, pid):
 
 @bp.get("/drafts/<key>/versions")
 def versions(key):
-    args = draft_scope(key)
+    args, _ = draft_scope(key)
     rows = db().execute("SELECT version,json_extract(data,'$.updatedAt') FROM drafts WHERE user_id=? AND scope=? AND problem_id=? ORDER BY version DESC", args)
     return ok([{"version": r[0], "updatedAt": r[1]} for r in rows])
 
@@ -497,14 +533,14 @@ def versions(key):
 @bp.post("/drafts/<key>/restore")
 def restore(key):
     lock()
-    args = draft_scope(key, True)
+    args, problem = draft_scope(key, True)
     data = body()
     if type(data.get("version")) is not int:
         fail(422, "请选择草稿版本")
     old = saved(*args, data["version"])
     if not old:
         fail(404, "版本不存在")
-    return ok(write_draft(args, old, data.get("expected_version")))
+    return ok(write_draft(args, old, data.get("expected_version"), problem))
 
 
 def answers(row, user):

@@ -1,0 +1,62 @@
+{
+  "title": "pytest · 跨进程保留异常链与回溯",
+  "repository": "pytest-dev/pytest",
+  "entryFile": "src/_pytest/reports.py",
+  "duration": 180,
+  "tags": [
+    "SWE-bench Verified",
+    "原仓实战",
+    "人工研判",
+    "报告序列化",
+    "异常链"
+  ],
+  "description": "把测试报告序列化后传给另一个进程，接收侧只能看到最后一个异常，无法追溯根因。",
+  "requirements": [
+    "在测试与收集报告之间保留异常链、回溯位置和关联说明，兼容原有简单报告。",
+    "对比显式异常原因和隐式上下文的往返结果，说明旧格式数据如何读取。",
+    "提交一个能区分修复前后行为的回归测试，记录失败位置与验证结果。"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "scenario": "多层异常经报告序列化后再还原",
+      "expected": "每一层的类型、消息、位置和顺序仍可识别。"
+    },
+    {
+      "id": "AC-2",
+      "scenario": "无异常链的报告或收集阶段失败",
+      "expected": "原有输出结构可恢复，不额外制造异常。"
+    },
+    {
+      "id": "AC-3",
+      "scenario": "独立验证与教师复核",
+      "expected": "对比显式异常原因和隐式上下文的往返结果，说明旧格式数据如何读取。"
+    }
+  ],
+  "source": "SWE-bench Verified · pytest-dev__pytest-5787 · 固定提交 955e54221008aba577ecbaefa15679f6777d3bf8",
+  "benchmark": {
+    "repo": "pytest-dev/pytest",
+    "pullRequest": 5787,
+    "instanceId": "pytest-dev__pytest-5787",
+    "baseCommit": "955e54221008aba577ecbaefa15679f6777d3bf8",
+    "difficulty": "1-4 hours",
+    "row": 335,
+    "license": "MIT"
+  },
+  "stack": "Python / pytest",
+  "commands": {
+    "setup": "",
+    "test": "python -m pytest -q --tb=short --disable-warnings 'testing/test_reports.py::TestReportSerialization::test_chained_exceptions[TestReport]' 'testing/test_reports.py::TestReportSerialization::test_chained_exceptions[CollectReport]' testing/test_reports.py::TestReportSerialization::test_xdist_longrepr_to_str_issue_241 tests/test_candidate.py",
+    "start": ""
+  },
+  "constraints": [
+    "保持上游公开接口及原有测试行为。",
+    "在现有源码中完成修复，在tests/test_candidate.py补充回归测试。"
+  ],
+  "evaluation": {
+    "timeout": 75,
+    "memory": 768,
+    "network": "禁用"
+  },
+  "codeLines": 10221
+}

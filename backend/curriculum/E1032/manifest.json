@@ -1,0 +1,62 @@
+{
+  "title": "SymPy · 分块矩阵连乘中的零块维度",
+  "repository": "sympy/sympy",
+  "entryFile": "sympy/matrices/expressions/matexpr.py",
+  "duration": 180,
+  "tags": [
+    "SWE-bench Verified",
+    "原仓实战",
+    "人工研判",
+    "矩阵运算",
+    "类型保持"
+  ],
+  "description": "分块矩阵乘一次后，部分零矩阵退化成标量零。继续相乘时缺少行列信息。",
+  "requirements": [
+    "定位矩阵加法、乘法及化简过程中零元素的类型变化，保留块的形状与符号维度。",
+    "构造含非方形零块的连乘，比较逐步化简和最后化简的结果。",
+    "提交一个能区分修复前后行为的回归测试，记录失败位置与验证结果。"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "scenario": "带有零块的矩阵连续相乘",
+      "expected": "中间零块保持矩阵类型，结果维度和非零项正确。"
+    },
+    {
+      "id": "AC-2",
+      "scenario": "只有零块的加法和普通矩阵加法",
+      "expected": "结果保留合适形状，非零项不被抵消。"
+    },
+    {
+      "id": "AC-3",
+      "scenario": "独立验证与教师复核",
+      "expected": "构造含非方形零块的连乘，比较逐步化简和最后化简的结果。"
+    }
+  ],
+  "source": "SWE-bench Verified · sympy__sympy-17630 · 固定提交 58e78209c8577b9890e957b624466e5beed7eb08",
+  "benchmark": {
+    "repo": "sympy/sympy",
+    "pullRequest": 17630,
+    "instanceId": "sympy__sympy-17630",
+    "baseCommit": "58e78209c8577b9890e957b624466e5beed7eb08",
+    "difficulty": "1-4 hours",
+    "row": 461,
+    "license": "BSD-3-Clause"
+  },
+  "stack": "Python / SymPy",
+  "commands": {
+    "setup": "",
+    "test": "python -m pytest -q --tb=short --disable-warnings sympy/matrices/expressions/tests/test_blockmatrix.py::test_issue_17624 sympy/matrices/expressions/tests/test_matadd.py::test_zero_matrix_add sympy/matrices/expressions/tests/test_blockmatrix.py::test_bc_matmul tests/test_candidate.py",
+    "start": ""
+  },
+  "constraints": [
+    "保持上游公开接口及原有测试行为。",
+    "在现有源码中完成修复，在tests/test_candidate.py补充回归测试。"
+  ],
+  "evaluation": {
+    "timeout": 75,
+    "memory": 768,
+    "network": "禁用"
+  },
+  "codeLines": 10605
+}

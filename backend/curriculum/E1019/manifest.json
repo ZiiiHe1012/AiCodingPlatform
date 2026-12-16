@@ -1,0 +1,62 @@
+{
+  "title": "Django · 合并级联删除中的重复查询",
+  "repository": "django/django",
+  "entryFile": "django/db/models/deletion.py",
+  "duration": 180,
+  "tags": [
+    "SWE-bench Verified",
+    "原仓实战",
+    "人工研判",
+    "级联删除",
+    "批处理"
+  ],
+  "description": "同一张表通过多个外键指向被删除对象时，收集器为每个关系各发一条删除语句。缩减查询次数并保持删除语义。",
+  "requirements": [
+    "合并可快速删除的同表关系，考虑批次大小、信号和受保护关系。",
+    "构造一行同时匹配两个外键、另一行仅匹配其一的数据，比较查询次数和实际删除数。",
+    "提交一个能区分修复前后行为的回归测试，记录失败位置与验证结果。"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "scenario": "同一对象通过两个可快速删除的关系被引用",
+      "expected": "一次批次内合并同表删除，行不漏删也不重复计数。"
+    },
+    {
+      "id": "AC-2",
+      "scenario": "存在保护关系或删除信号",
+      "expected": "保留需要逐项收集的行为，无关记录不受影响。"
+    },
+    {
+      "id": "AC-3",
+      "scenario": "独立验证与教师复核",
+      "expected": "构造一行同时匹配两个外键、另一行仅匹配其一的数据，比较查询次数和实际删除数。"
+    }
+  ],
+  "source": "SWE-bench Verified · django__django-11885 · 固定提交 04ac9b45a34440fa447feb6ae934687aacbfc5f4",
+  "benchmark": {
+    "repo": "django/django",
+    "pullRequest": 11885,
+    "instanceId": "django__django-11885",
+    "baseCommit": "04ac9b45a34440fa447feb6ae934687aacbfc5f4",
+    "difficulty": "1-4 hours",
+    "row": 65,
+    "license": "BSD-3-Clause"
+  },
+  "stack": "Python / Django",
+  "commands": {
+    "setup": "",
+    "test": "python tests/runtests.py --parallel=1 --verbosity=1 delete.tests.FastDeleteTests.test_fast_delete_combined_relationships delete.tests.FastDeleteTests.test_fast_delete_empty_no_update_can_self_select candidate",
+    "start": ""
+  },
+  "constraints": [
+    "保持上游公开接口及原有测试行为。",
+    "在现有源码中完成修复，在tests/candidate/tests.py补充回归测试。"
+  ],
+  "evaluation": {
+    "timeout": 75,
+    "memory": 768,
+    "network": "禁用"
+  },
+  "codeLines": 10531
+}

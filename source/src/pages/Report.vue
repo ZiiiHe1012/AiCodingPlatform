@@ -210,9 +210,14 @@ onBeforeUnmount(() => {
             >
           </div>
         </div>
+        <div v-if="report?.exam_result" class="report-score">
+          <b>{{ report.exam_result.score.toFixed(2) }}</b>
+          <span>全卷总分 · 已答 {{ report.exam_result.answered }}/{{ report.exam_result.total }} 题</span>
+        </div>
         <div class="report-score">
-          <b>{{ released ? score : "—" }}</b
-          ><span>{{ released ? "综合得分 / 100" : "成绩尚未发布" }}</span>
+          <b>{{ released ? score : "—" }}</b>
+          <span v-if="report?.exam_result">本题得分 · 占 {{ report.exam_result.weight }}%</span>
+          <span v-else>{{ released ? "综合得分 / 100" : "成绩尚未发布" }}</span>
         </div>
       </section>
       <p v-if="loadError" role="status" class="notice">{{ loadError }}，正在重新获取报告。</p>
@@ -464,17 +469,15 @@ onBeforeUnmount(() => {
       ></el-empty
     >
   </div>
-  <el-dialog v-model="reviewDialog" title="申请成绩复核" width="540px"
-    ><p class="muted">
-      请指出具体维度、证据或疑问。教师处理目标为 2 个工作日。
-    </p>
+  <el-dialog v-model="reviewDialog" title="申请成绩复核" width="min(540px, 94vw)">
     <el-input
       v-model="reason"
+      aria-label="复核理由与相关证据"
       type="textarea"
       :rows="5"
       maxlength="1000"
       show-word-limit
-      placeholder="例如：D5 验证与测试中，已提交的边界测试未被计入…"
+      placeholder="请指出需要复核的维度和相关证据"
     /><template #footer
       ><el-button @click="reviewDialog = false">取消</el-button
       ><el-button type="primary" :loading="busy" @click="review"

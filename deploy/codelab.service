@@ -1,0 +1,20 @@
+[Unit]
+Description=CodeLab classroom service
+Wants=docker.service
+After=docker.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/codelab
+Environment=DOCKER_HOST=unix://%t/docker.sock
+EnvironmentFile=%h/.config/codelab.env
+UMask=0077
+NoNewPrivileges=yes
+ExecStartPre=/bin/sh /opt/codelab/deploy/check-runner.sh
+ExecStart=/opt/codelab/.venv/bin/python -m flask --app app serve-production
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target

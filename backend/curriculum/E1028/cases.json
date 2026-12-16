@@ -1,0 +1,39 @@
+[
+  {
+    "dimension": "D1",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "tests/runtests.py",
+        "--parallel=1",
+        "--verbosity=1",
+        "migrations.test_autodetector.AutodetectorTests.test_foo_together_ordering",
+        "migrations.test_autodetector.AutodetectorTests.test_remove_field_and_foo_together",
+        "migrations.test_autodetector.AutodetectorTests.test_rename_field_and_foo_together"
+      ]
+    ],
+    "expected": 0
+  },
+  {
+    "dimension": "D2",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "tests/runtests.py",
+        "--parallel=1",
+        "--verbosity=1",
+        "migrations.test_autodetector.AutodetectorTests.test_alter_field_to_fk_dependency_other_app",
+        "migrations.test_autodetector.AutodetectorTests.test_create_model_and_unique_together",
+        "migrations.test_autodetector.AutodetectorTests.test_partly_alter_foo_together",
+        "migrations.test_autodetector.AutodetectorTests.test_rename_field_foreign_key_to_field",
+        "migrations.test_autodetector.AutodetectorTests.test_set_alter_order_with_respect_to_index_constraint_foo_together",
+        "migrations.test_autodetector.MigrationSuggestNameTests.test_auto"
+      ]
+    ],
+    "expected": 0
+  }
+]

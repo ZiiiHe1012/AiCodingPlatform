@@ -4,9 +4,10 @@ import json
 import os
 
 from .capacity import slot
+from .curriculum import UPSTREAM_IDS
 from .student_runner import Interrupted, RunnerUnavailable, ServiceFault, TransientServiceFault, execute
 
-DEFAULT_RUNNER_IMAGE = "codelab-runner:4"
+DEFAULT_RUNNER_IMAGE = "codelab-runner:5"
 
 
 def task_payload(project, instruction, problem):
@@ -19,7 +20,7 @@ def task_payload(project, instruction, problem):
     seconds = max(40 if preview else 1, min(int(limits.get("timeout", 30)), 120))
     memory = max(512 if preview else 64, min(int(limits.get("memory", 256)), 1024))
     payload = {"project": project, "instruction": instruction, "runtime": runtime, "seconds": seconds, "memory": memory}
-    if problem.get("id") in ("E1015", "E1016"):
+    if problem.get("id") in UPSTREAM_IDS:
         payload["problem_id"] = problem["id"]
     return payload
 

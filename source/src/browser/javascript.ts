@@ -109,7 +109,15 @@ export async function runJavaScript(files: Files, command = 'npm test', signal?:
   return runnerFrame(meta + script(bootstrap), workerCode, false, signal)
 }
 
-const baseStyle = '@layer classroom {body{margin:0;padding:20px;background:#f6f8fb;color:#243448;font:15px/1.6 system-ui,sans-serif}main{max-width:54rem;margin:auto;background:white;padding:20px;border:1px solid #dde4ed;border-radius:10px}h1,h2{line-height:1.3}button,input,select{padding:6px 10px;max-width:100%;font:inherit}button{cursor:pointer}}'
+const baseStyle = `@layer classroom {
+  body{margin:0;padding:clamp(12px,4vw,40px);background:#f6f8fb;color:#243448;font:15px/1.6 system-ui,sans-serif}
+  main{max-width:54rem;margin:auto;background:white;padding:clamp(16px,3vw,32px);border:1px solid #dde4ed;border-radius:12px}
+  h1,h2{line-height:1.3;font-size:1.3rem}h1{margin-top:0;font-size:1.65rem}
+  button,input,select,textarea{box-sizing:border-box;max-width:100%;padding:8px 14px;border:1px solid #cdd8e8;border-radius:7px;background:white;color:inherit;font:inherit}
+  button{cursor:pointer;background:#eef4ff;border-color:#cbdcff;color:#244fb8;font-weight:500}
+  button:enabled:hover{background:#deeaff}button:disabled{opacity:.6;cursor:default}
+  :focus-visible{outline:2px solid #315fd1;outline-offset:2px}
+}`
 
 export async function buildJavaScriptPreview(files: Files, problemId: string, signal?: AbortSignal): Promise<string> {
   signal?.throwIfAborted()

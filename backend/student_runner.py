@@ -52,7 +52,7 @@ def execute(image, task, checkpoint=lambda: None):
     seconds = max(1, min(120, int(task["seconds"])))
     memory = str(max(64, min(1024, int(task["memory"])))) + "m"
     envelope = {k: task[k] for k in ("project", "runtime", "instruction")}
-    if task.get("problem_id") in ("E1015", "E1016"):
+    if task.get("problem_id"):
         envelope["problem_id"] = task["problem_id"]
     serialized = json.dumps(envelope, ensure_ascii=True, allow_nan=False).encode()
     checkpoint()
@@ -103,7 +103,7 @@ def execute(image, task, checkpoint=lambda: None):
         reader.join(timeout=3)
         writer.join(timeout=1)
     startup, _, remaining = output.partition(b"\n")
-    expected = b"CODELAB-UPSTREAM-READY/4" if "problem_id" in envelope else b"CODELAB-RUNNER-READY/2"
+    expected = b"CODELAB-UPSTREAM-READY/5" if "problem_id" in envelope else b"CODELAB-RUNNER-READY/2"
     if startup.strip() != expected:
         raise RunnerUnavailable(f"代码运行环境未就绪，请检查 Docker 服务和运行镜像 {image}。")
     text = remaining.decode("utf-8", "replace").strip()
@@ -233,7 +233,7 @@ def main():
     try:
         client = Client(server_origin(args.server, args.allow_http))
         code = (getpass.getpass("粘贴工作区的一次性配对码：") if sys.stdin.isatty() else sys.stdin.readline()).strip()
-        connection = client.post("connect", {"code": code, "protocol": 4})
+        connection = client.post("connect", {"code": code, "protocol": 5})
         client.token = connection["token"]
         image = connection["image"]
         print("正在检查本机 Docker 和镜像 " + image, flush=True)

@@ -55,10 +55,10 @@ const schedule = computed(() => [
       </div>
       <RouterLink v-for="e in schedule" :key="e.id" class="event"
         :to="e.status === '已结束' || e.published ? '/grades?exam=' + e.id : '/exams/' + e.id">
-        <span class="date">{{ formatTime(e.start).split(' ')[0] }}</span>
+        <span class="date">{{ e.status === "草稿" && e.durationMinutes ? "待定" : formatTime(e.start).split(' ')[0] }}</span>
         <div>
           <b>{{ e.title }}</b>
-          <p>{{ e.className }} · {{ formatTime(e.start).split(' ')[1] }}
+          <p>{{ e.className }} · {{ e.status === "草稿" && e.durationMinutes ? "发布后立即开始 · " + e.durationMinutes + " 分钟" : formatTime(e.start).split(' ')[1] }}
             <template v-if="e.status === '进行中'"> · 已交卷 {{ e.submittedCount }} / {{ e.participantIds?.length }}</template>
           </p>
         </div>

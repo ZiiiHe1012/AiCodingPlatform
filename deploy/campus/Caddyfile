@@ -1,0 +1,31 @@
+{
+	default_sni 192.0.2.10
+	http_port 8080
+	auto_https disable_redirects
+}
+
+http://192.0.2.10:8080 {
+	bind 127.0.0.1
+	redir https://192.0.2.10:80{uri} 308
+}
+
+192.0.2.10 {
+	tls {
+		issuer acme https://acme-v02.api.letsencrypt.org/directory {
+			profile shortlived
+			disable_tlsalpn_challenge
+		}
+	}
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+		-Alt-Svc
+	}
+	request_body {
+		max_size 22MiB
+	}
+	reverse_proxy 127.0.0.1:4173 {
+		header_down -Server
+	}
+}

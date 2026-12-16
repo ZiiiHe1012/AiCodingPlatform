@@ -1,0 +1,38 @@
+[
+  {
+    "dimension": "D1",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "tests/runtests.py",
+        "--parallel=1",
+        "--verbosity=1",
+        "model_fields.test_jsonfield.TestQuerying.test_has_key_number",
+        "model_fields.test_jsonfield.TestQuerying.test_has_keys"
+      ]
+    ],
+    "expected": 0
+  },
+  {
+    "dimension": "D2",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "tests/runtests.py",
+        "--parallel=1",
+        "--verbosity=1",
+        "model_fields.test_jsonfield.TestQuerying.test_deep_lookup_array",
+        "model_fields.test_jsonfield.TestQuerying.test_deep_lookup_mixed",
+        "model_fields.test_jsonfield.TestQuerying.test_deep_lookup_objs",
+        "model_fields.test_jsonfield.TestQuerying.test_deep_lookup_transform",
+        "model_fields.test_jsonfield.TestQuerying.test_expression_wrapper_key_transform",
+        "model_fields.test_jsonfield.TestQuerying.test_has_key"
+      ]
+    ],
+    "expected": 0
+  }
+]

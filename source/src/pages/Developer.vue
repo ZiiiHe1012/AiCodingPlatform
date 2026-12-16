@@ -48,7 +48,7 @@ async function copy(value:string) {
   } catch { ElMessage.warning("当前浏览器无法使用剪贴板，请选中文字复制"); }
 }
 onMounted(load);
-const sample = `curl -X POST ${location.origin}/api/v1/submissions \\\n  -H "Authorization: Bearer <YOUR_API_KEY>" \\\n  -H "Idempotency-Key: practice-001" \\\n  -H "Content-Type: application/json" \\\n  -d '{"problem_version_id":"E1001@v2.0",\n       "stack":"Vue 3 / TypeScript",\n       "files":{"src/tickets.ts":"export const tickets = [];", "tests/tickets.test.ts":"export {};", "CHANGELOG.md":"# 设计与验证"}}'`;
+const sample = `curl "${location.origin}/api/v1/problems?view=summary&page_size=100" \\\n  -H "Authorization: Bearer <YOUR_API_KEY>"`;
 </script>
 <template>
   <div class="page-heading">
@@ -121,10 +121,10 @@ const sample = `curl -X POST ${location.origin}/api/v1/submissions \\\n  -H "Aut
   </section>
   <div class="api-doc-grid">
     <section class="panel form-panel">
-      <h2>从一次练习提交开始</h2>
-      <p class="muted">提交返回 202 与 submission_id，随后查询状态和报告。</p>
+      <h2>获取可用题目</h2>
+      <p class="muted">使用题目读取权限，按返回的题目编号获取完整工程。</p>
       <div class="code-block-header">
-        <span>POST /api/v1/submissions</span
+        <span>GET /api/v1/problems</span
         ><button
           class="icon-btn"
           aria-label="复制 API 示例"

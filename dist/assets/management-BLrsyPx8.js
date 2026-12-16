@@ -1,0 +1,1 @@
+import{H as o,K as i}from"./index-Dq9ZWirx.js";async function c(s){const e=[],n=s.includes("?")?"&":"?";for(let a=1;;a++){const t=await i("GET",s+n+"page="+a+"&page_size=100");if(e.push(...t.items),!t.items.length||e.length>=t.total)return e}}function l(s){s==="cancel"||s==="close"||o.error(s instanceof Error?s.message:"请求失败，请重试")}export{c as a,l as s};

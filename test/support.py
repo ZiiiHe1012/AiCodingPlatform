@@ -1,13 +1,28 @@
+import json
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-from backend import create_app
+from backend import create_app, curriculum
 from backend.auth import BUILTIN_ACCOUNTS
+from backend.core import db, obj
+
+FIXTURES = Path(__file__).with_name("fixtures")
+
+
+def install_legacy_projects():
+    records = [(p, {}, {}) for p in json.loads((FIXTURES / "catalog_seed.json").read_text(encoding="utf-8"))]
+    for p, private, reference in [*records, *curriculum.projects(FIXTURES / "curriculum")]:
+        db().execute("INSERT INTO projects VALUES(?, 'builtin')", (p["id"],))
+        db().execute("INSERT INTO problem_versions VALUES(?,?,?,?,?,?,?)", (
+            p["id"], int(p["version"][1]), p["version"], p["status"], obj(p), obj(private), obj(reference)))
+    db().commit()
 
 
 class ApiTestCase(TestCase):
+    legacy_fixtures = True
+
     def setUp(self):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -17,6 +32,9 @@ class ApiTestCase(TestCase):
             "DATABASE": str(self.root / "test.sqlite3"),
             "BACKUP_DIR": str(self.root / "backups"),
         })
+        if self.legacy_fixtures:
+            with self.app.app_context():
+                install_legacy_projects()
         self.client = self.app.test_client()
         self.teacher = self.login_builtin("builtin-teacher")
 

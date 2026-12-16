@@ -1,5 +1,5 @@
 {
-  "title": "SymPy原仓修复：合数模根与符号方程求解",
+  "title": "SymPy · 合数模根与符号方程求解",
   "repository": "sympy/sympy",
   "entryFile": "sympy/ntheory/residue_ntheory.py",
   "duration": 150,
@@ -58,5 +58,7 @@
     "timeout": 75,
     "memory": 512,
     "network": "禁用"
-  }
+  },
+  "codeLines": 10155,
+  "version": "v1.1"
 }

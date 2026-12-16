@@ -47,7 +47,7 @@ class BrowserJavaScriptTests(unittest.TestCase):
         cls.addClassCleanup(playwright.stop)
         cls.browser = playwright.chromium.launch(channel="chrome")
         cls.addClassCleanup(cls.browser.close)
-        cls.tasks = {p["id"]: p["files"] for p in json.loads((ROOT / "backend/catalog_seed.json").read_text()) if "package.json" in p["files"]}
+        cls.tasks = {p["id"]: p["files"] for p in json.loads((ROOT / "test/fixtures/catalog_seed.json").read_text()) if "package.json" in p["files"]}
 
     def setUp(self):
         self.page = self.browser.new_page()

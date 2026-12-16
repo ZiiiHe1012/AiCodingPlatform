@@ -205,7 +205,7 @@ onBeforeUnmount(() => {
 .answer-window > .work-toolbar, .answer-window > .work-notice { flex:none }
 .answer-window .work-toolbar { flex-wrap:wrap }
 .answer-window .work-toolbar > div { min-width:0; flex-wrap:wrap }
-.answer-window .work-toolbar .el-select { display:inline-flex }
+.answer-window .work-toolbar .el-select { display:inline-block }
 @media (max-width:760px) {
   .answer-window { height:auto; min-height:100dvh }
 }

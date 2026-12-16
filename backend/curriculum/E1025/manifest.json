@@ -1,0 +1,62 @@
+{
+  "title": "Django · JSON数字键与数组下标的消歧",
+  "repository": "django/django",
+  "entryFile": "django/db/models/fields/json.py",
+  "duration": 180,
+  "tags": [
+    "SWE-bench Verified",
+    "原仓实战",
+    "人工研判",
+    "JSONField",
+    "数据库适配"
+  ],
+  "description": "对象的字符串键“0”和数组下标0在查询路径里被混为一谈，导致键存在性判断错误。",
+  "requirements": [
+    "梳理单键、全部键和任意键查询，区分中间层数组索引与末端对象键。",
+    "为相同数字出现在对象和数组中的情况各建一个反例，说明各数据库路径语法的差异。",
+    "提交一个能区分修复前后行为的回归测试，记录失败位置与验证结果。"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "scenario": "JSON对象含有纯数字键",
+      "expected": "单键、全部键与任意键判断符合对象实际内容。"
+    },
+    {
+      "id": "AC-2",
+      "scenario": "嵌套数组中包含带数字键的对象",
+      "expected": "中间层仍按索引取值，原有非数字键行为保留。"
+    },
+    {
+      "id": "AC-3",
+      "scenario": "独立验证与教师复核",
+      "expected": "为相同数字出现在对象和数组中的情况各建一个反例，说明各数据库路径语法的差异。"
+    }
+  ],
+  "source": "SWE-bench Verified · django__django-15503 · 固定提交 859a87d873ce7152af73ab851653b4e1c3ffea4c",
+  "benchmark": {
+    "repo": "django/django",
+    "pullRequest": 15503,
+    "instanceId": "django__django-15503",
+    "baseCommit": "859a87d873ce7152af73ab851653b4e1c3ffea4c",
+    "difficulty": "1-4 hours",
+    "row": 194,
+    "license": "BSD-3-Clause"
+  },
+  "stack": "Python / Django",
+  "commands": {
+    "setup": "",
+    "test": "python tests/runtests.py --parallel=1 --verbosity=1 model_fields.test_jsonfield.TestQuerying.test_has_key_number model_fields.test_jsonfield.TestQuerying.test_has_keys model_fields.test_jsonfield.TestMethods.test_key_transform_text_lookup_mixin_non_key_transform candidate",
+    "start": ""
+  },
+  "constraints": [
+    "保持上游公开接口及原有测试行为。",
+    "在现有源码中完成修复，在tests/candidate/tests.py补充回归测试。"
+  ],
+  "evaluation": {
+    "timeout": 75,
+    "memory": 768,
+    "network": "禁用"
+  },
+  "codeLines": 10034
+}

@@ -1,0 +1,62 @@
+{
+  "title": "Django · 联合查询的排序与列投影",
+  "repository": "django/django",
+  "entryFile": "django/db/models/sql/compiler.py",
+  "duration": 180,
+  "tags": [
+    "SWE-bench Verified",
+    "原仓实战",
+    "人工研判",
+    "SQL编译",
+    "查询克隆"
+  ],
+  "description": "联合查询按标注列排序后，同一查询派生出的values_list()可能缺列或改变原查询结果。追踪投影、排序与子查询的编译顺序。",
+  "requirements": [
+    "保证各分支的选列对应，并保持原查询可重复执行。",
+    "比较先执行原查询和先执行派生查询的结果。解释直接修改共享选列的后果。",
+    "提交一个能区分修复前后行为的回归测试，记录失败位置与验证结果。"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "scenario": "带标注与普通字段组合后按指定列排序",
+      "expected": "值与顺序一致，不依赖求值先后。"
+    },
+    {
+      "id": "AC-2",
+      "scenario": "对同一联合查询反复切换投影",
+      "expected": "投影之间互不影响，交集与计数仍正确。"
+    },
+    {
+      "id": "AC-3",
+      "scenario": "独立验证与教师复核",
+      "expected": "比较先执行原查询和先执行派生查询的结果。解释直接修改共享选列的后果。"
+    }
+  ],
+  "source": "SWE-bench Verified · django__django-10554 · 固定提交 14d026cccb144c6877294ba4cd4e03ebf0842498",
+  "benchmark": {
+    "repo": "django/django",
+    "pullRequest": 10554,
+    "instanceId": "django__django-10554",
+    "baseCommit": "14d026cccb144c6877294ba4cd4e03ebf0842498",
+    "difficulty": "1-4 hours",
+    "row": 23,
+    "license": "BSD-3-Clause"
+  },
+  "stack": "Python / Django",
+  "commands": {
+    "setup": "",
+    "test": "python tests/runtests.py --parallel=1 --verbosity=1 queries.test_qs_combinators.QuerySetSetOperationTests.test_union_with_values_list_and_order queries.test_qs_combinators.QuerySetSetOperationTests.test_union_with_values_list_on_annotated_and_unannotated queries.test_qs_combinators.QuerySetSetOperationTests.test_combining_multiple_models candidate",
+    "start": ""
+  },
+  "constraints": [
+    "保持上游公开接口及原有测试行为。",
+    "在现有源码中完成修复，在tests/candidate/tests.py补充回归测试。"
+  ],
+  "evaluation": {
+    "timeout": 75,
+    "memory": 768,
+    "network": "禁用"
+  },
+  "codeLines": 10074
+}

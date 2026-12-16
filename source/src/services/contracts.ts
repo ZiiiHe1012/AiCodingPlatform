@@ -23,6 +23,7 @@ export interface AssessmentReport {
   status: SubmissionStatus;
   grade_version: number;
   score_visible?: boolean;
+  exam_result?: { score: number; weight: number; answered: number; total: number } | null;
   grading_method?: "hybrid" | "ai_static" | "objective" | "manual" | null;
   grading_note?: string | null;
   model?: string | null;

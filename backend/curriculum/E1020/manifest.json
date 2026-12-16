@@ -1,0 +1,62 @@
+{
+  "title": "Django · 多表继承下的父链与主键识别",
+  "repository": "django/django",
+  "entryFile": "django/db/models/base.py",
+  "duration": 180,
+  "tags": [
+    "SWE-bench Verified",
+    "原仓实战",
+    "人工研判",
+    "模型继承",
+    "主键"
+  ],
+  "description": "子模型同时声明父表链接和普通一对一关系时，模型构建可能把业务字段识别成父链。",
+  "requirements": [
+    "区分显式parent_link与普通关系，保留自动创建父链接和模型检查。",
+    "交换两个字段的声明顺序，说明依赖第一个匹配字段会漏掉哪种情况。",
+    "提交一个能区分修复前后行为的回归测试，记录失败位置与验证结果。"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "scenario": "显式父链接与另一个同目标关系共存",
+      "expected": "主键和父模型映射指向正确的链接。"
+    },
+    {
+      "id": "AC-2",
+      "scenario": "只声明业务关系或发生字段名冲突",
+      "expected": "自动链接和校验结果与声明意图一致。"
+    },
+    {
+      "id": "AC-3",
+      "scenario": "独立验证与教师复核",
+      "expected": "交换两个字段的声明顺序，说明依赖第一个匹配字段会漏掉哪种情况。"
+    }
+  ],
+  "source": "SWE-bench Verified · django__django-12325 · 固定提交 29c126bb349526b5f1cd78facbe9f25906f18563",
+  "benchmark": {
+    "repo": "django/django",
+    "pullRequest": 12325,
+    "instanceId": "django__django-12325",
+    "baseCommit": "29c126bb349526b5f1cd78facbe9f25906f18563",
+    "difficulty": "1-4 hours",
+    "row": 81,
+    "license": "BSD-3-Clause"
+  },
+  "stack": "Python / Django",
+  "commands": {
+    "setup": "",
+    "test": "python tests/runtests.py --parallel=1 --verbosity=1 invalid_models_tests.test_relative_fields.ComplexClashTests.test_clash_parent_link invalid_models_tests.test_models.OtherModelTests.test_onetoone_with_parent_model invalid_models_tests.test_relative_fields.SelfReferentialFKClashTests.test_accessor_clash candidate",
+    "start": ""
+  },
+  "constraints": [
+    "保持上游公开接口及原有测试行为。",
+    "在现有源码中完成修复，在tests/candidate/tests.py补充回归测试。"
+  ],
+  "evaluation": {
+    "timeout": 75,
+    "memory": 768,
+    "network": "禁用"
+  },
+  "codeLines": 10158
+}

@@ -1,0 +1,52 @@
+[
+  {
+    "dimension": "D1",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "--tb=short",
+        "--disable-warnings",
+        "xarray/tests/test_dataarray.py::TestDataArray::test_reset_index",
+        "xarray/tests/test_dataset.py::TestDataset::test_reset_index",
+        "xarray/tests/test_dataset.py::TestDataset::test_reset_index_drop_dims",
+        "xarray/tests/test_dataset.py::TestDataset::test_reset_index_drop_convert[foo-False-dropped0-converted0-renamed0]",
+        "xarray/tests/test_dataset.py::TestDataset::test_reset_index_drop_convert[foo-True-dropped1-converted1-renamed1]",
+        "xarray/tests/test_dataset.py::TestDataset::test_reset_index_drop_convert[x-False-dropped2-converted2-renamed2]",
+        "xarray/tests/test_dataset.py::TestDataset::test_reset_index_drop_convert[x-True-dropped3-converted3-renamed3]",
+        "xarray/tests/test_dataset.py::TestDataset::test_reset_index_drop_convert[arg4-False-dropped4-converted4-renamed4]",
+        "xarray/tests/test_dataset.py::TestDataset::test_reset_index_drop_convert[arg5-True-dropped5-converted5-renamed5]",
+        "xarray/tests/test_dataset.py::TestDataset::test_reset_index_drop_convert[arg6-False-dropped6-converted6-renamed6]",
+        "xarray/tests/test_dataset.py::TestDataset::test_reset_index_drop_convert[arg7-True-dropped7-converted7-renamed7]",
+        "xarray/tests/test_groupby.py::test_groupby_drops_nans"
+      ]
+    ],
+    "expected": 0
+  },
+  {
+    "dimension": "D2",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "--tb=short",
+        "--disable-warnings",
+        "xarray/tests/test_dataarray.py::TestDataArray::test_indexes",
+        "xarray/tests/test_dataarray.py::TestDataArray::test_sel_float_multiindex",
+        "xarray/tests/test_dataarray.py::TestDataArray::test_selection_multiindex",
+        "xarray/tests/test_dataarray.py::TestDataArray::test_reset_coords",
+        "xarray/tests/test_dataarray.py::TestDataArray::test_set_index",
+        "xarray/tests/test_dataarray.py::TestDataArray::test_stack_unstack"
+      ]
+    ],
+    "expected": 0
+  }
+]

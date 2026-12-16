@@ -1,0 +1,39 @@
+[
+  {
+    "dimension": "D1",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "tests/runtests.py",
+        "--parallel=1",
+        "--verbosity=1",
+        "aggregation.tests.AggregateAnnotationPruningTests.test_non_aggregate_annotation_pruned",
+        "aggregation.tests.AggregateAnnotationPruningTests.test_unreferenced_aggregate_annotation_pruned",
+        "aggregation.tests.AggregateAnnotationPruningTests.test_unused_aliased_aggregate_pruned"
+      ]
+    ],
+    "expected": 0
+  },
+  {
+    "dimension": "D2",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "tests/runtests.py",
+        "--parallel=1",
+        "--verbosity=1",
+        "aggregation.tests.AggregateTestCase.test_add_implementation",
+        "aggregation.tests.AggregateTestCase.test_aggregate_alias",
+        "aggregation.tests.AggregateTestCase.test_aggregate_annotation",
+        "aggregation.tests.AggregateTestCase.test_aggregate_in_order_by",
+        "aggregation.tests.AggregateTestCase.test_aggregate_join_transform",
+        "aggregation.tests.AggregateTestCase.test_aggregate_multi_join"
+      ]
+    ],
+    "expected": 0
+  }
+]

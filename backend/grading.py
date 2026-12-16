@@ -1,8 +1,10 @@
 """Teacher-side oracles. Expected values, hidden fixtures and raw output stay on the worker."""
+from difflib import SequenceMatcher
 import json
 import re
 from . import model_client
 from .core import digest, obj
+from .curriculum import UPSTREAM_IDS
 from .sandbox import sandbox
 
 DIMENSIONS = ["需求达成", "健壮性与安全", "代码质量", "工程设计", "验证与测试", "分析与 AI 协作"]
@@ -253,17 +255,41 @@ def validate_rubric(answer, project, weights, *, require_criteria=False):
     return validated
 
 
+def _changed_sections(initial, project, check):
+    """Include every changed line and nearby context, with coordinates in each file."""
+    before, after = {}, {}
+    for path in sorted(initial.keys() | project.keys()):
+        if initial.get(path) == project.get(path):
+            continue
+        check()
+        left, right = initial.get(path, "").splitlines(), project.get(path, "").splitlines()
+        old, new = [], []
+        for group in SequenceMatcher(None, left, right).get_grouped_opcodes(6):
+            _, a, _, b, _ = group[0]
+            _, _, end_a, _, end_b = group[-1]
+            old.extend(f"{i+1} | {left[i]}" for i in range(a, end_a))
+            new.extend(f"{i+1} | {right[i]}" for i in range(b, end_b))
+        if path in initial:
+            before[path] = "\n".join(old)
+        if path in project:
+            after[path] = "\n".join(new)
+    return before, after
+
+
 def review_project(snapshot, objective, trace, check, frozen, request_key):
     """Score the subjective rubric. Only invalid model output gets up to two repair attempts."""
     problem, project = snapshot["problemSnapshot"], snapshot["files"]
     initial = problem.get("files", {})
-    prior = {path: content for path, content in initial.items() if project.get(path) != content}
-    if sum(map(len, project.values())) + sum(map(len, prior.values())) > MAX_CONTEXT_BYTES:
-        raise ValueError("提交快照超过模型评阅的上下文上限，需要人工评阅。")
-    # The submitted source is presented in full. Changed/deleted templates suffice to recover the baseline.
-    numbered = {path: "\n".join(f"{n} | {line}" for n, line in enumerate(content.splitlines(), 1))
-                for path, content in project.items()}
-    if not any(content.strip() for content in project.values()):
+    upstream = problem.get("id") in UPSTREAM_IDS
+    if upstream:
+        prior, numbered = _changed_sections(initial, project, check)
+    else:
+        prior = {path: content for path, content in initial.items() if project.get(path) != content}
+        if sum(map(len, project.values())) + sum(map(len, prior.values())) > MAX_CONTEXT_BYTES:
+            raise ValueError("提交快照超过模型评阅的上下文上限，需要人工评阅。")
+        numbered = {path: "\n".join(f"{n} | {line}" for n, line in enumerate(content.splitlines(), 1))
+                    for path, content in project.items()}
+    if not any(content.strip() for content in numbered.values()):
         raise ValueError("提交快照缺少可引用的非空文件行，需要人工评阅。")
     process = []
     for item in trace:
@@ -286,6 +312,8 @@ def review_project(snapshot, objective, trace, check, frozen, request_key):
         "measured_objective_scores": {row["id"]: row["score"] for row in objective if row["id"] in ("D1", "D2")},
         "recorded_operations": process,
     }
+    if upstream:
+        material["source_scope"] = "仅列出全部改动和相邻上下文，行号为各自文件实际行号。只引用files中展示的最终行。"
     content = obj(material)
     if len(content.encode("utf-8")) > MAX_CONTEXT_BYTES:
         raise ValueError("提交快照超过模型评阅的上下文上限，需要人工评阅。")

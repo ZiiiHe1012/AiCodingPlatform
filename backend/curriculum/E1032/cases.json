@@ -1,0 +1,42 @@
+[
+  {
+    "dimension": "D1",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "--tb=short",
+        "--disable-warnings",
+        "sympy/matrices/expressions/tests/test_blockmatrix.py::test_issue_17624",
+        "sympy/matrices/expressions/tests/test_matadd.py::test_zero_matrix_add"
+      ]
+    ],
+    "expected": 0
+  },
+  {
+    "dimension": "D2",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        "--tb=short",
+        "--disable-warnings",
+        "sympy/matrices/expressions/tests/test_blockmatrix.py::test_bc_matadd",
+        "sympy/matrices/expressions/tests/test_blockmatrix.py::test_bc_transpose",
+        "sympy/matrices/expressions/tests/test_blockmatrix.py::test_bc_dist_diag",
+        "sympy/matrices/expressions/tests/test_blockmatrix.py::test_block_plus_ident",
+        "sympy/matrices/expressions/tests/test_blockmatrix.py::test_BlockMatrix",
+        "sympy/matrices/expressions/tests/test_blockmatrix.py::test_block_collapse_explicit_matrices"
+      ]
+    ],
+    "expected": 0
+  }
+]

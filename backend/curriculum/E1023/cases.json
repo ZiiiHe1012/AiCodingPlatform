@@ -1,0 +1,38 @@
+[
+  {
+    "dimension": "D1",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "tests/runtests.py",
+        "--parallel=1",
+        "--verbosity=1",
+        "forms_tests.tests.test_forms.FormsTestCase.test_datetime_clean_disabled_callable_initial_microseconds",
+        "forms_tests.tests.test_forms.FormsTestCase.test_datetime_clean_disabled_callable_initial_bound_field"
+      ]
+    ],
+    "expected": 0
+  },
+  {
+    "dimension": "D2",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "tests/runtests.py",
+        "--parallel=1",
+        "--verbosity=1",
+        "forms_tests.tests.test_forms.FormsTestCase.test_callable_initial_data",
+        "forms_tests.tests.test_forms.FormsTestCase.test_changing_cleaned_data_in_clean",
+        "forms_tests.tests.test_forms.FormsTestCase.test_changing_cleaned_data_nothing_returned",
+        "forms_tests.tests.test_forms.FormsTestCase.test_cleaned_data_only_fields",
+        "forms_tests.tests.test_forms.FormsTestCase.test_dynamic_initial_data",
+        "forms_tests.tests.test_forms.FormsTestCase.test_form_with_disabled_fields"
+      ]
+    ],
+    "expected": 0
+  }
+]

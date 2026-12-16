@@ -8,10 +8,10 @@ import time
 import click
 from flask import Blueprint, g, request
 from . import capacity, local_runner, model_client
-from .ai_settings import AGENT_STRENGTHS, agent_max_steps, agent_strength
+from .ai_settings import AGENT_STRENGTHS, agent_max_steps, agent_strength, public_options
 from .core import audit, body, db, fail, files, ident, now, obj, ok, require, uid
 from . import grading
-from .curriculum import full_check_command
+from .curriculum import UPSTREAM_IDS, full_check_command
 from .grading import objective_scores
 from .sandbox import Interrupted, RunnerUnavailable, ServiceFault, TransientServiceFault, task_payload
 
@@ -163,7 +163,7 @@ def _new_interactive(kind, payload, exam, problem):
         payload["rules"]["max_steps"] = agent_max_steps()
         payload["rules"]["aiStrength"] = _effective_strength(exam or {})
         payload["rules"]["paged_reads"] = any(len(text) > 10000 for text in payload["files"].values())
-        if problem["id"] in ("E1015", "E1016") and payload["rules"]["paged_reads"]:
+        if problem["id"] in UPSTREAM_IDS and payload["rules"]["paged_reads"]:
             payload["rules"]["read_size"] = 4000
         # Freeze only confirmed turns from the same project, policy and permitted file scope.
         current_file = payload["active"] if exam and exam["aiContext"] == "当前文件" else None
@@ -180,7 +180,7 @@ def _new_interactive(kind, payload, exam, problem):
     if kind == "run":
         try:
             browser = payload.get("browser") is True
-            if browser and problem["id"] in ("E1015", "E1016"):
+            if browser and problem["id"] in UPSTREAM_IDS:
                 fail(422, "原仓题请在答题页点击完整验证。")
             local_runner.enqueue({"user_id": uid(), "exam_id": exam_id},
                                  terminal_task(payload["files"], problem, payload.get("command")), jid,
@@ -426,7 +426,10 @@ def ai_usage():
         rules = json.loads(accessible(scope)["config"])
         limits = rules["requests"], rules["tokens"]
     _prune_reservations()
-    return ok({**_usage(uid(), scope, limits), "strength": _effective_strength(rules)})
+    settings = public_options()
+    model = rules.get("model", settings["name"])
+    return ok({**_usage(uid(), scope, limits), "strength": _effective_strength(rules), "model": model,
+               "available": settings["available"] and model == settings["name"]})
 
 
 def _quota_call(row, token, step, rules, messages, check):
@@ -632,7 +635,7 @@ def _agent(row, token, data, check):
                 break
             try:
                 if data.get("browser"):
-                    if problem["id"] in ("E1015", "E1016"):
+                    if problem["id"] in UPSTREAM_IDS:
                         raise RunnerUnavailable("原仓题由学生点击「完整验证」后执行。")
                     result = local_runner.dispatch(row, terminal_task(project, problem, None), check, browser_job=row["id"])
                 else:

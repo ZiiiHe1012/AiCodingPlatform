@@ -99,10 +99,12 @@ function enter() {
       <section class="panel paper-info">
         <h2>{{ exam.className }}</h2>
         <div class="exam-time-row">
-          <Icon name="calendar" :size="17" />{{ formatTime(exam.start) }} — {{ formatTime(exam.end) }}（北京时间）
+          <Icon name="calendar" :size="17" />
+          <template v-if="exam.status === '草稿' && exam.durationMinutes">发布后立即开始</template>
+          <template v-else>{{ formatTime(exam.start) }} — {{ formatTime(exam.end) }}（北京时间）</template>
         </div>
         <dl>
-          <dt>考试安排</dt><dd>{{ exam.problemCount ?? exam.problemIds.length }} 道题 · {{ Math.round((Date.parse(exam.end) - Date.parse(exam.start)) / 60000) }} 分钟</dd>
+          <dt>考试安排</dt><dd>{{ exam.problemCount ?? exam.problemIds.length }} 道题 · {{ exam.durationMinutes ?? Math.round((Date.parse(exam.end) - Date.parse(exam.start)) / 60000) }} 分钟</dd>
           <dt>AI 额度</dt><dd>{{ exam.model === "course-coder-v1" ? "平台默认" : exam.model }} · {{ exam.requests }} 次 · {{ exam.tokens.toLocaleString() }} Token</dd>
           <dt>辅助范围</dt><dd>{{ exam.aiContext }} · {{ aiStrengthLabels[exam.aiStrength || "high"] }}</dd>
           <dt>交付内容</dt><dd>{{ exam.deliverables.join("、") }}</dd>

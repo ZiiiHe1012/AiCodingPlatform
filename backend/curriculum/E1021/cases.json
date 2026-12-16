@@ -1,0 +1,43 @@
+[
+  {
+    "dimension": "D1",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "tests/runtests.py",
+        "--parallel=1",
+        "--verbosity=1",
+        "expressions.tests.FTimeDeltaTests.test_date_case_subtraction",
+        "expressions.tests.FTimeDeltaTests.test_date_subquery_subtraction",
+        "expressions.tests.FTimeDeltaTests.test_date_subtraction",
+        "expressions.tests.FTimeDeltaTests.test_datetime_subquery_subtraction",
+        "expressions.tests.FTimeDeltaTests.test_datetime_subtraction_microseconds",
+        "expressions.tests.FTimeDeltaTests.test_time_subquery_subtraction",
+        "expressions.tests.FTimeDeltaTests.test_time_subtraction"
+      ]
+    ],
+    "expected": 0
+  },
+  {
+    "dimension": "D2",
+    "module": "subprocess",
+    "function": "call",
+    "args": [
+      [
+        "python",
+        "tests/runtests.py",
+        "--parallel=1",
+        "--verbosity=1",
+        "expressions.tests.ExpressionOperatorTests.test_lefthand_subtraction",
+        "expressions.tests.ExpressionOperatorTests.test_right_hand_subtraction",
+        "expressions.tests.FTimeDeltaTests.test_date_comparison",
+        "expressions.tests.FTimeDeltaTests.test_date_minus_duration",
+        "expressions.tests.FTimeDeltaTests.test_datetime_subtraction",
+        "expressions.tests.FTimeDeltaTests.test_delta_add"
+      ]
+    ],
+    "expected": 0
+  }
+]

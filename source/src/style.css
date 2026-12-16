@@ -1346,7 +1346,7 @@ tbody tr:hover {
 /* Problem library */
 .problem-type-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(162px, 1fr));
   gap: 18px;
   margin-bottom: 24px;
 }
@@ -1976,6 +1976,10 @@ tbody tr:hover {
   justify-content: space-between;
   align-items: center;
   gap: 24px;
+}
+.report-overview > div:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .report-overview h2 {
   font-size: 21px;
@@ -3908,6 +3912,10 @@ tbody tr:hover {
   .report-overview {
     padding: 20px;
     gap: 15px;
+    flex-wrap: wrap;
+  }
+  .report-overview > div:first-child {
+    flex-basis: 100%;
   }
   .report-overview h2 {
     font-size: 17px;
@@ -3925,8 +3933,10 @@ tbody tr:hover {
     font-size: 11px;
   }
   .report-score {
-    min-width: 92px;
-    padding-left: 15px;
+    min-width: 0;
+    flex: 1;
+    border-left: none;
+    padding-left: 0;
   }
   .report-score b {
     font-size: 32px;

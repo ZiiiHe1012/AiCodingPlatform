@@ -1,0 +1,62 @@
+{
+  "title": "SymPy · 连续分布的累积分布函数",
+  "repository": "sympy/sympy",
+  "entryFile": "sympy/stats/crv_types.py",
+  "duration": 300,
+  "tags": [
+    "SWE-bench Verified",
+    "原仓实战",
+    "人工研判",
+    "符号积分",
+    "概率分布"
+  ],
+  "description": "部分分布调用cdf时，通用积分长时间无结果或留下未求值的表达式。需要在保留符号参数和支持集语义的同时提供可直接求值的表达式。",
+  "requirements": [
+    "处理反正弦分布和多种连续分布，保留通用求积路径，验证符号参数、位置和尺度的处理。",
+    "对至少两种分布用求导、边界极限或数值积分做独立核对，说明公式的适用域。",
+    "提交一个能区分修复前后行为的回归测试，记录失败位置与验证结果。"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "scenario": "在非标准区间计算反正弦分布的累积概率",
+      "expected": "区间内部与密度积分一致，端点得到正确概率。"
+    },
+    {
+      "id": "AC-2",
+      "scenario": "改变分布参数或使用其他已支持的连续分布",
+      "expected": "不依赖某组常数，原有分布和回退路径可用。"
+    },
+    {
+      "id": "AC-3",
+      "scenario": "独立验证与教师复核",
+      "expected": "对至少两种分布用求导、边界极限或数值积分做独立核对，说明公式的适用域。"
+    }
+  ],
+  "source": "SWE-bench Verified · sympy__sympy-13878 · 固定提交 7b127bdf71a36d85216315f80c1b54d22b060818",
+  "benchmark": {
+    "repo": "sympy/sympy",
+    "pullRequest": 13878,
+    "instanceId": "sympy__sympy-13878",
+    "baseCommit": "7b127bdf71a36d85216315f80c1b54d22b060818",
+    "difficulty": ">4 hours",
+    "row": 441,
+    "license": "BSD-3-Clause"
+  },
+  "stack": "Python / SymPy",
+  "commands": {
+    "setup": "",
+    "test": "python -m pytest -q -x --tb=short --disable-warnings tests/test_candidate.py sympy/stats/tests/test_continuous_rv.py::test_arcsin sympy/stats/tests/test_continuous_rv.py::test_ContinuousDomain sympy/stats/tests/test_continuous_rv.py::test_precomputed_cdf",
+    "start": ""
+  },
+  "constraints": [
+    "保持上游公开接口及原有测试行为。",
+    "在现有源码中完成修复，在tests/test_candidate.py补充回归测试。"
+  ],
+  "evaluation": {
+    "timeout": 75,
+    "memory": 768,
+    "network": "禁用"
+  },
+  "codeLines": 10063
+}

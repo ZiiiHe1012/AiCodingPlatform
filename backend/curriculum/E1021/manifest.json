@@ -1,0 +1,62 @@
+{
+  "title": "Django · 时间差表达式的类型推断",
+  "repository": "django/django",
+  "entryFile": "django/db/models/expressions.py",
+  "duration": 180,
+  "tags": [
+    "SWE-bench Verified",
+    "原仓实战",
+    "人工研判",
+    "表达式树",
+    "日期运算"
+  ],
+  "description": "日期时间字段相减后继续参与时长计算，ORM会报字段类型混用。定位表达式解析和后端编译各自承担的职责。",
+  "requirements": [
+    "让同类时间值相减得到可组合的时长表达式，支持条件表达式和子查询。",
+    "分别测试纯日期和带时分秒的输入，说明过早推断类型会影响哪些嵌套表达式。",
+    "提交一个能区分修复前后行为的回归测试，记录失败位置与验证结果。"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "scenario": "相减的一侧来自Case或子查询",
+      "expected": "时长类型与计算值正确，无需额外包装。"
+    },
+    {
+      "id": "AC-2",
+      "scenario": "时长继续参与加减",
+      "expected": "保留精度，不改变普通数值表达式的结果。"
+    },
+    {
+      "id": "AC-3",
+      "scenario": "独立验证与教师复核",
+      "expected": "分别测试纯日期和带时分秒的输入，说明过早推断类型会影响哪些嵌套表达式。"
+    }
+  ],
+  "source": "SWE-bench Verified · django__django-13128 · 固定提交 2d67222472f80f251607ae1b720527afceba06ad",
+  "benchmark": {
+    "repo": "django/django",
+    "pullRequest": 13128,
+    "instanceId": "django__django-13128",
+    "baseCommit": "2d67222472f80f251607ae1b720527afceba06ad",
+    "difficulty": "1-4 hours",
+    "row": 100,
+    "license": "BSD-3-Clause"
+  },
+  "stack": "Python / Django",
+  "commands": {
+    "setup": "",
+    "test": "python tests/runtests.py --parallel=1 --verbosity=1 expressions.tests.FTimeDeltaTests.test_date_case_subtraction expressions.tests.FTimeDeltaTests.test_date_subquery_subtraction expressions.tests.FTimeDeltaTests.test_date_subtraction expressions.tests.FTimeDeltaTests.test_datetime_subquery_subtraction expressions.tests.FTimeDeltaTests.test_datetime_subtraction_microseconds expressions.tests.FTimeDeltaTests.test_time_subquery_subtraction expressions.tests.FTimeDeltaTests.test_time_subtraction expressions.tests.IterableLookupInnerExpressionsTests.test_in_lookup_allows_F_expressions_and_expressions_for_datetimes candidate",
+    "start": ""
+  },
+  "constraints": [
+    "保持上游公开接口及原有测试行为。",
+    "在现有源码中完成修复，在tests/candidate/tests.py补充回归测试。"
+  ],
+  "evaluation": {
+    "timeout": 75,
+    "memory": 768,
+    "network": "禁用"
+  },
+  "codeLines": 11423
+}

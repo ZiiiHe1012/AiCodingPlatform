@@ -18,7 +18,7 @@ class GradeReleaseTests(ApiTestCase):
         deadline = (now + timedelta(hours=1)).isoformat(timespec="milliseconds")
         exam = self.request(self.teacher, "POST", "/exams", status=201, data={
             "title": "工程考试评分", "classId": room["id"], "start": (now - timedelta(minutes=5)).isoformat(),
-            "end": deadline, "problemIds": ["E1002@v2.0"], "weights": [100],
+            "end": deadline, "problemIds": ["E1002@v2.0", "E1001"], "weights": [50, 50],
         })
         exam_path = f"/exams/{exam['id']}"
         self.request(self.teacher, "POST", exam_path + "/publish", data={})
@@ -47,9 +47,13 @@ class GradeReleaseTests(ApiTestCase):
         self.assertEqual(scored["grading_method"], "hybrid")
         self.assertEqual([dim["score"] for dim in scored["dimensions"]], [0, 0, 100, 100, 100, 100])
         self.assertEqual(scored["score"], 45)
+        grade, = self.request(self.teacher, "GET", exam_path + "/grades")["items"]
+        self.assertEqual(grade["submissions"][0]["title"], exam["snapshots"][0]["title"])
+        self.assertEqual(grade["score"], 22.5)
         private = self.request(student, "GET", report)
         self.assertFalse(private["score_visible"])
         self.assertIsNone(private["score"])
+        self.assertIsNone(private["exam_result"])
         self.assertEqual(private["dimensions"], [])
         self.assertIsNone(self.request(student, "GET", "/submissions?view=summary")[0]["scores"])
 
@@ -57,6 +61,7 @@ class GradeReleaseTests(ApiTestCase):
             self.request(self.teacher, "POST", exam_path + "/grades/publish", data={})
         released = self.request(student, "GET", report)
         self.assertTrue(released["score_visible"])
+        self.assertEqual(released["exam_result"], {"score": grade["score"], "weight": 50, "answered": 1, "total": 2})
         self.assertEqual(released["score"], scored["score"])
         self.assertEqual(released["dimensions"], scored["dimensions"])
         self.assertEqual(self.request(student, "GET", "/submissions?view=summary")[0]["scores"],
