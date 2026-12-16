@@ -4502,3 +4502,20 @@ tbody tr:hover {
 .preview-meta b {
   text-align: right;
 }
+.el-dialog { max-width: calc(100vw - 28px); }
+.el-message-box { max-width: calc(100vw - 28px); }
+.el-dialog__body details > summary { cursor: pointer; margin-block: 8px; }
+.el-dialog__body details pre { background: #f5f8fd; padding: 12px; border-radius: 8px; line-height: 1.55; }
+.el-dialog__body details details { padding-left: 14px; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+.global-search input:focus-visible, .el-input__inner:focus-visible, .monaco-editor textarea:focus-visible { outline: none; }
+@media (max-width: 760px) {
+  .page-heading, .button-row, .panel-heading, .tab-row { flex-wrap: wrap; gap: 10px; }
+  .page-heading h1 { overflow-wrap: anywhere; }
+  .panel-heading .el-select, .filter-panel .el-select { max-width: 100%; }
+  .el-dialog { margin-top: 6vh; }
+  .el-dialog__body { overflow-wrap: anywhere; }
+  .el-dialog__footer { display: flex; gap: 8px; justify-content: end; flex-wrap: wrap; }
+  .el-dialog__footer .el-button + .el-button { margin-left: 0; }
+  .el-picker-panel.el-date-range-picker { max-width: calc(100vw - 12px); overflow-x: auto; }
+}

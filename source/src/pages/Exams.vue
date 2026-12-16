@@ -1,27 +1,27 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
-import { useRouter } from "vue-router";
+import { useRouter, useRoute } from "vue-router";
 import { state } from "../store";
 import { formatTime } from "../domain";
 import Icon from "../components/Icon.vue";
 const router = useRouter(),
+  route = useRoute(),
   filter = ref("全部考试");
-const exams = computed(() =>
-  state.exams.filter(
-    (e) =>
-      filter.value === "全部考试" ||
-      (filter.value === "个人模拟"
-        ? e.personal
-        : filter.value === "待参加"
-          ? ["进行中", "已发布"].includes(e.status) && !e.receipt
-          : !!e.receipt || ["成绩已发布", "已结束"].includes(e.status)),
-  ),
-);
+const staff = computed(() => state.role !== "student");
+const exams = computed(() => state.exams.filter(e => {
+  if (route.query.room && e.classId !== route.query.room) return false;
+  if (filter.value === "全部考试") return true;
+  if (filter.value === "个人模拟") return e.personal;
+  if (filter.value === "待参加") return !e.receipt && ["进行中","已发布"].includes(e.status);
+  if (filter.value === "已结束") return !!e.receipt || ["成绩已发布","已结束"].includes(e.status);
+  return e.status === filter.value;
+}));
 </script>
 <template>
   <div class="page-heading">
     <div>
       <h1>考试中心</h1>
+      <RouterLink v-if="route.query.room" class="text-link" to="/exams">查看全部班级</RouterLink>
     </div>
     <el-button
       v-if="state.role !== 'student'"
@@ -34,7 +34,7 @@ const exams = computed(() =>
   </div>
   <div class="tab-row">
     <button
-      v-for="t in ['全部考试', '待参加', '已结束', '个人模拟']"
+      v-for="t in staff ? ['全部考试','草稿','已发布','进行中','已结束'] : ['全部考试','待参加','已结束','个人模拟']"
       :key="t"
       :class="{ active: filter === t }"
       @click="filter = t"
@@ -66,9 +66,9 @@ const exams = computed(() =>
           {{ formatTime(exam.end) }}</span
         ><span
           ><Icon name="file" :size="15" />{{ exam.problemCount ?? exam.problemIds.length }} 道题目
-          <i /> AI Coding</span
+          <template v-if="exam.canManage && !exam.personal && exam.participantIds?.length"><i /> 已交卷 {{ exam.submittedCount }} / {{ exam.participantIds.length }}</template></span
         ><span
-          ><Icon name="sparkles" :size="15" />{{ exam.model }} ·
+          ><Icon name="sparkles" :size="15" />{{ exam.model === "course-coder-v1" ? "AI 助手" : exam.model }} ·
           {{ exam.requests }} 次 /
           {{ exam.tokens.toLocaleString() }} token</span
         >
@@ -90,5 +90,7 @@ const exams = computed(() =>
       </div>
     </section>
   </div>
-  <el-empty v-if="!exams.length" description="暂无符合条件的考试" />
+  <el-empty v-if="!exams.length" description="暂无考试安排">
+    <el-button v-if="!staff && !state.exams.length" @click="router.push('/classes?new=1')">加入班级</el-button>
+  </el-empty>
 </template>

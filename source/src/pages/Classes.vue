@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
-import { useRouter } from "vue-router";
+import { useRouter, useRoute } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { backend } from "../services/contracts";
 import { state } from "../store";
 import Icon from "../components/Icon.vue";
 const router = useRouter(),
-  dialog = ref(false),
+  route = useRoute(),
+  dialog = ref(route.query.new === "1"),
   name = ref(""),
   invite = ref(""),
-  selectedId = ref(state.classes[0]?.id || ""),
+  selectedId = ref(state.classes.find(c => c.id === route.query.room)?.id || state.classes[0]?.id || ""),
   memberSearch = ref(""),
   importDialog = ref(false),
   csv = ref(""),
@@ -128,7 +129,7 @@ async function archiveClass() {
             ><Icon name="users" :size="15" />{{ c.memberCount ?? c.members.length }} 位成员</span
           ><span
             ><Icon name="calendar" :size="15" />{{
-              state.exams.filter((e) => e.className === c.name).length
+              state.exams.filter(e => e.classId ? e.classId === c.id : e.className === c.name).length
             }}
             场考试</span
           >
@@ -140,7 +141,6 @@ async function archiveClass() {
     <div class="panel-heading">
       <div>
         <h2>{{ selected.name }}</h2>
-        <p>成员与考试安排 · 名单变动不影响历史答卷</p>
       </div>
       <div v-if="teacher" class="button-row">
         <el-button :disabled="selected.archived" @click="importDialog = true"
@@ -148,7 +148,7 @@ async function archiveClass() {
         ><el-button
           type="primary"
           :disabled="selected.archived"
-          @click="router.push('/exams/new')"
+          @click="router.push('/exams/new?room=' + selected.id)"
           >安排考试</el-button
         ><el-dropdown
           ><button class="icon-btn" aria-label="班级操作">
@@ -167,7 +167,7 @@ async function archiveClass() {
         >
       </div>
     </div>
-    <div v-if="teacher" class="invite-strip">
+    <div v-if="teacher && !selected.archived" class="invite-strip">
       <Icon name="key" :size="19" /><span>班级邀请码</span
       ><b>{{ selected.code }}</b
       ><button
@@ -236,16 +236,16 @@ async function archiveClass() {
     </div>
     <div v-else class="form-panel">
       <p>任课教师：{{ selected.teacher }}</p>
-      <p>成员数量：{{ selected.members.length }} 人</p>
-      <el-button @click="router.push('/exams')"
+      <p>成员数量：{{ selected.memberCount ?? selected.members.length }} 人</p>
+      <el-button @click="router.push('/exams?room=' + selected.id)"
         >查看本班考试安排 <Icon name="arrow" :size="16"
       /></el-button>
     </div>
   </section>
-  <el-empty v-else description="尚未加入班级" /><el-dialog
+  <el-empty v-else :description="teacher ? '尚未创建班级' : '尚未加入班级'" /><el-dialog
     v-model="dialog"
     :title="teacher ? '创建班级' : '加入班级'"
-    width="450px"
+    width="min(450px,94vw)"
     ><el-form label-position="top"
       ><el-form-item v-if="teacher" label="班级名称"
         ><el-input

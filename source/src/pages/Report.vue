@@ -129,7 +129,8 @@ async function review() {
   try {
     await api.review(selected.value!.id, reason.value.trim());
     reviewDialog.value = false;
-    ElMessage.success("复核申请已记录，处理目标为 2 个工作日");
+    ElMessage.success("复核申请已提交");
+    await refresh();
   } catch (e) {
     ElMessage.error((e as Error).message);
   } finally {
@@ -140,10 +141,19 @@ watch(() => selected.value?.id, () => {
   loadError.value = "";
   refresh();
 }, { immediate: true });
+function refreshVisible() {
+  if (!document.hidden) void refresh();
+}
 onMounted(() => {
-  poll = setInterval(refresh, 1500);
+  window.addEventListener("focus", refreshVisible);
+  poll = setInterval(() => {
+    if (selected.value && (loadError.value || ["ACCEPTED","QUEUED","TESTING","AI_SCORING"].includes(selected.value.status))) refreshVisible();
+  }, 2500);
 });
-onBeforeUnmount(() => clearInterval(poll));
+onBeforeUnmount(() => {
+  clearInterval(poll);
+  window.removeEventListener("focus", refreshVisible);
+});
 </script>
 <template>
   <div class="page-heading">
@@ -179,7 +189,7 @@ onBeforeUnmount(() => clearInterval(poll));
             state.problems.find((p) => p.id === s.problemId)
           )?.title
         }}</b
-        ><span>{{ formatTime(s.createdAt) }}</span
+        ><span>{{ s.kind === "final" ? "答卷" : s.kind === "process" ? "过程" : "练习" }} · {{ formatTime(s.createdAt) }}</span
         ><span
           class="tag"
           :class="s.status === 'COMPLETED' ? 'green' : 'orange'"
@@ -394,7 +404,7 @@ onBeforeUnmount(() => clearInterval(poll));
         <section v-if="selected.adjustment" class="notice">
           <b
             >人工复核已调整 · 原始得分
-            {{ weightedScore(selected.adjustment.oldScores).toFixed(2) }}</b
+            {{ weightedScore(selected.adjustment.oldScores, problem?.weights).toFixed(2) }}</b
           >
           <p>
             {{ selected.adjustment.reason }} ·
@@ -417,8 +427,8 @@ onBeforeUnmount(() => clearInterval(poll));
               <p>评分提示版本 <code style="overflow-wrap:anywhere">{{ report.provenance.prompt_version }}</code></p>
               <p>量规 {{ report.provenance.rubric_version }} · 题目 {{ report.provenance.problem_version }}</p>
             </details>
-            <p class="tiny muted">
-              正式成绩公布后 48 小时内可申请复核，每个成绩版本仅能申请一次。
+            <p v-if="report?.review_deadline && !reviewExpired && !selected.review && selected.userId === userId()">
+              复核截止 {{ formatTime(report.review_deadline) }}
             </p>
           </div>
           <div class="button-row">
@@ -433,6 +443,7 @@ onBeforeUnmount(() => clearInterval(poll));
               "
               ><Icon name="download" :size="15" />项目快照</el-button
             ><el-button
+              v-if="selected.userId === userId()"
               :disabled="!!selected.review || reviewExpired"
               @click="reviewDialog = true"
               >{{

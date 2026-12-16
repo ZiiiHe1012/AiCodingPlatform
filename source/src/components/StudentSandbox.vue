@@ -104,15 +104,13 @@ async function render(event: Event, vite = false) {
         <nav aria-label="终端操作">
           <template v-if="'index.html' in files">
             <button :disabled="frozen" @click="render($event)">构建网页预览</button>
-            <button v-if="practice" :disabled="frozen" @click="render($event, true)">启动Vite服务</button>
+            <button v-if="practice" :disabled="frozen" @click="render($event, true)" title="使用联网的 StackBlitz 环境">启动Vite服务</button>
           </template>
           <button @click="closeTerminal">返回编辑器</button>
         </nav>
       </header>
       <div ref="log" class="exam-terminal-log" tabindex="0" role="log" aria-label="终端输出">
-        <p class="exam-terminal-meta"><strong>浏览器工作区</strong><template v-if="info"> · {{ info.id }}</template> · 草稿 v{{ version }}</p>
-        <p v-if="upstream" class="exam-terminal-meta">点击完整验证后，教师端会在固定的Linux环境中运行公开测试。</p>
-        <p v-else-if="practice && info && !info.stack.toLowerCase().includes('python')" class="exam-terminal-meta">其他Node命令和Vite服务会联网加载StackBlitz工具链。</p>
+        <p class="exam-terminal-meta"><strong>浏览器工作区</strong> · 草稿 v{{ version }}</p>
         <div v-for="(entry, i) in transcript" :key="i" class="exam-terminal-entry">
           <div><span class="exam-prompt">/project &gt;</span> {{ entry.command }}</div>
           <pre v-if="entry.output !== undefined">{{ entry.output }}</pre>

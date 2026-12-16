@@ -1,19 +1,24 @@
 <script setup lang="ts">
-import { ref, computed, watch } from "vue";
+import { ref, computed, watch, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import { state } from "../store";
-import { api } from "../services/api";
-import { aiStrengthLabels, validateWeights } from "../domain";
+import { api, isMock, request } from "../services/api";
+import { backend } from "../services/contracts";
+import { showError } from "../services/management";
+import { aiStrengthLabels, formatTime, validateWeights } from "../domain";
 import type { AgentStrength, Exam } from "../types";
-import { taskTypes, stacks } from "../data";
+import { taskTypes } from "../data";
 import Icon from "../components/Icon.vue";
 const route = useRoute(),
   router = useRouter(),
   personal = computed(() => route.path === "/mock");
+const rooms = state.classes.filter(c => !c.archived && (c.code || isMock));
+const stacks = [...new Set(state.problems.map(p => p.stack))];
+const draftId = ref("");
 const step = ref(0),
   title = ref(""),
-  classId = ref(state.classes.find((c) => !c.archived)?.id || ""),
+  classId = ref(rooms.find(c => c.id === route.query.room)?.id || rooms[0]?.id || ""),
   range = ref<[Date, Date]>([
     new Date(Date.now() + 3600000),
     new Date(Date.now() + 9000000),
@@ -32,17 +37,51 @@ const step = ref(0),
   aiContext = ref<Exam["aiContext"]>("项目文件"),
   aiStrength = ref<AgentStrength>("high"),
   deliverables = ref(["项目代码与测试", "变更说明", "AI 协作与验证记录"]),
-  model = ref("course-coder-v1"),
+  model = ref(""),
+  aiAvailable = ref(false),
   requests = ref(40),
   tokens = ref(60000),
   board = ref(false),
   publicBoard = ref(false),
-  release = ref("manual"),
   busy = ref(false),
   mode = ref("手动选题");
 const maySetStrength = computed(() => state.role === "teacher" || state.role === "admin");
 const classroom = computed(() => state.classes.find(c => c.id === classId.value));
-watch(classId, () => { selectedStudents.value = []; });
+watch(classId, () => { selectedStudents.value = []; }, { flush: "sync" });
+onMounted(async () => {
+  if (isMock) return;
+  try {
+    const policy = await request<{model:string; strength: AgentStrength; available:boolean}>("GET","/settings/ai/status");
+    model.value = policy.model;
+    aiAvailable.value = policy.available;
+    aiStrength.value = policy.strength;
+  } catch (error) { showError(error); }
+  if (!route.query.draft || personal.value) return;
+  try {
+    const paper = await backend.exams.detail(String(route.query.draft));
+    if (paper.status !== "草稿" || !paper.canManage) throw new Error("当前考试无法编辑");
+    draftId.value = paper.id;
+    title.value = paper.title;
+    classId.value = rooms.find(c => c.id === paper.classId)?.id || "";
+    range.value = [new Date(paper.start), new Date(paper.end)];
+    immediate.value = Date.parse(paper.start) <= Date.now();
+    limitRoster.value = !!paper.selectedParticipants;
+    selectedStudents.value = paper.selectedParticipants || [];
+    selection.value = paper.problemIds.filter(id => state.problems.some(p => p.id === id));
+    if (selection.value.length !== paper.problemIds.length) ElMessage.warning("有题目已下架，请重新选题并核对权重");
+    weights.value = Object.fromEntries(paper.problemIds.map((id,i) => [id,paper.weights[i]]));
+    requests.value = paper.requests;
+    tokens.value = paper.tokens;
+    aiContext.value = paper.aiContext;
+    aiStrength.value = paper.aiStrength || "high";
+    deliverables.value = paper.deliverables;
+    board.value = paper.leaderboard;
+    publicBoard.value = !!paper.publicLeaderboard;
+  } catch (error) {
+    showError(error);
+    await router.replace("/exams");
+  }
+});
 const available = computed(() =>
   state.problems.filter(
     (p) =>
@@ -63,6 +102,8 @@ const totalWeight = computed(() =>
 function toggle(id: string) {
   if (selection.value.includes(id)) {
     selection.value = selection.value.filter((x) => x !== id);
+  } else if (selection.value.length === 20) {
+    return ElMessage.warning("每场考试最多选择 20 道题");
   } else selection.value.push(id);
   balance();
 }
@@ -81,10 +122,9 @@ function draw() {
     return ElMessage.warning(
       `符合条件的题目仅 ${available.value.length} 道，无法抽取 ${count.value} 道`,
     );
-  selection.value = [...available.value]
-    .sort(() => Math.random() - 0.5)
-    .slice(0, count.value)
-    .map((p) => p.id);
+  const pool = [...available.value];
+  selection.value = Array.from({ length: count.value }, () =>
+    pool.splice(Math.floor(Math.random() * pool.length), 1)[0].id);
   balance();
   ElMessage.success("已重新抽取不重复题目");
 }
@@ -97,7 +137,7 @@ function next() {
       return ElMessage.warning("请选择参加考试的学生");
     if (
       !personal.value &&
-      (!range.value ||
+      (!range.value?.[0] || !range.value[1] ||
         range.value[1].getTime() <= Date.now() ||
         (!immediate.value && range.value[1] <= range.value[0]))
     )
@@ -111,9 +151,11 @@ function next() {
       !validateWeights(selection.value.map((id) => weights.value[id])))
   )
     return ElMessage.warning("请选择题目，每题权重大于 0 且合计 100%");
+  if (step.value === 1 && (!requests.value || !tokens.value)) return ElMessage.warning("请填写 AI 调用额度");
   step.value++;
 }
-async function publish() {
+async function publish(asDraft = false) {
+  if (busy.value) return;
   if (!validateWeights(selection.value.map((id) => weights.value[id])))
     return ElMessage.warning("请检查题目权重");
   busy.value = true;
@@ -130,10 +172,11 @@ async function publish() {
         : state.classes.find((c) => c.id === classId.value)!.name,
       start: start.toISOString(),
       end: end.toISOString(),
-      status: personal.value ? "进行中" : "已发布",
+      status: personal.value ? "进行中" : asDraft ? "草稿" : "已发布",
+      classId: personal.value ? undefined : classId.value,
       problemIds: [...selection.value],
       weights: selection.value.map((id) => weights.value[id]),
-      model: model.value,
+      model: model.value || "course-coder-v1",
       aiContext: aiContext.value,
       aiMode: maySetStrength.value && aiStrength.value === "low" ? "仅分析建议" : "对话与代码建议",
       ...(maySetStrength.value ? { aiStrength: aiStrength.value } : {}),
@@ -145,17 +188,21 @@ async function publish() {
       leaderboard: !personal.value && board.value,
       publicLeaderboard: !personal.value && board.value && publicBoard.value,
       published: false,
-      snapshots: JSON.parse(JSON.stringify(chosen.value)),
-      ...(!personal.value && limitRoster.value ? {selectedParticipants:[...selectedStudents.value]} : {}),
-      participantIds: personal.value
-        ? ["u-student"]
-        : state.classes
-            .find((c) => c.id === classId.value)!
-            .members.map((m) => m.id),
+      selectedParticipants: !personal.value && limitRoster.value ? [...selectedStudents.value] : undefined,
     };
-    await api.createExam(exam);
-    ElMessage.success("考试已创建，题目版本与规则已冻结");
-    router.push("/exams/" + exam.id);
+    if (isMock) {
+      exam.snapshots = JSON.parse(JSON.stringify(chosen.value));
+      exam.participantIds = classroom.value?.members.map(m => m.id);
+    }
+    if (draftId.value) {
+      exam.id = draftId.value;
+      await request("PATCH", "/exams/" + exam.id, { ...exam, selectedParticipants: exam.selectedParticipants ?? null });
+      if (!asDraft) await backend.exams.publish(exam.id);
+    } else {
+      await api.createExam(exam);
+    }
+    ElMessage.success(asDraft ? "草稿已保存" : personal.value ? "模拟考试已创建" : "考试已发布");
+    await router.push("/exams/" + exam.id);
   } catch (e) {
     ElMessage.error((e as Error).message);
   } finally {
@@ -166,11 +213,14 @@ async function publish() {
 <template>
   <div class="page-heading">
     <div>
-      <h1>{{ personal ? "创建个人模拟" : "组卷与考试发布" }}</h1>
+      <h1>{{ personal ? "创建个人模拟" : draftId ? "编辑考试草稿" : "组卷与考试发布" }}</h1>
     </div>
     <el-button @click="router.push('/exams')">取消</el-button>
   </div>
-  <section class="panel builder-panel">
+  <el-empty v-if="!personal && !rooms.length" description="先创建一个班级">
+    <el-button type="primary" @click="router.push('/classes?new=1')">创建班级</el-button>
+  </el-empty>
+  <section v-else class="panel builder-panel">
     <el-steps :active="step" finish-status="success" align-center
       ><el-step title="基本信息" description="范围与时间" /><el-step
         title="选题与 AI 规则"
@@ -192,7 +242,7 @@ async function publish() {
           ><el-form-item v-if="!personal" label="目标班级 *"
             ><el-select v-model="classId" placeholder="选择班级"
               ><el-option
-                v-for="c in state.classes.filter((c) => !c.archived)"
+                v-for="c in rooms"
                 :key="c.id"
                 :label="c.name"
                 :value="c.id" /></el-select></el-form-item
@@ -203,10 +253,10 @@ async function publish() {
             </el-select>
           </el-form-item><el-form-item v-if="!personal" label="考试时间（北京时间） *"
             ><el-checkbox v-model="immediate">发布后立即开始</el-checkbox>
-            <el-date-picker v-if="immediate" v-model="range[1]" type="datetime" placeholder="截止时间" />
+            <el-date-picker v-if="immediate" v-model="range[1]" :clearable="false" type="datetime" placeholder="截止时间" />
             <el-date-picker v-else
               v-model="range"
-              type="datetimerange"
+              :clearable="false" type="datetimerange"
               start-placeholder="开始时间"
               end-placeholder="截止时间"
               format="YYYY-MM-DD HH:mm" /></el-form-item
@@ -251,7 +301,7 @@ async function publish() {
             ><el-input-number
               v-model="count"
               :min="1"
-              :max="12"
+              :max="20"
               style="width: 120px"
             /><el-button @click="draw">重新抽题</el-button></template
           >
@@ -300,7 +350,7 @@ async function publish() {
           </table>
           <el-empty
             v-if="!available.length"
-            description="暂无符合条件的已发布私有题目"
+            :description="personal ? '暂无符合条件的私有题目' : '暂无匹配题目'"
             ><el-button @click="router.push('/banks')"
               >前往题库管理创建</el-button
             ></el-empty
@@ -314,20 +364,17 @@ async function publish() {
         <h3>统一 AI 条件</h3>
         <div class="form-three-columns">
           <label
-            >固定模型<el-select v-model="model"
-              ><el-option
-                label="course-coder-v1"
-                value="course-coder-v1" /></el-select></label
+            >平台模型<el-input :model-value="aiAvailable ? model : '暂不可用'" readonly /></label
           ><label
             >成功请求上限<el-input-number
               v-model="requests"
               :min="1"
-              :max="100" /></label
+              :max="500" /></label
           ><label
             >累计 Token 上限<el-input-number
               v-model="tokens"
               :min="1000"
-              :max="100000"
+              :max="2000000"
               :step="1000"
           /></label>
         </div>
@@ -340,9 +387,7 @@ async function publish() {
             <el-select v-model="aiStrength" aria-label="本场 AI 强度上限">
               <el-option v-for="(label, value) in aiStrengthLabels" :key="value" :label="label" :value="value" />
             </el-select>
-            <small class="muted">平台上限更低时，按平台上限执行。</small>
           </label>
-          <p v-else class="muted">个人模拟使用平台设置的 AI 辅助强度。</p>
         </div>
         <h3 class="project-field">交付要求</h3>
         <el-checkbox-group v-model="deliverables"
@@ -355,9 +400,7 @@ async function publish() {
         >
       </template>
       <template v-if="step === 2"
-        ><div class="section-intro">
-          <h2>确认后，准备开始</h2>
-        </div>
+        >
         <div class="publish-summary">
           <h2>{{ title }}</h2>
           <p>
@@ -367,6 +410,11 @@ async function publish() {
                 : state.classes.find((c) => c.id === classId)?.name
             }}
           </p>
+          <p v-if="!personal">
+            {{ immediate ? "立即开考" : formatTime(range[0].toISOString()) }} — {{ formatTime(range[1].toISOString()) }}
+            · {{ limitRoster ? selectedStudents.length : classroom?.members.length }} 人
+          </p>
+          <p v-else>{{ duration }} 分钟</p>
           <div v-for="(p, i) in chosen" :key="p.id" class="publish-problem">
             <span>{{ String(i + 1).padStart(2, "0") }}</span
             ><b>{{ p.title }}</b
@@ -374,25 +422,18 @@ async function publish() {
             ><strong>{{ weights[p.id] }}%</strong>
           </div>
           <div class="summary-rule">
-            <Icon name="sparkles" />{{ model }} · {{ requests }} 次请求 ·
+            <Icon name="sparkles" />{{ aiAvailable ? model : "AI 暂不可用" }} · {{ requests }} 次请求 ·
             {{ tokens.toLocaleString() }} token · {{ aiContext }} · {{ maySetStrength ? aiStrengthLabels[aiStrength] : "使用平台 AI 强度" }}
           </div>
           <p>交付物：{{ deliverables.join("、") }}</p>
         </div>
         <template v-if="!personal"
           ><el-form label-position="top"
-            ><el-form-item label="成绩发布策略"
-              ><el-radio-group v-model="release"
-                ><el-radio value="manual"
-                  >教师复核后手动发布</el-radio
-                ></el-radio-group
-              ></el-form-item
             ><el-form-item label="班级排行榜"
               ><el-switch v-model="board" /><span class="muted switch-label"
                 >仅在考试结束且成绩发布后开放</span
               ></el-form-item>
               <el-form-item v-if="board"><el-checkbox v-model="publicBoard">平台公开匿名榜</el-checkbox>
-                <span class="muted switch-label">允许平台用户查看匿名排名和分数</span>
               </el-form-item></el-form
           ></template
         >
@@ -403,9 +444,10 @@ async function publish() {
       ><span class="muted tiny">{{ step + 1 }} / 3</span
       ><el-button v-if="step < 2" type="primary" @click="next"
         >下一步 <Icon name="arrow" :size="16" /></el-button
-      ><el-button v-else type="primary" :loading="busy" @click="publish">{{
-        personal ? "创建模拟考试" : "确认发布考试"
-      }}</el-button>
+      ><div v-else class="button-row">
+        <el-button v-if="!personal && !isMock" :disabled="busy" @click="publish(true)">保存草稿</el-button>
+        <el-button type="primary" :loading="busy" @click="publish(false)">{{ personal ? "创建模拟考试" : "确认发布考试" }}</el-button>
+      </div>
     </div>
   </section>
 </template>

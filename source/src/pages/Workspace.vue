@@ -19,9 +19,9 @@ import ProjectExplorer from "../components/ProjectFiles.vue";
 import { state, userId } from "../store";
 import StudentSandbox from "../components/StudentSandbox.vue";
 import { platform, type JobProgress, type WorkspaceInfo } from "../services/platform";
-import { api, isMock, ApiError } from "../services/api";
+import { api, isMock, ApiError, request } from "../services/api";
 import { aiStrengthLabels, dimensionNames, canUseAI, validatePackagePath } from "../domain";
-import { downloadProject, upgradeDraft } from "../project";
+import { downloadProject, sameFiles, upgradeDraft } from "../project";
 import type { Draft, ProjectFiles } from "../types";
 const CodeEditor = defineAsyncComponent(
   () => import("../components/CodeEditor.vue"),
@@ -29,21 +29,29 @@ const CodeEditor = defineAsyncComponent(
 const route = useRoute(),
   router = useRouter();
 const exam = computed(() => state.exams.find((e) => e.id === route.query.exam));
-const problem = computed(
-  () =>
-    exam.value?.snapshots?.find((p) => p.id === route.params.id) ||
-    state.problems.find((p) => p.id === route.params.id),
-);
+const problem = computed(() => {
+  if (!exam.value) return state.problems.find(p => p.id === route.params.id);
+  if (exam.value.participating === false) return;
+  return exam.value.snapshots?.find(p => p.id === route.params.id);
+});
 const projectTags = computed(() => problem.value?.tags.filter(t => t !== problem.value?.type) || []);
 const scope = exam.value?.id || "practice-" + route.params.id;
 const key = userId() + ":" + scope + ":" + route.params.id;
 const draftStore = platform?.live ? sessionStorage : localStorage;
-const rawInitial = (
-  exam.value?.receipt
-    ? exam.value.finalDrafts?.[String(route.params.id)]
-    : JSON.parse(draftStore.getItem("codelab-draft-" + key) || "null")
-) as Draft | null;
-const initial = rawInitial ? upgradeDraft(rawInitial) : null;
+const unsyncedKey = "codelab-unsynced-" + key;
+function localDraft(storageKey: string): Draft | null {
+  try {
+    const saved = JSON.parse(draftStore.getItem(storageKey) || "null");
+    if (saved) return upgradeDraft(saved);
+  } catch { /* Ignore an incomplete browser write. */ }
+  return null;
+}
+const confirmed = exam.value?.receipt
+  ? exam.value.finalDrafts?.[String(route.params.id)]
+  : platform?.live ? platform.draft : localDraft("codelab-draft-" + key);
+const pendingDraft = exam.value?.receipt || (exam.value && platform?.examReadOnly) ? null : localDraft(unsyncedKey);
+const initial = pendingDraft || confirmed;
+const diverged = pendingDraft && pendingDraft.version !== (confirmed?.version || 0);
 const files = ref<ProjectFiles>({
   ...(initial?.files || problem.value?.files || {}),
 });
@@ -62,14 +70,15 @@ const runTask = ref<JobProgress | null>(null), aiTask = ref<JobProgress | null>(
 const chatBody = ref<HTMLElement>();
 const suggestions = ref<{ path: string; content: string; original: string }[]>([]);
 const explanation = ref(initial?.explanation || ""),
-  version = ref(initial?.version || 0),
+  version = ref(confirmed?.version || 0),
   file = ref(initial?.activeFile || problem.value?.entryFile || "README.md"),
   leftTab = ref("项目任务"),
   bottomTab = ref("项目检查"),
-  saveState = ref(initial ? "已恢复草稿" : "尚未保存"),
+  saveState = ref(pendingDraft ? "已恢复本地修改" : initial ? "已同步到服务器" : "尚未保存"),
   readOnly = ref(false),
   offline = ref(!navigator.onLine),
-  conflict = ref(false),
+  conflict = ref(!!diverged),
+  confirming = ref(false),
   busy = ref(false),
   running = ref(false),
   output = ref(""),
@@ -77,7 +86,7 @@ const explanation = ref(initial?.explanation || ""),
   message = ref(""),
   aiBusy = ref(false),
   showSuggestion = ref(false),
-  chat = ref<ChatMessage[]>(JSON.parse(draftStore.getItem("codelab-chat-" + key) || "[]")),
+  chat = ref<ChatMessage[]>([...(initial?.aiHistory || [])]),
   receipt = ref(exam.value?.receipt || "");
 const waitingForReply = computed(() => aiBusy.value && chat.value.at(-1)?.role === "user");
 const visibleChat = computed<ChatMessage[]>(() => {
@@ -104,6 +113,7 @@ function finishReply(text: string, status: "done" | "failed" | "cancelled") {
     if (reply) body.scrollTop += Math.max(0, reply.getBoundingClientRect().top - body.getBoundingClientRect().top - 10);
   });
 }
+const sendShortcut = navigator.platform.includes("Mac") ? "⌘ + Enter" : "Ctrl + Enter";
 const explorerOpen = ref(window.innerWidth >= 1180);
 const openedFiles = ref([file.value]);
 watch(file, (path) => {
@@ -139,14 +149,14 @@ const baseNow = () => {
     }
     return Date.parse("2026-10-31T14:29:00+08:00") + Date.now() - origin;
   }
-  return Date.now();
+  return platform?.serverNow ?? Date.now();
 };
 const now = ref(baseNow());
 const remaining = computed(() =>
   exam.value
     ? Math.max(
         0,
-        Math.floor((new Date(exam.value.end).getTime() - now.value) / 1000),
+        Math.ceil((Date.parse(exam.value.end) - now.value) / 1000),
       )
     : 0,
 );
@@ -161,7 +171,7 @@ const timeText = computed(() =>
 );
 const frozen = computed(
   () =>
-    readOnly.value || !!receipt.value || (!!exam.value && remaining.value <= 0),
+    confirming.value || conflict.value || readOnly.value || !!receipt.value || (!!exam.value && remaining.value <= 0),
 );
 const currentFile = computed({
   get: () => files.value[file.value] || "",
@@ -212,11 +222,6 @@ const aiAllowed = computed(() =>
     exam.value?.tokens || 60000,
   ),
 );
-watch(
-  chat,
-  () => draftStore.setItem("codelab-chat-" + key, JSON.stringify(chat.value)),
-  { deep: true },
-);
 function acquire() {
   if (platform?.live && exam.value) { readOnly.value = platform.examReadOnly; return; }
   const l = JSON.parse(localStorage.getItem(lockKey) || "null");
@@ -227,64 +232,96 @@ function acquire() {
   readOnly.value = false;
   localStorage.setItem(lockKey, JSON.stringify({ session, time: Date.now() }));
 }
-async function saveDraft(): Promise<boolean> {
-  saveState.value = "保存中…";
-  const draft: Draft = {
+let revision = 0;
+let synced = !confirmed || pendingDraft ? -1 : 0;
+let localTimer: ReturnType<typeof setTimeout>;
+function snapshot(): Draft {
+  return {
     files: { ...files.value }, activeFile: file.value, aiHistory: JSON.parse(JSON.stringify(chat.value)),
     explanation: explanation.value, version: version.value, updatedAt: "",
   };
+}
+function keepLocal() {
+  clearTimeout(localTimer);
+  if (frozen.value || revision === synced || conflict.value) return;
   try {
-    const result = await api.saveDraft(key, draft);
+    draftStore.setItem(unsyncedKey, JSON.stringify(snapshot()));
+    if (offline.value) saveState.value = "已保存到本地";
+  } catch {
+    saveState.value = "本地空间不足，请下载草稿";
+  }
+}
+async function saveDraft(): Promise<boolean> {
+  const sent = revision;
+  const outgoing = snapshot();
+  saveState.value = "保存中…";
+  try {
+    const result = await api.saveDraft(key, outgoing);
     version.value = result.version;
-    saveState.value = platform?.live || !isMock ? "已同步到服务器" : "已保存";
-    draftStore.removeItem("codelab-unsynced-" + key);
+    synced = sent;
+    if (revision === sent) {
+      draftStore.removeItem(unsyncedKey);
+      saveState.value = isMock ? "已保存" : "已同步到服务器";
+    } else {
+      keepLocal();
+      saveState.value = "有未保存修改";
+    }
     return true;
   } catch (e) {
     saveState.value = (e as Error).message;
-    if (e instanceof ApiError && e.status === 409) conflict.value = true;
-    try { draftStore.setItem("codelab-unsynced-" + key, JSON.stringify(draft)); }
-    catch { ElMessage.error("本地存储已满，请立即下载草稿"); }
+    keepLocal();
+    if (e instanceof ApiError && e.status === 409 && e.message.includes("草稿")) conflict.value = true;
     return false;
   }
 }
 async function save(): Promise<boolean> {
-  if (savePromise && !(await savePromise)) return false;
-  if (frozen.value || conflict.value || offline.value) return false;
-  if (!savePromise) {
-    savePromise = saveDraft().finally(() => { savePromise = null; });
-  }
+  if (frozen.value || conflict.value) return false;
+  if (revision === synced) return true;
+  if (offline.value) { keepLocal(); return false; }
+  if (!savePromise) savePromise = saveDraft().finally(() => { savePromise = null; });
   return savePromise;
 }
 async function saveCurrent(): Promise<boolean> {
-  // Drain edits made while the preceding revision was being acknowledged.
-  for (;;) {
-    const before = JSON.stringify([files.value, explanation.value, chat.value, file.value]);
+  clearTimeout(saveTimer);
+  do {
     if (!await save()) return false;
-    if (before === JSON.stringify([files.value, explanation.value, chat.value, file.value])) return true;
+  } while (revision !== synced);
+  return true;
+}
+watch([files, explanation, chat, file], () => {
+  if (frozen.value || conflict.value) return;
+  revision++;
+  saveState.value = "有未保存修改";
+  clearTimeout(saveTimer);
+  clearTimeout(localTimer);
+  if (offline.value) keepLocal();
+  else {
+    localTimer = setTimeout(keepLocal, 200);
+    saveTimer = setTimeout(save, 800);
+  }
+}, { deep: true, flush: "sync" });
+async function keepMyChanges() {
+  if (!conflict.value || readOnly.value) return;
+  try {
+    const remote = await request<Draft>("GET", "/drafts/" + encodeURIComponent(key));
+    await ElMessageBox.confirm("当前草稿将保存为新版本，原版本仍可从历史恢复。", "保留我的修改", {
+      confirmButtonText: "保存为新版本", cancelButtonText: "取消",
+    });
+    version.value = remote.version;
+    conflict.value = false;
+    await saveCurrent();
+  } catch (e) {
+    if (e instanceof Error) ElMessage.error(e.message);
   }
 }
-watch(
-  [files, explanation, chat],
-  () => {
-    if (frozen.value) return;
-    saveState.value = "有未保存修改";
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(save, 800);
-  },
-  { deep: true },
-);
 async function restore() {
-  const d = JSON.parse(
-    draftStore.getItem("codelab-draft-" + key) || "null",
-  ) as Draft | null;
-  if (d) {
-    files.value = { ...upgradeDraft(d).files };
-    file.value = upgradeDraft(d).activeFile;
-    explanation.value = d.explanation;
-    version.value = d.version;
-    conflict.value = false;
-    saveState.value = "已恢复确认版本";
-  }
+  try {
+    await ElMessageBox.confirm("用服务器上的版本替换当前草稿？", "恢复草稿", {
+      confirmButtonText: "使用服务器版本", cancelButtonText: "取消",
+    });
+    draftStore.removeItem(unsyncedKey);
+    location.reload();
+  } catch { return; }
 }
 async function refreshHistory() {
   bottomTab.value = "草稿历史";
@@ -303,6 +340,10 @@ async function restoreVersion(target: number) {
     files.value = { ...restored.files }; file.value = restored.activeFile;
     explanation.value = restored.explanation; version.value = restored.version;
     chat.value = restored.aiHistory || [];
+    clearTimeout(saveTimer);
+    synced = revision;
+    draftStore.removeItem(unsyncedKey);
+    saveState.value = "已恢复到历史版本";
     await refreshHistory();
   } catch (e) { ElMessage.error((e as Error).message); }
 }
@@ -367,7 +408,7 @@ async function submit() {
     );
     sessionStorage.removeItem(retryStore);
     if (exam.value) {
-      ElMessage.success(`过程提交 ${s.id} 已接收；最终成绩以交卷快照为准`);
+      ElMessage.success("项目已提交，完成全部题目后请交卷");
     } else router.push("/reports/" + s.id);
   } catch (e) {
     if (problem.value.requiresHumanReview && (e as Error).message.includes("验证说明")) bottomTab.value = "验证说明";
@@ -376,7 +417,7 @@ async function submit() {
     busy.value = false;
   }
 }
-async function ask() {
+async function ask(analysisOnly = false) {
   if (!message.value.trim() || aiBusy.value || !aiAllowed.value || frozen.value)
     return;
   const prompt = message.value;
@@ -393,7 +434,7 @@ async function ask() {
   void nextTick(() => { if (chatBody.value) chatBody.value.scrollTop = chatBody.value.scrollHeight; });
   try {
     const r = platform?.live ? await platform.askProject(problem.value!.id, originalFiles, prompt, file.value,
-      task => { aiTask.value = task; }) : await api.ai(
+      task => { aiTask.value = task; }, analysisOnly) : await api.ai(
       prompt,
       originalFiles,
       scope,
@@ -433,49 +474,54 @@ function applySuggestions() {
   file.value = pending[0].path;
   ElMessage.success("已应用建议");
 }
+let nextAutoAttempt = 0;
 async function handIn(auto = false) {
-  if (!exam.value || receipt.value || busy.value || readOnly.value) return;
-  if (!auto) {
-    try {
-      await ElMessageBox.confirm(
-        "交卷后无法继续修改，确认提交最终答卷？",
-        "确认交卷",
-        {
-          confirmButtonText: "确认交卷",
-          cancelButtonText: "继续作答",
-          type: "warning",
-        },
-      );
-    } catch {
-      return;
-    }
-    if (!await saveCurrent())
-      return ElMessage.warning("草稿尚未同步，请处理冲突或恢复网络后交卷");
-  }
+  const paper = exam.value;
+  if (!paper || receipt.value || busy.value || readOnly.value || offline.value) return;
+  if (auto && baseNow() < nextAutoAttempt) return;
+  if (auto) nextAutoAttempt = baseNow() + 10000;
   busy.value = true;
   try {
-    const drafts: Record<string, Draft> = {};
-    drafts[problem.value!.id] = {
-      files: JSON.parse(JSON.stringify(files.value)),
-      activeFile: file.value,
-      explanation: explanation.value,
-      aiHistory: JSON.parse(JSON.stringify(chat.value)),
-      version: version.value,
-      updatedAt: new Date().toISOString(),
-    };
-    for (const id of exam.value.problemIds) {
-      const raw = draftStore.getItem(
-        "codelab-draft-" + userId() + ":" + scope + ":" + id,
-      );
-      if (raw && id !== problem.value!.id)
-        drafts[id] = upgradeDraft(JSON.parse(raw));
+    let versions: Record<string, number> | undefined;
+    if (!auto) {
+      if (!await saveCurrent()) return ElMessage.warning("请先同步草稿再交卷");
+      confirming.value = true;
+      let message = "交卷后无法继续修改。";
+      if (platform?.live) {
+        const summary = await platform.answerSummary(paper.id);
+        const missing = summary.items.filter(item => item.missing.length);
+        if (missing.length) {
+          bottomTab.value = "验证说明";
+          await ElMessageBox.alert(missing.map(item => item.title + " · " + item.missing.join("、")).join("\n"),
+            "请补全验证说明", { confirmButtonText: "继续作答" }).catch(() => {});
+          return;
+        }
+        versions = summary.versions;
+        const blank = summary.items.flatMap((item, i) => item.answered ? [] : [i + 1]);
+        message = "已作答 " + (summary.items.length - blank.length) + " / " + summary.items.length
+          + (blank.length ? "，第 " + blank.join("、") + " 题未作答。" : "。") + message;
+      }
+      try {
+        await ElMessageBox.confirm(message, "确认交卷", {
+          confirmButtonText: "确认交卷", cancelButtonText: "继续作答", type: "warning",
+        });
+      } catch { return; }
     }
-    const r = await api.handIn(exam.value.id, drafts);
-    receipt.value = r.receipt;
-    ElMessage.success(auto ? "考试已结束，答卷已提交" : "交卷成功");
+    const drafts: Record<string, Draft> = {};
+    if (isMock) {
+      for (const id of paper.problemIds) {
+        const draft = localDraft("codelab-draft-" + userId() + ":" + scope + ":" + id);
+        if (draft) drafts[id] = draft;
+      }
+    }
+    const sheet = await api.handIn(paper.id, drafts, auto ? { auto: true } : { versions });
+    receipt.value = sheet.receipt;
+    ElMessage.success(auto ? "考试已结束，已自动交卷" : "交卷成功");
   } catch (e) {
-    ElMessage.error((e as Error).message);
+    if (!auto) ElMessage.error((e as Error).message);
+    else saveState.value = "正在确认交卷结果";
   } finally {
+    confirming.value = false;
     busy.value = false;
   }
 }
@@ -512,13 +558,22 @@ onBeforeRouteLeave(beforeChange);
 onBeforeRouteUpdate(beforeChange);
 function online() {
   offline.value = !navigator.onLine;
-  if (!offline.value) save();
+  if (offline.value) keepLocal();
+  else if (exam.value && !remaining.value) void handIn(true);
+  else void saveCurrent();
 }
 function storage(e: StorageEvent) {
   if (e.key === lockKey) acquire();
 }
+function keyboardSave(event: KeyboardEvent) {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+    event.preventDefault();
+    if (!frozen.value) void saveCurrent();
+  }
+}
 function leave(e: BeforeUnloadEvent) {
-  if (saveState.value === "有未保存修改" || offline.value) {
+  if (!frozen.value && revision !== synced && !conflict.value) {
+    keepLocal();
     e.preventDefault();
     e.returnValue = "";
   }
@@ -530,7 +585,7 @@ onMounted(() => {
     platform.workspace(scope, problem.value.id).then(info => { workspaceInfo.value = info; })
       .catch(e => ElMessage.error(e.message));
   }
-  periodicSave = setInterval(save, 15000);
+  periodicSave = setInterval(() => { if (revision !== synced && !offline.value) void save(); }, 15000);
   heartbeat = setInterval(acquire, 3000);
   tick = setInterval(() => {
     now.value = baseNow();
@@ -541,11 +596,19 @@ onMounted(() => {
   window.addEventListener("offline", online);
   window.addEventListener("storage", storage);
   window.addEventListener("beforeunload", leave);
-  if (!initial && !frozen.value) save();
-  const unsynced = draftStore.getItem("codelab-unsynced-" + key);
-  if (unsynced) ElMessage.warning("检测到未同步的本地草稿，可在下方下载保留。");
+  window.addEventListener("keydown", keyboardSave, true);
+  if (pendingDraft && confirmed && sameFiles(pendingDraft.files, confirmed.files)
+      && pendingDraft.explanation === confirmed.explanation
+      && JSON.stringify(pendingDraft.aiHistory) === JSON.stringify(confirmed.aiHistory)) {
+    conflict.value = false;
+    synced = revision;
+    draftStore.removeItem(unsyncedKey);
+    saveState.value = "已同步到服务器";
+  }
+  if (problem.value && !frozen.value && !conflict.value) void save();
 });
 onBeforeUnmount(() => {
+  clearTimeout(localTimer);
   clearInterval(periodicSave);
   clearInterval(tick);
   clearInterval(heartbeat);
@@ -557,6 +620,7 @@ onBeforeUnmount(() => {
   window.removeEventListener("offline", online);
   window.removeEventListener("storage", storage);
   window.removeEventListener("beforeunload", leave);
+  window.removeEventListener("keydown", keyboardSave, true);
 });
 </script>
 <template>
@@ -602,7 +666,7 @@ onBeforeUnmount(() => {
           v-if="exam"
           type="primary"
           plain
-          :disabled="frozen"
+          :disabled="frozen || busy || conflict || offline"
           @click="handIn(false)"
           >交卷</el-button
         >
@@ -611,15 +675,16 @@ onBeforeUnmount(() => {
     <div v-if="offline || conflict || readOnly || receipt" class="work-notice">
       <Icon name="warning" :size="16" />{{
         receipt
-          ? "交卷完成 · 最终答卷 " + receipt + " · 当前为只读快照"
+          ? "交卷完成 · " + receipt
           : readOnly
             ? "另一页面正在编辑，本页面只读"
             : conflict
               ? "草稿版本冲突，请选择要保留的版本"
               : "网络已断开，本地修改尚未同步"
-      }}<button v-if="conflict" class="text-link" @click="restore">
-        恢复确认版本</button
-      ><button class="text-link" @click="exportProject">下载当前草稿</button>
+      }}<button v-if="conflict && platform?.live" class="text-link" @click="keepMyChanges">保留我的修改</button>
+      <button v-if="conflict" class="text-link" @click="restore">
+        使用服务器版本</button
+      ><button class="text-link" @click="exportProject">{{ receipt ? "下载答卷" : "下载当前草稿" }}</button>
     </div>
 
     <ResizableWorkspace
@@ -788,7 +853,7 @@ onBeforeUnmount(() => {
                   />{{ saveState }}</span
                 ><span
                   >UTF-8 · v{{ version }}
-                  <button class="text-link tiny" @click="save">
+                  <button class="text-link tiny" :disabled="frozen" @click="saveCurrent">
                     保存
                   </button></span
                 >
@@ -845,7 +910,7 @@ onBeforeUnmount(() => {
               <small>{{ exam?.model || workspaceInfo?.model || (platform?.live ? "未配置模型" : "course-coder-v1") }}</small>
               <small v-if="usage.strength">{{ aiStrengthLabels[usage.strength] }}</small>
             </div>
-            <span class="online-dot" />
+            <span v-if="workspaceInfo?.model && !offline && aiAllowed" class="online-dot" />
           </div>
           <div class="ai-budget">
             <div>
@@ -881,7 +946,7 @@ onBeforeUnmount(() => {
                 :disabled="frozen"
                 @click="
                   message = q;
-                  ask();
+                  ask(true);
                 "
               >
                 {{ q }}<Icon name="arrow" :size="14" />
@@ -922,10 +987,11 @@ onBeforeUnmount(() => {
               :placeholder="
                 aiAllowed ? '描述你的问题…' : '额度已用尽，仍可继续独立作答'
               "
-              @keydown.ctrl.enter="ask"
+              @keydown.ctrl.enter.prevent="ask()"
+              @keydown.meta.enter.prevent="ask()"
             />
             <div>
-              <span>Ctrl + Enter 发送</span
+              <span>{{ sendShortcut }} 发送</span
               ><button v-if="waitingForReply && aiTask" type="button" class="stop-reply"
                 aria-label="停止本次回复" title="停止本次回复" @click="stopJob(aiTask)">
                 <span aria-hidden="true"></span>
@@ -935,7 +1001,7 @@ onBeforeUnmount(() => {
                 :loading="aiBusy"
                 :disabled="!message.trim() || !aiAllowed || frozen"
                 aria-label="发送 AI 消息"
-                @click="ask"
+                @click="ask()"
                 ><Icon name="arrow" :size="16"
               /></el-button>
             </div>

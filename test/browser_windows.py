@@ -12,11 +12,23 @@ class SandboxWindowTests(BrowserTestCase):
 
     def test_terminal_history_window_reuse_and_preview_lifecycle(self):
         opener = self.open_workspace()
+        self.page.evaluate("""() => {
+            const open = window.open;
+            window.open = (...args) => { window.features = args[2]; return open.apply(window,args) };
+        }""")
         with self.page.expect_popup() as child:
             opener.click()
         terminal = child.value
         expect(terminal).to_have_title("个人沙箱 · 命令终端")
         self.assertTrue(terminal.evaluate("window.opener === null"))
+        self.assertTrue(self.page.evaluate("""() => {
+            const flags = new URLSearchParams(window.features.replaceAll(',', '&'));
+            return +flags.get('width') === screen.availWidth && +flags.get('height') === screen.availHeight;
+        }"""))
+        self.assertTrue(terminal.evaluate("""() => {
+            const box = document.querySelector('main').getBoundingClientRect();
+            return box.x === 0 && box.y === 0 && box.width === innerWidth && box.height === innerHeight;
+        }"""))
         self.assertGreater(terminal.locator("main").bounding_box()["height"], 500)
         count = len(self.page.context.pages)
         opener.click()

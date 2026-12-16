@@ -1,5 +1,11 @@
 import { createApp } from "vue";
-import ElementPlus from "element-plus";
+import {
+  ElAlert, ElButton, ElCheckbox, ElCheckboxGroup, ElDatePicker, ElDialog,
+  ElDropdown, ElDropdownItem, ElDropdownMenu, ElEmpty, ElForm, ElFormItem,
+  ElInput, ElInputNumber, ElLoading, ElMessage, ElOption, ElOptionGroup,
+  ElPagination, ElProgress, ElRadioButton, ElRadioGroup, ElSelect, ElStep,
+  ElSteps, ElSwitch, ElTree, provideGlobalConfig,
+} from "element-plus";
 import zhCn from "element-plus/es/locale/lang/zh-cn";
 import "element-plus/dist/index.css";
 import "./style.css";
@@ -7,7 +13,7 @@ import "./personal.css";
 import App from "./App.vue";
 import { router } from "./router";
 import { connectPlatform } from "./services/platform";
-import { api, ApiError } from "./services/api";
+import { api } from "./services/api";
 import { state } from "./store";
 
 // Classroom LAN hosts can provide secure random bytes over HTTP even when randomUUID is unavailable.
@@ -22,8 +28,28 @@ if (typeof crypto.randomUUID !== "function") {
 }
 async function start() {
   if (import.meta.env.VITE_USE_MOCK !== "true") {
-    await connectPlatform(api, state, ApiError);
+    await connectPlatform(api, state);
   }
-  createApp(App).use(router).use(ElementPlus, { locale: zhCn }).mount("#app");
+  const app = createApp(App).use(router).use(ElLoading);
+  provideGlobalConfig({ locale: zhCn }, app, true);
+  const components = {
+    ElAlert, ElButton, ElCheckbox, ElCheckboxGroup, ElDatePicker, ElDialog,
+    ElDropdown, ElDropdownItem, ElDropdownMenu, ElEmpty, ElForm, ElFormItem,
+    ElInput, ElInputNumber, ElOption, ElOptionGroup, ElPagination, ElProgress,
+    ElRadioButton, ElRadioGroup, ElSelect, ElStep, ElSteps, ElSwitch, ElTree,
+  };
+  for (const [name, component] of Object.entries(components)) app.component(name, component);
+  await router.isReady();
+  router.onError(error => ElMessage.error(error.message || "页面加载失败，请重试"));
+  app.mount("#app");
 }
-void start();
+void start().catch((error) => {
+  const retry = document.querySelector<HTMLButtonElement>("#retry");
+  if (retry) {
+    retry.hidden = false;
+    if ([403, 404, 409].includes(error.status)) {
+      retry.textContent = error.message + " · 返回首页";
+      retry.onclick = () => location.replace("/");
+    } else retry.onclick = () => location.reload();
+  }
+});

@@ -15,6 +15,7 @@ export type SubmissionStatus =
   | "COMPLETED"
   | "SYSTEM_FAILED";
 export interface Problem {
+  draftAt?: string;
   id: string;
   title: string;
   type: TaskType;
@@ -57,6 +58,11 @@ export interface ExamUsage {
   tokens: number;
 }
 export interface Exam {
+  classId?: string;
+  serverTime?: string;
+  canManage?: boolean;
+  participating?: boolean;
+  submittedCount?: number;
   id: string;
   title: string;
   className: string;
@@ -77,6 +83,7 @@ export interface Exam {
   snapshots?: Problem[];
   finalDrafts?: Record<string, Draft>;
   participantIds?: string[];
+  selectedParticipants?: string[];
   publishedAt?: string;
   aiContext: "项目文件" | "当前文件";
   aiMode: "对话与代码建议" | "仅分析建议";
@@ -84,6 +91,7 @@ export interface Exam {
   deliverables: string[];
 }
 export interface Submission {
+  kind?: "practice" | "process" | "final";
   id: string;
   problemId: string;
   userId: string;

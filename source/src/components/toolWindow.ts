@@ -31,10 +31,9 @@ export function useToolWindow(title: string, onClose: () => void) {
       popup?.focus();
       return;
     }
-    const { availWidth, availHeight } = source.screen;
-    const width = Math.round(availWidth * .96), height = Math.round(availHeight * .9);
+    const { availWidth: width, availHeight: height } = source.screen;
     try {
-      popup = source.open("", "_blank", `popup=yes,resizable=yes,scrollbars=yes,width=${width},height=${height}`);
+      popup = source.open("", "_blank", `popup=yes,resizable=yes,scrollbars=yes,left=0,top=0,width=${width},height=${height}`);
     } catch {
       popup = null;
     }

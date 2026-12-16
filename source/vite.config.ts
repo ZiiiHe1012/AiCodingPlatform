@@ -18,13 +18,5 @@ export default defineConfig({
     outDir: "../dist",
     emptyOutDir: true,
     chunkSizeWarningLimit: 1600,
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          "element-plus": ["element-plus"],
-          monaco: ["monaco-editor"],
-        },
-      },
-    },
   },
 });

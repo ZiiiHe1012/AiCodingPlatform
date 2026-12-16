@@ -13,7 +13,6 @@ const route = useRoute(),
   mobileNavOpen = ref(false),
   sidebarCollapsed = ref(localStorage.getItem("codelab-sidebar-collapsed") === "1"),
   viewportWidth = ref(window.innerWidth),
-  notifications = ref(false),
   search = ref("");
 const drawerMode = computed(() => viewportWidth.value <= 760);
 const navigationVisible = computed(() => drawerMode.value ? mobileNavOpen.value : !sidebarCollapsed.value);
@@ -25,12 +24,13 @@ function toggleNavigation() {
   }
 }
 const updateViewport = () => { viewportWidth.value = window.innerWidth; };
-const nav = [
+const homeTitle = computed(() => state.role === "student" ? "个人主页" : "教学工作台");
+const nav = computed(() => [
   {
     label: "工作空间",
     items: [
-      { path: "/", text: "个人主页", icon: "dashboard" },
-      { path: "/problems", text: "探索题库", icon: "book", badge: "12" },
+      { path: "/", text: homeTitle.value, icon: "dashboard" },
+      { path: "/problems", text: "探索题库", icon: "book" },
       { path: "/exams", text: "考试中心", icon: "calendar" },
       { path: "/reports", text: "学习记录", icon: "chart" },
       { path: "/leaderboard", text: "排行榜", icon: "trophy" },
@@ -45,7 +45,7 @@ const nav = [
       { path: "/developer", text: "开放 API", icon: "key" },
     ],
   },
-];
+]);
 const management = computed(() =>
   state.role === "student"
     ? []
@@ -75,7 +75,7 @@ function globalSearch() {
   search.value = "";
 }
 const storageError = () =>
-  ElMessage.error("浏览器存储空间不足，请下载草稿后清理演示数据");
+  ElMessage.error("浏览器存储空间不足，请下载草稿后清理空间");
 onMounted(() => {
   window.addEventListener("storage-error", storageError);
   window.addEventListener("resize", updateViewport);
@@ -120,9 +120,7 @@ onBeforeUnmount(() => {
             }"
             @click="mobileNavOpen = false"
             ><Icon :name="item.icon" /><span>{{ item.text }}</span
-            ><small v-if="item.badge" class="nav-badge">{{
-              state.problems.filter((p) => p.bank === "内置题库").length
-            }}</small></RouterLink
+            ></RouterLink
           >
         </div>
         <div v-if="management.length" class="nav-group">
@@ -147,10 +145,7 @@ onBeforeUnmount(() => {
             :size="34" />
           ><span
             ><b>{{ displayName }}</b
-            ><small
-              >{{ roleName }} ·
-              {{ state.profile?.demo ? "体验账户" : "个人账户" }}</small
-            ></span
+            ><small>{{ roleName }}</small></span
           ><Icon name="settings" :size="18"
         /></RouterLink>
       </div>
@@ -168,7 +163,7 @@ onBeforeUnmount(() => {
           >
             <Icon :name="navigationVisible ? 'sidebar-close' : 'sidebar-open'" /></button
           ><span>工作空间</span><Icon name="right" :size="14" /><b>{{
-            route.meta.title
+            route.name === "dashboard" ? homeTitle : route.meta.title
           }}</b>
         </div>
         <div class="topbar-actions">
@@ -190,13 +185,7 @@ onBeforeUnmount(() => {
               value="teacher" /><el-option
               label="管理员视角"
               value="admin" /></el-select
-          ><button
-            class="icon-btn notification-btn"
-            aria-label="查看通知"
-            @click="notifications = true"
-          >
-            <Icon name="bell" /><i /></button
-          ><RouterLink to="/" aria-label="个人主页"
+          ><RouterLink to="/settings" aria-label="个人设置"
             ><ProfileAvatar
               :name="displayName"
               :color="state.profile?.avatar"
@@ -209,28 +198,6 @@ onBeforeUnmount(() => {
       </main>
     </div>
   </div>
-  <el-drawer v-model="notifications" title="消息通知" size="380px"
-    ><div class="notification-item">
-      <span class="icon-tile"><Icon name="calendar" /></span>
-      <div>
-        <b>阶段测评已发布</b>
-        <p>请提前阅读 AI 使用规则与考前确认信息。</p>
-        <RouterLink to="/exams" @click="notifications = false"
-          >查看考试 →</RouterLink
-        >
-      </div>
-    </div>
-    <div class="notification-item">
-      <span class="icon-tile"><Icon name="chart" /></span>
-      <div>
-        <b>基础能力报告已就绪</b>
-        <p>查看六维表现与具体改进建议。</p>
-        <RouterLink to="/reports" @click="notifications = false"
-          >查看报告 →</RouterLink
-        >
-      </div>
-    </div>
-  </el-drawer>
 </template>
 
 <style>

@@ -12,11 +12,16 @@ import { weightedScore, formatTime } from "../domain";
 import Icon from "../components/Icon.vue";
 import LineField from "../components/LineField.vue";
 import ProfileAvatar from "../components/ProfileAvatar.vue";
+import TeachingHome from "../components/TeachingHome.vue";
 import ContributionGrid from "../components/ContributionGrid.vue";
 const now = new Date(),
   year = ref(now.getFullYear()),
   selectedDay = ref(dayKey(now));
 const profile = computed(() => state.profile!);
+const nextExam = computed(() => state.exams.filter(e => !e.receipt && ["进行中","已发布"].includes(e.status))
+  .sort((a,b) => a.status === b.status ? a.start.localeCompare(b.start) : a.status === "进行中" ? -1 : 1)[0]);
+const latestDraft = computed(() => state.problems.filter(p => p.draftAt && !p.solved)
+  .sort((a,b) => b.draftAt!.localeCompare(a.draftAt!))[0]);
 const activity = computed(() =>
   dailyActivity(seedPractice, state.submissions, userId()),
 );
@@ -71,7 +76,7 @@ const selectedEntries = computed(() =>
 const recent = computed(() => {
   const entries = [
     ...seedPractice.filter((e) => e.userId === userId()),
-    ...submissions.value,
+    ...submissions.value.filter(s => !s.examId),
   ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const used = new Set<string>();
   return entries
@@ -105,7 +110,8 @@ function selectYear(value: number) {
 }
 </script>
 <template>
-  <div v-if="profile" class="personal-home">
+  <TeachingHome v-if="profile && profile.role !== 'student'" />
+  <div v-else-if="profile" class="personal-home">
     <section class="panel personal-header">
       <div class="personal-cover"><LineField /></div>
       <div class="personal-identity">
@@ -148,7 +154,21 @@ function selectYear(value: number) {
         </div>
       </div>
     </section>
-    <section class="panel contribution-panel">
+    <section v-if="nextExam || latestDraft" class="panel resume-panel">
+      <RouterLink v-if="nextExam" :to="'/exams/' + nextExam.id">
+        <Icon name="calendar" />
+        <span><b>{{ nextExam.title }}</b>
+          <small>{{ nextExam.status === "进行中" ? formatTime(nextExam.end) + " 截止" : formatTime(nextExam.start) + " 开考" }}</small>
+        </span>
+        {{ nextExam.status === "进行中" ? "参加考试" : "查看安排" }}<Icon name="arrow" :size="16" />
+      </RouterLink>
+      <a v-if="latestDraft" :href="workspacePath(latestDraft.id)" target="_blank" rel="noopener"
+        @click="openWorkspaceWindow(latestDraft.id, undefined, $event)">
+        <Icon name="code" /><span><b>{{ latestDraft.title }}</b><small>最近保存于 {{ formatTime(latestDraft.draftAt!) }}</small></span>
+        继续练习<Icon name="diagonal" :size="16" />
+      </a>
+    </section>
+    <section v-if="submissions.length" class="panel contribution-panel">
       <div class="panel-heading">
         <h2><Icon name="activity" :size="19" />练习日历</h2>
         <el-select
@@ -248,3 +268,13 @@ function selectYear(value: number) {
     </div>
   </div>
 </template>
+
+<style scoped>
+.resume-panel { padding:0 24px; }
+.resume-panel a { display:flex; gap:12px; align-items:center; color:var(--blue); padding:17px 0; font-size:14px; }
+.resume-panel a + a { border-top:1px solid var(--line); }
+.resume-panel span { flex:1; display:grid; gap:4px; min-width:0; }
+.resume-panel b { color:#1e2f49; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:15px; }
+.resume-panel a:hover b { color:var(--blue); }
+.resume-panel small { font-size:13px; color:#61748e; }
+</style>
