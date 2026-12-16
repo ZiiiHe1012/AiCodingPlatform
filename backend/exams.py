@@ -315,7 +315,8 @@ def checkin(eid):
     if not participant(row, uid()):
         fail(403, "当前账户不在考试名单")
     close_if_due(row)
-    client = string(body().get("client_id"), "页面标识", 120)
+    data = body()
+    client = string(data.get("client_id"), "页面标识", 120)
     locked = sheet_data(eid, uid()) or row["end"] <= now()
     if not locked:
         active(row)
@@ -323,7 +324,9 @@ def checkin(eid):
     readonly = bool(locked or (previous and previous["client"] != client and previous["until"] > time.time()))
     token = None
     if not readonly:
-        token = previous["token"] if previous and previous["client"] == client else ident("SES")
+        # A reloaded document must survive a delayed release from its predecessor.
+        reuse = previous and previous["client"] == client and data.get("fresh_document") is not True
+        token = previous["token"] if reuse else ident("SES")
         db().execute("INSERT OR REPLACE INTO leases VALUES(?,?,?,?,?)", (eid, uid(), client, token, int(time.time()) + 90))
     return ok({"server_time": now(), "end_time": row["end"], "session_id": token, "read_only": readonly, "rules_version": "1"})
 

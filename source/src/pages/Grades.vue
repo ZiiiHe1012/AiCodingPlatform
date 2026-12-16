@@ -273,7 +273,7 @@ async function exportCSV() {
     <h3>作答过程记录</h3>
     <p v-if="!records.length" class="muted">暂无已记录的操作</p>
     <details v-for="rec in records" :key="rec.id">
-      <summary>{{ {grade:'提交评测',ai:'AI 助手',run:'公开测试'}[rec.kind] }} · {{ rec.problem_id }} · {{ rec.status }}</summary>
+      <summary>{{ {grade:'提交评测',ai:'AI 助手',run:'公开测试',full_check:'原仓完整验证'}[rec.kind] }} · {{ rec.problem_id }} · {{ rec.status }}</summary>
       <p v-for="(event,index) in rec.events" :key="index">{{ formatTime(event.at) }} · {{ event.event }} {{ event.detail }}</p>
     </details>
     <template #footer><el-button @click="dialog = false">关闭</el-button>

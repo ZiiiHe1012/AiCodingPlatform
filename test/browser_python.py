@@ -44,8 +44,9 @@ class PythonBrowserTests(BrowserTestCase):
         page = self.page
         expect(page.get_by_role("link", name=self.username)).to_be_visible()
         page.goto(self.origin + "/workspace/E1015")
-        page.get_by_role("button", name="个人沙箱").click()
-        dialog = page.get_by_role("dialog", name="个人沙箱")
+        with page.expect_popup() as opened:
+            page.get_by_role("button", name="个人沙箱").click()
+        dialog = opened.value.get_by_role("main", name="个人沙箱")
         button = dialog.get_by_role("button", name="完整验证")
         expect(button).to_be_visible()
         with self.app.app_context():

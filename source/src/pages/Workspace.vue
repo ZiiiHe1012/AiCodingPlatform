@@ -48,12 +48,8 @@ const files = ref<ProjectFiles>({
   ...(initial?.files || problem.value?.files || {}),
 });
 const workspaceInfo = ref<WorkspaceInfo | null>(null);
-const sandboxOpen = ref(false);
+const studentSandbox = ref<InstanceType<typeof StudentSandbox> | null>(null);
 const upstream = computed(() => ["E1015", "E1016"].includes(problem.value?.id || ""));
-watch(sandboxOpen, async open => {
-  if (open && platform?.live && problem.value && !workspaceInfo.value)
-    workspaceInfo.value = await platform.workspace(scope, problem.value.id).catch(() => null);
-});
 const historyRows = ref<{version:number; updatedAt:string}[]>([]);
 interface ChatMessage {
   role: string;
@@ -108,7 +104,7 @@ function finishReply(text: string, status: "done" | "failed" | "cancelled") {
     if (reply) body.scrollTop += Math.max(0, reply.getBoundingClientRect().top - body.getBoundingClientRect().top - 10);
   });
 }
-const explorerOpen = ref(true);
+const explorerOpen = ref(window.innerWidth >= 1180);
 const openedFiles = ref([file.value]);
 watch(file, (path) => {
   if (!openedFiles.value.includes(path)) openedFiles.value.push(path);
@@ -315,14 +311,25 @@ async function stopJob(task: JobProgress | null) {
   try { await platform.cancelJob(task.id); }
   catch (e) { ElMessage.error((e as Error).message); }
 }
-async function run(command = "", inSandbox = false) {
+async function run(command = "", inSandbox = false, signal?: AbortSignal) {
   if (!problem.value || frozen.value || running.value) return;
   running.value = true;
   if (!inSandbox) bottomTab.value = "项目检查";
   runTask.value = null;
+  let cancelled = false;
+  const cancel = () => {
+    if (!cancelled && runTask.value) {
+      cancelled = true;
+      void stopJob(runTask.value);
+    }
+  };
+  signal?.addEventListener("abort", cancel, { once: true });
   try {
     let r;
-    const update = (task: JobProgress) => { runTask.value = task; };
+    const update = (task: JobProgress) => {
+      runTask.value = task;
+      if (signal?.aborted) cancel();
+    };
     if (platform?.live && upstream.value) r = await platform.fullCheck(problem.value.id, files.value, update);
     else if (platform?.live) r = await platform.runCommand(problem.value.id, files.value, command, update);
     else r = await api.run(problem.value.id, files.value);
@@ -332,8 +339,10 @@ async function run(command = "", inSandbox = false) {
     output.value = (e as Error).message;
     runShown.value = true;
   } finally {
+    signal?.removeEventListener("abort", cancel);
     running.value = false;
   }
+  return output.value;
 }
 async function submit() {
   if (!problem.value || frozen.value || busy.value) return;
@@ -485,6 +494,20 @@ async function beforeChange() {
     }
   }
 }
+async function returnToCourse() {
+  const path = exam.value ? "/exams/" + encodeURIComponent(exam.value.id) : "/problems";
+  if (window.name.startsWith("codelab-workspace-") && window.opener && !window.opener.closed) {
+    if (await beforeChange() === false) return;
+    window.opener.focus();
+    window.close();
+  } else {
+    await router.push(path);
+  }
+}
+function releasePracticeLock() {
+  const lock = JSON.parse(localStorage.getItem(lockKey) || "null");
+  if (lock?.session === session) localStorage.removeItem(lockKey);
+}
 onBeforeRouteLeave(beforeChange);
 onBeforeRouteUpdate(beforeChange);
 function online() {
@@ -502,6 +525,7 @@ function leave(e: BeforeUnloadEvent) {
 }
 onMounted(() => {
   acquire();
+  window.addEventListener("pagehide", releasePracticeLock);
   if (platform?.live && problem.value) {
     platform.workspace(scope, problem.value.id).then(info => { workspaceInfo.value = info; })
       .catch(e => ElMessage.error(e.message));
@@ -526,8 +550,8 @@ onBeforeUnmount(() => {
   clearInterval(tick);
   clearInterval(heartbeat);
   clearTimeout(saveTimer);
-  const l = JSON.parse(localStorage.getItem(lockKey) || "null");
-  if (l?.session === session) localStorage.removeItem(lockKey);
+  window.removeEventListener("pagehide", releasePracticeLock);
+  releasePracticeLock();
   window.removeEventListener("online", online);
   window.removeEventListener("focus", refreshUsage);
   window.removeEventListener("offline", online);
@@ -542,8 +566,8 @@ onBeforeUnmount(() => {
       <div>
         <button
           class="icon-btn"
-          aria-label="返回题库"
-          @click="router.push(exam ? '/exams/' + exam.id : '/problems')"
+          :aria-label="exam ? '返回考试详情' : '返回题库'"
+          @click="returnToCourse"
         >
           <Icon name="back" /></button
         ><b>{{ problem.title }}</b
@@ -566,7 +590,7 @@ onBeforeUnmount(() => {
       <div>
         <span v-if="exam" class="countdown"
           ><Icon name="clock" :size="16" />{{ timeText }} </span
-        ><el-button v-if="platform?.live" @click="sandboxOpen = true">个人沙箱</el-button><el-button :loading="running" :disabled="frozen" @click="run()"
+        ><el-button v-if="platform?.live" @click="studentSandbox?.openTerminal()">个人沙箱</el-button><el-button :loading="running" :disabled="frozen" @click="run()"
           ><Icon name="play" :size="15" />{{ upstream ? "完整验证" : "检查项目" }}</el-button
         ><el-button
           type="primary"
@@ -918,12 +942,9 @@ onBeforeUnmount(() => {
           </div></aside
       ></template>
     </ResizableWorkspace>
-    <el-dialog v-model="sandboxOpen" title="个人沙箱" width="min(94vw, 1060px)" top="5vh">
-      <StudentSandbox v-if="sandboxOpen" :pid="problem.id" :info="workspaceInfo" :files="files" :upstream="upstream" :practice="!exam"
-        :version="version" :frozen="frozen" :test="problem.commands.test"
-        :running="running" :output="output" @run="cmd => run(cmd, true)" @full-check="run('', true)" />
-      <template #footer><el-button @click="sandboxOpen = false">返回编辑器</el-button></template>
-    </el-dialog>
+    <StudentSandbox v-if="platform?.live" ref="studentSandbox" :pid="problem.id" :title="problem.title" :info="workspaceInfo"
+      :files="files" :upstream="upstream" :practice="!exam" :version="version" :frozen="frozen" :test="problem.commands.test"
+      :running="running" :output="output" :execute="(cmd, signal) => run(cmd, true, signal)" />
     <el-dialog v-model="showSuggestion" title="确认应用 AI 建议" width="650px"
       ><template v-for="change in suggestions" :key="change.path">
         <p class="muted">{{ change.path }}</p>

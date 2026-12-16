@@ -37,7 +37,7 @@ export interface GradeRow {
 
 export interface ProcessRecord {
   id: string;
-  kind: "grade" | "run" | "ai";
+  kind: "grade" | "run" | "ai" | "full_check";
   status: string;
   problem_id: string;
   user_id: string;

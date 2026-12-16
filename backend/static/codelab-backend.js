@@ -8,6 +8,7 @@ export function connectBackend(api, state, ApiError, executeBrowserTask) {
   let activeExam = null;
   let session = null;
   let renew;
+  let freshDocument = true;
   let localState;
   const copy = value => JSON.parse(JSON.stringify(value));
   const keys = ['problems', 'exams', 'classes', 'submissions', 'banks', 'users', 'keys', 'audits', 'aiUsage'];
@@ -30,6 +31,16 @@ export function connectBackend(api, state, ApiError, executeBrowserTask) {
     if (activeExam && session) request('/exams/'+activeExam+'/sessions','DELETE').catch(()=>{});
     activeExam = session = null;
   }
+  window.addEventListener('pagehide', () => {
+    if (!activeExam || !session) return;
+    fetch('/api/v1/exams/'+encodeURIComponent(activeExam)+'/sessions', {
+      method:'DELETE', credentials:'same-origin', keepalive:true,
+      headers:{'X-Exam-Session':session,'X-CodeLab-User':profile.id}
+    }).catch(()=>{});
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted && activeExam) location.reload();
+  });
   function leave() {
     endSession();
     if (profile) {
@@ -104,7 +115,8 @@ export function connectBackend(api, state, ApiError, executeBrowserTask) {
       if(eid && !state.exams.find(e=>e.id===eid)?.receipt && !session) {
         activeExam = eid;
         const acquire = async () => {
-          const lease = await request('/exams/'+eid+'/sessions','POST',{client_id:clientId});
+          const lease = await request('/exams/'+eid+'/sessions','POST',{client_id:clientId, fresh_document:freshDocument});
+          freshDocument = false;
           if(activeExam===eid) session = lease.session_id;
         };
         await acquire();

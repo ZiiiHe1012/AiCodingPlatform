@@ -15,6 +15,11 @@ class FullCheckTests(ApiTestCase):
         self.request(student, "POST", "/runs/full-check", data={**submitted, "command": "pwd"}, status=400)
         job = self.request(student, "POST", "/runs/full-check", data=submitted, status=202)
         self.request(other, "GET", "/jobs/" + job["id"], status=403)
+        admin = self.login_builtin("builtin-admin")
+        queued = self.request(admin, "GET", "/admin/tasks")
+        self.assertEqual(queued["queued_by_kind"]["full_check"], 1)
+        self.assertEqual(queued["queued_by_kind"]["run"], 0)
+        self.assertTrue(any(item["id"] == job["id"] and item["kind"] == "full_check" for item in queued["items"]))
         with self.app.app_context(), patch("backend.sandbox.sandbox", return_value={
                 "code": 1, "timed_out": False, "output": "public assertion failed"}) as execute:
             self.assertTrue(evaluation.work_once(job["id"]))
@@ -25,6 +30,7 @@ class FullCheckTests(ApiTestCase):
         result = self.request(student, "GET", "/jobs/" + job["id"])
         self.assertEqual(result["status"], "code_error")
         self.assertIn("public assertion failed", result["result"]["message"])
+        self.assertEqual(self.request(admin, "GET", "/admin/tasks")["queued_by_kind"]["full_check"], 0)
 
     @skipUnless(os.getenv("CODELAB_VERIFY_UPSTREAM"), "Requires the trusted grading image")
     def test_both_original_checkouts_run_red_then_green(self):

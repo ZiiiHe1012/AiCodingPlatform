@@ -1,0 +1,42 @@
+.exam-window-fallback {
+  box-sizing: border-box; width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh;
+  margin: 0; padding: 0; border: 0; overflow: hidden;
+}
+.exam-window-fallback::backdrop { background: #0c1729b3 }
+.exam-tool {
+  --bar: #18212d; --border: #364352; --fg: #eef3f8; --subtle: #b8c4d1;
+  box-sizing: border-box; display: flex; flex-direction: column; width: 100%; height: 100dvh;
+  overflow: hidden; background: #101720; color: var(--fg);
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.exam-tool.preview { --bar: #f6f8fb; --border: #cdd7e3; --fg: #202e40; --subtle: #53657b; background: white }
+.exam-tool-bar, .exam-terminal-input {
+  box-sizing: border-box; flex: none; display: flex; align-items: center; gap: .8rem;
+  padding: .9rem clamp(.8rem, 2.3vw, 2.2rem); background: var(--bar);
+}
+.exam-tool-bar { justify-content: space-between; flex-wrap: wrap; border-bottom: 1px solid var(--border) }
+.exam-tool-bar h1 { margin: 0; font-size: 1.05rem; font-weight: 650; color: var(--fg) }
+.exam-tool-bar p, .exam-terminal-meta { margin: .15rem 0 0; color: var(--subtle); font-size: .82rem }
+.exam-tool nav { display: flex; flex-wrap: wrap; gap: .45rem }
+.exam-tool button {
+  border: 1px solid var(--border); border-radius: 5px; background: var(--bar); color: var(--fg);
+  font: inherit; font-size: .83rem; padding: .37rem .7rem; cursor: pointer;
+}
+.exam-tool button:hover:enabled { border-color: currentColor }
+.exam-tool button:disabled { opacity: .5; cursor: default }
+.exam-tool :focus-visible { outline: 2px solid #70aeff; outline-offset: 2px }
+.exam-terminal-log, .exam-terminal-input {
+  font-family: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+.exam-terminal-log { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 1rem clamp(.8rem, 2.3vw, 2.2rem); }
+.exam-terminal-meta:first-child { margin-top: 0 }
+.exam-terminal-entry { margin-top: 1.1rem; white-space: pre-wrap; overflow-wrap: anywhere }
+.exam-terminal-entry pre { margin: .35rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; color: #d6e1ed }
+.exam-terminal-entry [role=status] { color: var(--subtle) }
+.exam-prompt { color: #8dd4b3; white-space: nowrap }
+.exam-terminal-input { margin: 0; border-top: 1px solid var(--border); align-items: baseline }
+.exam-terminal-input input { flex: 1; min-width: 2rem; color: var(--fg); background: transparent; border: 0; font: inherit; padding: .35rem 0 }
+.exam-terminal-input input::placeholder { color: #95a4b4 }
+.exam-terminal-input button { margin-left: auto }
+.exam-tool.preview iframe { display: block; flex: 1; min-height: 0; width: 100%; border: 0; background: white }
+.exam-preview-status { padding: .65rem 1rem; margin: 0 }

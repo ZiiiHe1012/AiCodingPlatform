@@ -74,8 +74,10 @@ class StudentBrowserTests(BrowserTestCase):
         self.assertEqual([line.strip() for line in saved["files"]["src/tickets.ts"].splitlines()],
                          [line.strip() for line in fixed.splitlines()])
         expect(editor).to_be_visible()
-        page.get_by_role("button", name="个人沙箱").click()
-        dialog = page.get_by_role("dialog", name="个人沙箱")
+        with page.expect_popup() as opened:
+            page.get_by_role("button", name="个人沙箱").click()
+        terminal = opened.value
+        dialog = terminal.get_by_role("main", name="个人沙箱")
         expect(dialog.get_by_text("浏览器工作区")).to_be_visible()
         expect(dialog.get_by_text("生成配对码")).to_have_count(0)
         requests = []
@@ -86,12 +88,17 @@ class StudentBrowserTests(BrowserTestCase):
             output = dialog.get_by_label("终端输出")
             expect(output).to_contain_text("退出码 0", timeout=90000)
             self.assertNotRegex(output.inner_text(), r"[\x1b\x9b]")
-            dialog.get_by_role("button", name="构建网页预览").click()
-            preview = page.frame_locator('iframe[title="当前工程的网页预览"]')
+            with terminal.expect_popup() as opened_preview:
+                dialog.get_by_role("button", name="构建网页预览").click()
+            preview_page = opened_preview.value
+            preview = preview_page.frame_locator('iframe[title="当前工程的网页预览"]')
             ticket = preview.get_by_role("button", name="浏览器测试工单", exact=False)
             ticket.click(timeout=45000)
             expect(preview.get_by_role("heading", name="浏览器测试工单")).to_be_visible()
-            self.assertEqual(dialog.locator("iframe").get_attribute("sandbox"), "allow-scripts")
+            self.assertEqual(preview_page.locator("iframe").get_attribute("sandbox"), "allow-scripts")
+            size = preview_page.locator("iframe").bounding_box()
+            self.assertGreater(size["width"], .90 * preview_page.evaluate("innerWidth"))
+            self.assertGreater(size["height"], .75 * preview_page.evaluate("innerHeight"))
             self.assertFalse(any("/local-runner/" in url or "/student-runner.py" in url or url.endswith("/preview") for url in requests))
             server_docker.assert_not_called()
 
@@ -112,7 +119,9 @@ class StudentBrowserTests(BrowserTestCase):
         page.get_by_role("navigation").get_by_role("link", name="考试中心").click()
         page.get_by_role("button", name="查看详情").click()
         page.get_by_text("我已阅读并理解上述考试规则", exact=True).click()
-        page.get_by_role("button", name="进入考试").click()
+        with page.expect_popup() as work:
+            page.get_by_role("button", name="进入考试").click()
+        page = work.value
 
         source = "app/payments.py"
         code = "def browser_total(items): return 0"
@@ -208,7 +217,9 @@ class StudentBrowserTests(BrowserTestCase):
 
         page.goto(self.origin + path)
         page.get_by_text("我已阅读并理解上述考试规则", exact=True).click()
-        page.get_by_role("button", name="进入考试").click()
+        with page.expect_popup() as work:
+            page.get_by_role("button", name="进入考试").click()
+        page = work.value
         page.get_by_text("题目来源", exact=True).click()
         expect(page.get_by_role("link", name="完整原题 #7792")).to_be_visible()
         with page.expect_response(lambda r: r.url.endswith("/submissions") and r.request.method == "POST") as denied:

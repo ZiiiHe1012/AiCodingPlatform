@@ -7,7 +7,7 @@ import { showError, type ProcessRecord } from "../services/management";
 import Icon from "../components/Icon.vue";
 
 interface Task {
-  id: string; kind: "grade" | "ai" | "run"; state: string; status: string; stage:string | null; user_id: string;
+  id: string; kind: ProcessRecord["kind"]; state: string; status: string; stage:string | null; user_id: string;
   problem_id: string; submission_id: string | null; reason: string; retries: number;
   created_at: string; updated_at: string; wait: number;
 }
@@ -23,7 +23,7 @@ const tab = ref("all");
 const busy = ref(false);
 const selected = ref<ProcessRecord | null>(null);
 const detailOpen = ref(false);
-const labels = {grade: "提交评测", ai: "Agent 作答", run: "公开测试"};
+const labels = {grade: "提交评测", ai: "Agent 作答", run: "公开测试", full_check: "原仓完整验证"};
 const filtered = computed(() => tasks.value.filter(t => tab.value === "all" || t.kind === tab.value));
 const counts = computed(() => [
   {name:"当前排队",value:snapshot.value?.counts.queued,icon:"clock"},
@@ -79,7 +79,7 @@ onMounted(refresh);
   <section class="panel">
     <div class="panel-heading">
       <div><h2>最近任务</h2><p v-if="snapshot" class="muted tiny">更新于 {{ formatTime(snapshot.updated_at) }} · 共 {{ snapshot.total }} 项，仅列最近 250 项</p>
-        <p v-if="snapshot" class="muted tiny">排队中的提交评测 {{ snapshot.queued_by_kind.grade }} · 公开测试 {{ snapshot.queued_by_kind.run }} · Agent 作答 {{ snapshot.queued_by_kind.ai }}</p></div>
+        <p v-if="snapshot" class="muted tiny">排队中的提交评测 {{ snapshot.queued_by_kind.grade }} · 公开测试 {{ snapshot.queued_by_kind.run }} · 原仓完整验证 {{ snapshot.queued_by_kind.full_check }} · Agent 作答 {{ snapshot.queued_by_kind.ai }}</p></div>
       <el-radio-group v-model="tab" size="small">
         <el-radio-button value="all">全部任务</el-radio-button>
         <el-radio-button v-for="(label, kind) in labels" :key="kind" :value="kind">{{ label }}</el-radio-button>

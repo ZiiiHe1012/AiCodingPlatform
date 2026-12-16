@@ -2,7 +2,7 @@ export interface PaneSizes {
   statement: number;
   assistant: number;
 }
-export const defaultPaneSizes: PaneSizes = { statement: 23, assistant: 26 };
+export const defaultPaneSizes: PaneSizes = { statement: 21, assistant: 23 };
 export function resizePane(
   sizes: PaneSizes,
   side: keyof PaneSizes,

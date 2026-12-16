@@ -24,9 +24,9 @@ python -m flask --app app serve
 
 ## 学生打开答题网页
 
-1. 用桌面Chrome或Edge打开教师提供的网址，登录并选择题目。本机演示使用上面的回环地址；多台电脑上课时使用课堂网站的HTTPS地址。
+1. 用桌面Chrome或Edge打开教师提供的网址，登录并选择题目，或在考试详情点「进入考试」。答题工作台会在独立大窗口打开，原页面仍保留。本机演示使用上面的回环地址；多台电脑上课时使用课堂网站的HTTPS地址。
 2. 修改代码后点「检查项目」。普通Python题通过Pyodide运行真正的pytest；内置Node.js、TypeScript和Vue题在浏览器中执行公开用例。运行所需的课程资源随网站交付，浏览器首次运行时自动加载。
-3. 有网页入口的题可以在「个人沙箱 → 构建网页预览」中直接点击、输入和查看效果。继续修改后点「重新构建」。练习页另有「启动Vite服务」，使用联网的WebContainers工具链安装项目依赖并运行Vite；内置题的常规预览与测试只从课堂站点加载资源。考试页使用离线课程工具。草稿照常同步到Flask。
+3. 点「个人沙箱」打开命令终端。按Enter执行命令，用上下方向键查看历史命令，输入 `cls` 清屏。有网页入口的题可以点「构建网页预览」打开另一个大窗口，直接点击和输入；改动后点「重新构建」。浏览器阻止弹窗时，终端和预览会在当前页面全屏显示。练习页另有「启动Vite服务」，使用联网的WebContainers工具链安装项目依赖并运行Vite；内置题的常规预览与测试只从课堂站点加载资源。考试页使用离线课程工具。草稿照常同步到Flask。
 4. 标有「原仓实战」的两道题依赖固定的Linux版本。点「完整验证」才将当前代码排入教师端队列，运行该题的公开测试。浏览器返回的日志只用于调试；正式得分依据教师端重跑的隐藏测试及人工复核。
 
 教师让多台电脑访问本地服务时，可执行 `python -m flask --app app serve --host 0.0.0.0`，在HTTPS入口转发到Flask。保留Flask返回的COOP和COEP响应头，以便浏览器启用跨源隔离。向全班开放前，按启动提示修改演示账号密码。
@@ -45,4 +45,4 @@ python -m flask --app app serve
 python -m unittest discover -s test -p "test_*.py"
 ```
 
-实跑四道新题的公开测试和教师端隐藏用例时，先构建上述v4镜像，再将 `CODELAB_VERIFY_UPSTREAM` 设为 `1`，并将 `CODELAB_STUDENT_IMAGE` 和 `CODELAB_RUNNER_IMAGE` 均设为本机已有的v4镜像名，运行 `python -m unittest -v test.test_upstream_exams`。浏览器验收另需安装Google Chrome和Python包 `playwright`，在项目根目录运行 `python -m unittest -v test.browser_flow test.browser_python`。JavaScript运行时的独立浏览器用例还需要Node.js，先在 `source` 下执行 `npm ci`，再回到项目根目录运行 `python -m unittest -v test.browser_javascript`。
+实跑四道新题的公开测试和教师端隐藏用例时，先构建上述v4镜像，再将 `CODELAB_VERIFY_UPSTREAM` 设为 `1`，并将 `CODELAB_STUDENT_IMAGE` 和 `CODELAB_RUNNER_IMAGE` 均设为本机已有的v4镜像名，运行 `python -m unittest -v test.test_upstream_exams`。浏览器验收另需安装Google Chrome和Python包 `playwright`，在项目根目录运行 `python -m unittest -v test.browser_flow test.browser_python test.browser_workspace_window test.browser_windows`。JavaScript运行时的独立浏览器用例还需要Node.js，先在 `source` 下执行 `npm ci`，再回到项目根目录运行 `python -m unittest -v test.browser_javascript`。

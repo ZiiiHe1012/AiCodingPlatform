@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { openWorkspaceWindow } from "../workspaceWindow";
 import { ref, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
@@ -200,7 +201,7 @@ async function down(p: BankProblem) {
                 ><button
                   v-else
                   class="text-link"
-                  @click="router.push('/workspace/' + p.id)"
+                  @click="openWorkspaceWindow(p.id)"
                 >
                   查看题面</button
                 ><button
