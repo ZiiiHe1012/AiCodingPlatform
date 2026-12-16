@@ -25,6 +25,7 @@ def init_db(conn):
       PRIMARY KEY(exam_id,user_id));
     CREATE TABLE IF NOT EXISTS drafts(user_id TEXT,scope TEXT,problem_id TEXT,version INTEGER,data TEXT,
       PRIMARY KEY(user_id,scope,problem_id,version));
+    CREATE INDEX IF NOT EXISTS draft_activity ON drafts(scope,user_id);
     CREATE TABLE IF NOT EXISTS sheets(exam_id TEXT,user_id TEXT,id TEXT UNIQUE,data TEXT,created_at TEXT,
       PRIMARY KEY(exam_id,user_id));
     CREATE INDEX IF NOT EXISTS exam_dates ON exams(state,end);
@@ -132,16 +133,18 @@ def exam_data(row, include_files=True):
     disclose_selection = open_paper or data["personal"]
     data.update(id=row["id"], problemCount=len(by_id), problemIds=list(by_id) if disclose_selection else [],
                 weights=list(by_id.values()) if disclose_selection else [], status=display_status(row),
-                published=bool(row["published_at"]), publishedAt=row["published_at"], rulesVersion="1")
+                published=bool(row["published_at"]), publishedAt=row["published_at"], rulesVersion="1",
+                serverTime=now(), canManage=manages_exam, participating=bool(participant(row, uid())))
     if manages_exam:
         data["participantIds"] = [v[0] for v in db().execute("SELECT user_id FROM participants WHERE exam_id=?", (row["id"],))]
+        data["submittedCount"] = db().execute("SELECT count(*) FROM sheets WHERE exam_id=?", (row["id"],)).fetchone()[0]
     else:
         data.pop("selectedParticipants", None)
-    sheet = sheet_data(row["id"], uid())
-    if sheet:
-        data["receipt"] = sheet["receipt"]
+    receipt = db().execute("SELECT id FROM sheets WHERE exam_id=? AND user_id=?", (row["id"], uid())).fetchone()
+    if receipt:
+        data["receipt"] = receipt[0]
         if include_files and disclose_selection:
-            data["finalDrafts"] = sheet["drafts"]
+            data["finalDrafts"] = sheet_data(row["id"], uid())["drafts"]
     if include_files and open_paper:
         data["snapshots"] = json.loads(row["snapshots"])
     return data
@@ -213,7 +216,8 @@ def members_snapshot(eid, members):
 @bp.post("/mock-exams")
 def exams():
     if request.method == "GET":
-        rows = db().execute("""SELECT e.* FROM exams e WHERE (e.owner_id=? AND ?='teacher') OR ?='admin'
+        rows = db().execute("""SELECT e.id,e.start,e.end,e.state,e.owner_id,e.published_at,e.config
+            FROM exams e WHERE (e.owner_id=? AND ?='teacher') OR ?='admin'
             OR EXISTS(SELECT 1 FROM participants p WHERE p.exam_id=e.id AND p.user_id=?) ORDER BY e.start DESC""",
                             (uid(), g.user["role"], g.user["role"], uid())).fetchall()
         for row in rows:
@@ -294,6 +298,23 @@ def clock(eid):
     return ok({"server_time": now(), "deadline": row["end"]})
 
 
+@bp.get("/exams/<eid>/progress")
+def progress(eid):
+    row = manage(eid)
+    running = row["state"] == "published" and row["start"] <= now() < row["end"]
+    rows = db().execute("""SELECT p.user_id,u.nickname,l.until,s.created_at submitted_at,
+            json_extract(d.data,'$.updatedAt') saved_at FROM participants p JOIN users u ON u.id=p.user_id
+        LEFT JOIN leases l ON l.exam_id=p.exam_id AND l.user_id=p.user_id
+        LEFT JOIN sheets s ON s.exam_id=p.exam_id AND s.user_id=p.user_id
+        LEFT JOIN drafts d ON d.rowid=(SELECT max(rowid) FROM drafts WHERE scope=p.exam_id AND user_id=p.user_id)
+        WHERE p.exam_id=? ORDER BY u.nickname,p.user_id""", (eid,))
+    items = [{"user_id": r["user_id"], "nickname": r["nickname"], "saved_at": r["saved_at"],
+              "submitted_at": r["submitted_at"],
+              "online": running and not r["submitted_at"] and (r["until"] or 0) > time.time()} for r in rows]
+    return ok({"items": items, "total": len(items), "online": sum(i["online"] for i in items),
+               "submitted": sum(bool(i["submitted_at"]) for i in items), "server_time": now()})
+
+
 def active(row):
     if not participant(row, uid()):
         fail(403, "当前账户不在考试名单")
@@ -368,6 +389,8 @@ def draft_scope(key, write=False):
     if len(parts) != 3 or parts[0] != uid():
         fail(403, "无权访问草稿")
     user, scope, pid = parts
+    if not scope:
+        fail(422, "缺少草稿范围")
     exam = None if scope == "practice-" + pid else scope
     context(pid, exam, write)
     return user, scope, pid
@@ -484,23 +507,46 @@ def restore(key):
     return ok(write_draft(args, old, data.get("expected_version")))
 
 
-def freeze(row, user, auto):
+def answers(row, user):
+    for p in json.loads(row["snapshots"]):
+        draft = saved(user, row["id"], p["id"])
+        answered = bool(draft and any(v.strip() for v in draft["files"].values()) and
+                        (draft["files"] != p["files"] or draft["explanation"].strip()))
+        yield p, draft, answered
+
+
+@bp.get("/exams/<eid>/answer-summary")
+def answer_summary(eid):
+    row = accessible(eid)
+    active(row)
+    items, versions = [], {}
+    for p, d, answered in answers(row, uid()):
+        missing = curriculum.missing_evidence(d["explanation"]) if answered and p.get("requiresHumanReview") else []
+        versions[p["id"]] = d["version"] if d else 0
+        items.append({"id": p["id"], "title": p["title"], "answered": answered, "missing": missing})
+    return ok({"items": items, "versions": versions})
+
+
+def freeze(row, user, auto, expected=None):
     from .assessments import record, validate_required_evidence
     existing = sheet_data(row["id"], user)
     if existing:
         return existing
     drafts, submissions = {}, {}
-    for p in json.loads(row["snapshots"]):
+    versions = {}
+    for p, d, answered in answers(row, user):
         if p["id"] in submissions:
             continue  # Older exams could list the same question both with and without the version.
-        d = saved(user, row["id"], p["id"])
+        versions[p["id"]] = d["version"] if d else 0
         if d:
             drafts[p["id"]] = d
-        if d and any(v.strip() for v in d["files"].values()) and (
-                d["files"] != p["files"] or d["explanation"].strip()):
+        if answered:
             if not auto:
                 validate_required_evidence(p, d)
             submissions[p["id"]] = record(user, p, row["id"], "final", d, None, None)
+    if expected is not None and (not isinstance(expected, dict) or expected != versions
+                                 or any(type(v) is not int for v in expected.values())):
+        fail(409, "答卷有新修改，请重新确认后交卷")
     receipt = {"receipt": ident("ANS"), "drafts": drafts, "submissions": submissions, "auto": auto, "createdAt": now()}
     db().execute("INSERT INTO sheets VALUES(?,?,?,?,?)", (row["id"], user, receipt["receipt"], obj(receipt), receipt["createdAt"]))
     if json.loads(row["config"])["personal"]:
@@ -510,9 +556,9 @@ def freeze(row, user, auto):
 
 def close_if_due(row):
     if (row["state"] == "published" and row["end"] <= now() and participant(row, uid())
-            and not sheet_data(row["id"], uid())):
+            and not db().execute("SELECT 1 FROM sheets WHERE exam_id=? AND user_id=?", (row["id"], uid())).fetchone()):
         lock()
-        freeze(row, uid(), True)
+        freeze(exam_row(row["id"]), uid(), True)
 
 
 def close_next_due():
@@ -538,5 +584,8 @@ def sheet(eid):
         return ok(existing)
     if request.method == "GET":
         fail(404, "尚未交卷")
+    data = body() if request.content_length else {}
+    if data.get("auto") is True:
+        fail(409, "考试尚未截止")
     writer(row)
-    return ok(freeze(row, uid(), False), 201)
+    return ok(freeze(row, uid(), False, data.get("versions")), 201)

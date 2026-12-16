@@ -37,6 +37,7 @@ def init_db(conn):
         state TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL, token TEXT,
         lease REAL NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, result TEXT, error TEXT);
       CREATE INDEX IF NOT EXISTS evaluation_queue ON evaluation_jobs(state,lease,created);
+      CREATE INDEX IF NOT EXISTS evaluation_recent ON evaluation_jobs(user_id,exam_id,problem_id,kind,created);
       CREATE TABLE IF NOT EXISTS evaluation_events(
         id INTEGER PRIMARY KEY, job_id TEXT NOT NULL, at TEXT NOT NULL, event TEXT NOT NULL, detail TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS evaluation_trace ON evaluation_events(job_id,id);
@@ -49,6 +50,10 @@ def init_db(conn):
         answer TEXT, actual INTEGER, PRIMARY KEY(job_id,step));
       CREATE INDEX IF NOT EXISTS model_reservations ON evaluation_model_steps(user_id,scope);
     """)
+    conn.execute("""UPDATE evaluation_jobs SET state='done',error=NULL
+        WHERE kind='grade' AND state IN ('review','failed') AND EXISTS (
+          SELECT 1 FROM submissions s WHERE s.id=evaluation_jobs.submission_id AND s.status='COMPLETED'
+          AND s.version>1)""")
     # A retry issued by a still-open v1 administrator window writes the old
     # spelling directly. Protect a v2 job within that same SQLite transaction.
     conn.execute(f"""CREATE TRIGGER IF NOT EXISTS preserve_grade_queue_v2
@@ -95,6 +100,14 @@ def enqueue(submission_id):
     row = db().execute("SELECT * FROM submissions WHERE id=?", (submission_id,)).fetchone()
     return _create("grade", row["user_id"], row["exam_id"], row["problem_id"],
                    {"rubric_version": grading.RUBRIC_VERSION}, submission_id)
+
+
+def resolve_manual_grade(submission_id, stamp):
+    row = db().execute("""UPDATE evaluation_jobs SET state='done',error=NULL,updated=?
+        WHERE kind='grade' AND submission_id=? AND state IN ('review','failed','done') RETURNING id""",
+        (stamp, submission_id)).fetchone()
+    if row:
+        _log(row["id"], "人工评阅完成")
 
 
 def _request_context(data):
@@ -150,6 +163,19 @@ def _new_interactive(kind, payload, exam, problem):
         payload["rules"]["max_steps"] = agent_max_steps()
         payload["rules"]["aiStrength"] = _effective_strength(exam or {})
         payload["rules"]["paged_reads"] = any(len(text) > 10000 for text in payload["files"].values())
+        if problem["id"] in ("E1015", "E1016") and payload["rules"]["paged_reads"]:
+            payload["rules"]["read_size"] = 4000
+        # Freeze only confirmed turns from the same project, policy and permitted file scope.
+        current_file = payload["active"] if exam and exam["aiContext"] == "当前文件" else None
+        turns = conn.execute("""SELECT substr(json_extract(payload,'$.message'),1,400) question,
+                   substr(json_extract(result,'$.text'),1,800) answer
+            FROM evaluation_jobs WHERE user_id=? AND exam_id IS ? AND problem_id=? AND kind='ai' AND state='done'
+              AND json_extract(payload,'$.problem.version')=? AND json_extract(payload,'$.rules.aiStrength')=?
+              AND (? IS NULL OR json_extract(payload,'$.active')=?)
+            ORDER BY created DESC,rowid DESC LIMIT 2""",
+            (uid(), exam_id, problem["id"], problem["version"], payload["rules"]["aiStrength"],
+             current_file, current_file))
+        payload["conversation"] = [dict(turn) for turn in turns][::-1]
     jid = _create(kind, uid(), exam_id, problem["id"], payload)
     if kind == "run":
         try:
@@ -222,7 +248,9 @@ def ask():
         fail(400, "当前文件不存在。")
     if exam and exam.get("aiContext") == "当前文件":
         project = {active: project[active]}
-    jid = _new_interactive("ai", {"files": project, "message": msg, "active": active, "browser": data.get("browser") is True}, exam, problem)
+    jid = _new_interactive("ai", {"files": project, "message": msg, "active": active,
+                                  "analysis_only": data.get("analysis_only") is True,
+                                  "browser": data.get("browser") is True}, exam, problem)
     return _respond(jid, data.get("async") is True)
 
 
@@ -290,7 +318,8 @@ def process_records(eid):
     from .exams import manage
     manage(eid)
     student = request.args.get("user_id")
-    rows = db().execute("""SELECT * FROM evaluation_jobs WHERE exam_id=? AND (? IS NULL OR user_id=?)
+    rows = db().execute("""SELECT id,kind,state,user_id,exam_id,problem_id,submission_id,created,updated,error
+                FROM evaluation_jobs WHERE exam_id=? AND (? IS NULL OR user_id=?)
                 ORDER BY created DESC,id DESC LIMIT 250""", (eid, student, student)).fetchall()
     return ok({"items": [{**_summary(row), "events": _events(row["id"])} for row in rows]})
 
@@ -441,18 +470,22 @@ def _quota_call(row, token, step, rules, messages, check):
     try:
         answer, reported = model_client.chat(messages, output_cap, check, model=frozen,
                                               request_key=f"{row['id']}-{step}-{fingerprint[:16]}")
+    except model_client.InvalidModelResponse as exc:
+        # An unreadable response still consumed a model call. Persist no untrusted action.
+        answer, reported = None, exc.usage
     except Exception:
         conn.execute("DELETE FROM evaluation_model_steps WHERE job_id=? AND step=? AND token=? AND actual IS NULL",
                      (row["id"], step, token))
         conn.commit()
         raise
-    actual = reported if type(reported) is int and reported > 0 else 0
+    # Providers without usage metadata consume the reserved budget, never a free turn.
+    actual = reported if type(reported) is int and reported > 0 else prompt_bound + output_cap
     conn.execute("BEGIN IMMEDIATE")
     accepted = conn.execute("""UPDATE evaluation_model_steps SET answer=?,actual=?,reserved=0
           WHERE job_id=? AND step=? AND token=? AND actual IS NULL AND EXISTS (
              SELECT 1 FROM evaluation_jobs j WHERE j.id=? AND j.token=? AND j.state='running')""",
           (obj(answer), actual, row["id"], step, token, row["id"], token)).rowcount
-    if accepted and actual:
+    if accepted:
         conn.execute("""INSERT INTO evaluation_usage VALUES(?,?,1,?) ON CONFLICT(user_id,scope)
               DO UPDATE SET calls=calls+1,tokens=tokens+excluded.tokens""", (row["user_id"], scope, actual))
     conn.commit()
@@ -478,23 +511,33 @@ def _agent(row, token, data, check):
     rules, project, problem = data["rules"], dict(data["files"]), data["problem"]
     mode = rules.get("aiMode", "对话与代码建议")
     strength = rules.get("aiStrength")
-    if strength == "low":
+    if strength == "low" or data.get("analysis_only"):
         mode = "仅分析建议"
     current = data["active"]
+    read_size = rules.get("read_size", 12000)
     prompt = {"question": data["message"], "mode": mode, "task": problem["title"],
               "requirements": problem["requirements"], "files": list(project), "active": current,
-              "active_content": project[current][:10000]}
+              "active_content": project[current][:min(10000, read_size)]}
     prompt.update({k: problem[k] for k in ("description", "acceptance", "constraints", "deliverables")
                    if k in problem})
+    if data.get("conversation"):
+        prompt["previous_turns"] = data["conversation"]
     max_steps = rules.get("max_steps")
     instructions = model_client.AGENT_PROMPT
     # Preserve the original prompt fingerprint when resuming pre-strength tasks.
-    if strength is not None:
+    if strength is not None and not (data.get("analysis_only") and strength == "high"):
         instructions += "\n" + model_client.ASSISTANCE_PROMPTS[strength]
+    if data.get("analysis_only"):
+        instructions += ('\n本次只是阅读和分析。只允许 read 和 finish，不改文件，不运行测试。'
+                         '最多定位三处相关源码，之后直接用 {"action":"finish","text":"中文分析"} 回答问题。')
     if rules.get("paged_reads"):
         prompt["file_lengths"] = {path: len(text) for path, text in project.items()}
         instructions += ('\n长文件可用 read 的可选字段 find（要定位的原文）或 offset（字符位置）。'
                          '返回 text 是实际文件片段，next_offset 指向剩余内容。')
+    if "read_size" in rules:
+        instructions += ('\n原仓文件较长，优先用 find 定位函数，不要顺序翻完整个文件。'
+                         '每次只给一个操作，等待结果。回复聚焦具体文件和调用关系，限600字。'
+                         '只有获得修改权限时才可用 edit 做局部修改。验证由学生点击「完整验证」触发。')
     if max_steps is not None:
         instructions += f"\n本次任务最多调用模型 {max_steps} 次，包含最后的 finish 回复。"
     messages = [{"role": "system", "content": instructions},
@@ -502,22 +545,48 @@ def _agent(row, token, data, check):
     changes, total = {}, 0
     test_notice = ""
     policy_corrected = False
+    retrying = False
+    reads = 0
     def event(action, detail):
         _log(row["id"], action, detail)
         db().commit()
     event("接收问题", data["message"][:500])
     for step in (count() if max_steps is None else range(max_steps)):
+        summarize = data.get("analysis_only") and (reads >= 3 or (max_steps and step == max_steps-1))
+        if summarize:
+            messages[0] = {"role": "system", "content": instructions +
+                '\n现在已结束工具调用。仅输出一个 JSON 对象 {"action":"finish","text":"不超过500字的中文分析"}。'
+                '仅根据已读内容回答，明确哪些结论仍待验证，不允许继续读取。'}
         answer, usage = _quota_call(row, token, step, rules, messages, check)
         total += usage
         check()
-        action, path = answer.get("action"), answer.get("file")
+        action = answer.get("action") if isinstance(answer, dict) else None
+        if ((summarize and action != "finish") or action not in ("read", "edit", "write", "test", "finish")
+                or action == "finish" and (not isinstance(answer.get("text"), str) or not answer["text"].strip())):
+            if retrying:
+                if changes:
+                    summary = "回复未完成，已保留前面生成的文件建议，可先预览。"
+                    break
+                raise ServiceFault("模型连续两次未返回有效回复，请缩小问题范围后重试。")
+            retrying = True
+            event("重新获取回复", "保留已完成的操作，只重试当前步骤。")
+            messages.append({"role": "user", "content":
+                "上一次输出无效，未执行任何新操作。请只返回一个简短的 JSON 对象，不要拼接多条指令。"
+                + ('现在请用 finish 给出分析。' if mode == "仅分析建议" else
+                   '需要改动时仅返回一处 edit，等收到结果再继续。否则用 finish 回复。')})
+            continue
+        retrying = False
+        path = answer.get("file")
         notice = _tool_policy_notice(strength, answer, project)
-        if action == "finish" and isinstance(answer.get("text"), str):
+        if data.get("analysis_only") and action in ("edit", "write", "test"):
+            notice = "本次只读。请用 finish 回答用户的分析问题。"
+        if action == "finish":
             summary = answer["text"][:12000]
             if test_notice:
                 summary = "以下为助手对代码的分析，涉及本次测试结果的说法均未经验证。\n" + summary
             break
         if action == "read" and isinstance(path, str) and path in project:
+            reads += 1
             detail = project[path][:12000]
             if rules.get("paged_reads"):
                 content = project[path]
@@ -527,7 +596,7 @@ def _agent(row, token, data, check):
                 elif needle and (start := content.find(needle, start)) < 0:
                     detail = "未在该位置之后找到指定文字。"
                 else:
-                    end = min(len(content), start + 12000)
+                    end = min(len(content), start + read_size)
                     detail = {"text": content[start:end], "offset": start,
                               "next_offset": end if end < len(content) else None}
             event("读取文件", path)
@@ -551,7 +620,8 @@ def _agent(row, token, data, check):
                                      {"role": "user", "content": obj({"result": detail})}])
                     continue
                 content = project[path].replace(before, after, 1)
-            if not isinstance(content, str) or len(content.encode()) > 65536:
+            limit = max(65536, len(project[path].encode()) + 8192) if action == "edit" else 65536
+            if not isinstance(content, str) or len(content.encode()) > limit:
                 raise ServiceFault("模型返回的文件建议无效。")
             project[path] = changes[path] = content
             detail = "已写入项目工作副本，等待用户确认保存。"

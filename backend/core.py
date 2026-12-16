@@ -40,7 +40,12 @@ def ok(data=None, status=200):
 
 
 def body():
-    data = request.get_json()
+    try:
+        data = request.get_json()
+        # Flask accepts non-finite numbers and lone surrogates that SQLite cannot persist as JSON.
+        json.dumps(data, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except (ValueError, RecursionError):
+        fail(400, "请求包含无效的数值、字符或层级")
     if not isinstance(data, dict):
         fail(400, "请求体必须是 JSON 对象")
     return data

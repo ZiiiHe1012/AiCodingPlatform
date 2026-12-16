@@ -153,11 +153,27 @@ def session_response(user, remember=False, status=200):
     return response
 
 
+@bp.get("/auth/registration")
+def registration():
+    return ok({"invite_required": current_app.config["INVITE_ONLY"]})
+
+
 @bp.post("/auth/register")
 def register():
     data = body()
-    return session_response(create_user(data.get("username"), data.get("password"), data.get("nickname")),
-                            data.get("remember") is True, 201)
+    code = data.get("code")
+    if current_app.config["INVITE_ONLY"] or code:
+        code = string(code, "班级邀请码", 32).strip().upper()
+        if not db().execute("SELECT 1 FROM classes WHERE code=? AND archived=0", (code,)).fetchone():
+            fail(422, "班级邀请码无效或已失效")
+    user = create_user(data.get("username"), data.get("password"), data.get("nickname"))
+    if code:
+        # Recheck after hashing so rotation cannot enrol a student with an expired code.
+        joined = db().execute("""INSERT INTO memberships SELECT id,?,? FROM classes
+                                 WHERE code=? AND archived=0""", (user["id"], now(), code))
+        if not joined.rowcount:
+            fail(422, "班级邀请码已更新，请向教师获取新码")
+    return session_response(user, data.get("remember") is True, 201)
 
 
 @bp.post("/auth/login")

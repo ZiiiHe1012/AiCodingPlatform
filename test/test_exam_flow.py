@@ -93,6 +93,38 @@ class ExamFlowTests(ApiTestCase):
         self.assertTrue(sheet["auto"])
         self.assertEqual(sheet["drafts"]["E1001"]["files"], {"work.txt": "before deadline"})
 
+    def test_exam_progress_and_hand_in_check_use_saved_work_without_exposing_code(self):
+        progress = self.exam + "/progress"
+        summary = self.exam + "/answer-summary"
+        self.request(self.alice, "GET", progress, status=403)
+        self.request(self.teacher, "GET", summary, status=403)
+        opened = self.request(self.teacher, "GET", progress)
+        self.assertEqual((opened["total"], opened["online"], opened["submitted"]), (2, 1, 0))
+        self.assertFalse(self.request(self.alice, "GET", summary)["items"][0]["answered"])
+        self.save(self.alice, self.alice_draft, self.alice_headers, 0, "private answer")
+        checked = self.request(self.alice, "GET", summary)
+        self.assertTrue(checked["items"][0]["answered"])
+        self.assertFalse(self.request(self.bob, "GET", summary)["items"][0]["answered"])
+        self.assertNotIn("private answer", str(self.request(self.teacher, "GET", progress)))
+        self.save(self.alice, self.alice_draft, self.alice_headers, 1, "changed after confirmation")
+        self.request(self.alice, "POST", self.exam + "/answer-sheet", headers=self.alice_headers,
+                     status=409, data={"versions": checked["versions"]})
+        updated = self.request(self.alice, "GET", summary)
+        receipt = self.request(self.alice, "POST", self.exam + "/answer-sheet", headers=self.alice_headers,
+                               status=201, data={"versions": updated["versions"]})
+        self.assertEqual(receipt["drafts"]["E1001"]["version"], 2)
+        after = self.request(self.teacher, "GET", progress)
+        self.assertEqual((after["online"], after["submitted"]), (0, 1))
+
+    def test_client_clock_cannot_hand_in_early_on_behalf_of_the_scheduler(self):
+        self.request(self.alice, "POST", self.exam + "/answer-sheet", headers=self.alice_headers,
+                     status=409, data={"auto": True})
+        self.request(self.alice, "GET", self.exam + "/answer-sheet", status=404)
+        with patch("backend.exams.now", return_value=self.deadline):
+            sheet = self.request(self.alice, "POST", self.exam + "/answer-sheet", headers=self.alice_headers,
+                                 data={"auto": True})
+        self.assertTrue(sheet["auto"])
+
     def test_checkin_uses_the_student_device_and_handin_invalidates_outstanding_work(self):
         workspace = f"/workspaces/{self.exam_id}/E1001"
         self.assertEqual(self.request(self.alice, "GET", workspace)["runner_status"], "unavailable")

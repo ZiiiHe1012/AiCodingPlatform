@@ -77,6 +77,11 @@ def agent_workflow_settings():
     return ok({"max_steps": agent_max_steps()})
 
 
+def _origin(url):
+    parsed = urlsplit(url)
+    return parsed.scheme, parsed.netloc.lower()
+
+
 def model_options():
     """Read the effective gateway settings; keep the returned key server-side."""
     defaults = {key: os.getenv(var, "") for key, var in
@@ -88,10 +93,7 @@ def model_options():
         return defaults
     key = row["api_key"]
     if key is None:
-        default_service = urlsplit(defaults["url"])
-        saved_service = urlsplit(row["url"])
-        same_host = (saved_service.scheme, saved_service.netloc.lower()) == (default_service.scheme, default_service.netloc.lower())
-        key = defaults["key"] if same_host else ""
+        key = defaults["key"] if _origin(defaults["url"]) == _origin(row["url"]) else ""
     return {"url": row["url"], "name": row["name"], "key": key}
 
 
@@ -146,6 +148,14 @@ def page():
     return response
 
 
+@bp.get("/api/v1/settings/ai/status")
+def classroom_ai():
+    settings = public_options()
+    limit = settings["daily_call_limit"]
+    return ok({"model": settings["name"], "strength": agent_strength(), "max_steps": agent_max_steps(),
+               "available": settings["configured"] and (limit is None or settings["daily_calls_used"] < limit)})
+
+
 @bp.route("/api/v1/settings/ai", methods=["GET", "PUT"])
 def settings():
     require("admin")
@@ -161,7 +171,7 @@ def settings():
         check_url(url)
     key = clean_text(data.get("key", ""), 4096, "API 密钥")
     clear = data.get("clear_key", False)
-    if type(clear) is not bool or (key and clear):
+    if type(clear) is not bool or (key and (clear or not url)):
         fail(422, "请在更换密钥和清除密钥中选择一项")
     maximum = data.get("daily_call_limit")
     if maximum is not None and (type(maximum) is not int or not 0 <= maximum <= 9007199254740991):
@@ -171,14 +181,13 @@ def settings():
     if not conn.in_transaction:
         conn.execute("BEGIN IMMEDIATE")
     current = model_options()
-    if (current["key"] and url and not key and not clear
-            and urlsplit(current["url"]).netloc.lower() != urlsplit(url).netloc.lower()):
+    if current["key"] and url and not key and not clear and _origin(current["url"]) != _origin(url):
         fail(422, "更换服务主机时，请填写新主机的密钥，或勾选清除原密钥")
     conn.execute("""
         INSERT INTO ai_service_settings(id,url,name,api_key) VALUES(1,?,?,?)
         ON CONFLICT(id) DO UPDATE SET url=excluded.url,name=excluded.name,
           api_key=COALESCE(excluded.api_key,ai_service_settings.api_key)
-    """, (url, name, "" if clear else key or None))
+    """, (url, name, "" if clear or not url else key or None))
     if "daily_call_limit" in data:
         conn.execute("""INSERT INTO model_daily_policy(id,maximum) VALUES(1,?)
             ON CONFLICT(id) DO UPDATE SET maximum=excluded.maximum""", (maximum,))
