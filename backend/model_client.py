@@ -17,6 +17,10 @@ from flask import current_app, has_app_context
 class InvalidModelResponse(ServiceFault):
     """A successful model request produced an unreadable structured answer."""
 
+    def __init__(self, message, usage=None):
+        super().__init__(message)
+        self.usage = usage
+
 
 def _reserve_daily_call():
     """Count attempts across grading, chat and workers before the outbound request."""
@@ -74,6 +78,34 @@ def _connection(url):
     return http.client.HTTPSConnection(url.hostname, url.port, timeout=45)
 
 
+def parse_answer(text, *, truncated=False):
+    if not isinstance(text, str):
+        raise ValueError()
+    text = text.strip()
+    if text.startswith("```") and text.endswith("```"):
+        text = "\n".join(text.splitlines()[1:-1]).strip()
+    value, end = json.JSONDecoder().raw_decode(text)
+    if not isinstance(value, dict):
+        raise ValueError()
+    # A complete read is side-effect free. Ignore any further model output and
+    # let the agent check the path against the authorized files before reading it.
+    if value.get("action") == "read" and text[end:].lstrip().startswith("{"):
+        return value
+    if truncated:
+        raise ValueError()
+    if end != len(text):
+        # Some providers append a premature finish after an edit. Validate and execute
+        # only the first action. The next turn receives its actual result.
+        if value.get("action") not in ("edit", "write"):
+            raise ValueError()
+        suffix = text[end:].strip()
+        if suffix != "}":
+            extra = json.loads(suffix)
+            if not isinstance(extra, dict) or extra.get("action") != "finish" or not isinstance(extra.get("text"), str):
+                raise ValueError()
+    return value
+
+
 def _request(messages, max_tokens, checkpoint, *, model, request_key):
     options = model_options()
     if not options["url"] or not options["name"]:
@@ -103,6 +135,7 @@ def _request(messages, max_tokens, checkpoint, *, model, request_key):
     body = json.dumps(payload, ensure_ascii=False).encode()
     results = queue.Queue(1)
     def send():
+        usage = None
         try:
             conn.request("POST", (url.path or "/") + ("?" + url.query if url.query else ""),
                          body=body, headers=headers)
@@ -116,20 +149,14 @@ def _request(messages, max_tokens, checkpoint, *, model, request_key):
             if len(raw) > 256 * 1024:
                 raise ServiceFault("模型响应超过大小限制。")
             envelope = json.loads(raw)
-            answer = envelope["choices"][0]["message"]["content"]
-            if not isinstance(answer, str):
-                raise ValueError()
-            if answer.strip().startswith("```"):
-                answer = "\n".join(answer.strip().splitlines()[1:-1])
-            parsed = json.loads(answer)
-            if not isinstance(parsed, dict):
-                raise ValueError()
             usage = envelope.get("usage", {}).get("total_tokens")
+            choice = envelope["choices"][0]
+            parsed = parse_answer(choice["message"]["content"], truncated=choice.get("finish_reason") == "length")
             results.put((parsed, usage if type(usage) is int and usage > 0 else None))
         except ServiceFault as exc:
             results.put(exc)
         except (ValueError, TypeError, AttributeError, KeyError, IndexError, RecursionError):
-            results.put(InvalidModelResponse("模型响应不符合 JSON 对象格式。"))
+            results.put(InvalidModelResponse("模型未返回单个有效的操作。", usage))
         except TimeoutError:
             results.put(TransientServiceFault("连接模型服务或等待其回复超时。请管理员检查平台主机到模型接口的 HTTPS 连接。"))
         except ConnectionRefusedError:

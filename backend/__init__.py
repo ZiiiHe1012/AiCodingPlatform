@@ -59,6 +59,7 @@ def create_app(config=None):
     app = Flask(__name__, static_folder=None, instance_path=str(root / "instance"))
     app.config.from_mapping(DATABASE=os.environ.get("CODELAB_DATABASE", str(root / "instance/codelab.sqlite3")),
                             COOKIE_SECURE=os.environ.get("CODELAB_HTTPS") == "1",
+                            INVITE_ONLY=os.environ.get("CODELAB_INVITE_ONLY") == "1",
                             MAX_CONTENT_LENGTH=22 * 1024 * 1024)
     if config:
         app.config.update(config)
@@ -104,7 +105,7 @@ def create_app(config=None):
             if request.headers.get("Origin") or request.cookies:
                 fail(403, "此接口仅接受独立本机运行器的请求。")
             return
-        if (request.url_rule and request.endpoint not in ("health", "auth.login", "auth.register")
+        if (request.url_rule and request.endpoint not in ("health", "auth.login", "auth.register", "auth.registration")
                 and request.method != "OPTIONS"):
             auth.authenticate()
             expected = request.headers.get("X-CodeLab-User")
@@ -120,13 +121,16 @@ def create_app(config=None):
                 g.db.rollback()
         response.headers["X-Request-ID"] = g.request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "same-origin"
+        response.headers["X-Frame-Options"] = "DENY"
         response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
         response.headers["Cross-Origin-Embedder-Policy"] = "credentialless"
         if request.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
         elif request.path.startswith("/assets/") and request.endpoint != "frontend_bridge.browser_python":
+            hashed = re.search(r"-[\w-]{8}\.(?:css|js|wasm|ttf)$", request.path)
             response.headers["Cache-Control"] = ("public, max-age=31536000, immutable"
-                                                  if request.path.endswith(".wasm") else "no-cache")
+                                                  if hashed and response.status_code in (200, 304) else "no-cache")
         return response
 
     @app.errorhandler(HTTPException)

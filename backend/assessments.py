@@ -25,6 +25,7 @@ def init_db(conn):
       api_key_id TEXT REFERENCES access_keys(id),
       UNIQUE(user_id,idempotency_key));
     CREATE INDEX IF NOT EXISTS submission_grades ON submissions(exam_id,user_id,kind);
+    CREATE INDEX IF NOT EXISTS submission_history ON submissions(user_id,created_at);
     CREATE TABLE IF NOT EXISTS reviews(submission_id TEXT,version INTEGER,reason TEXT,created TEXT,
       PRIMARY KEY(submission_id,version));
     CREATE TABLE IF NOT EXISTS adjustments(id TEXT PRIMARY KEY,submission_id TEXT,old_version INTEGER,
@@ -109,6 +110,13 @@ def serialize(row):
     show = can_view_score(row)
     review = db().execute("SELECT reason FROM reviews WHERE submission_id=? AND version=?",
                           (row["id"], row["version"])).fetchone()
+    if show and row["version"] > 1:
+        change = db().execute("""SELECT a.old_scores,a.reason,a.created,u.nickname FROM adjustments a
+            JOIN users u ON u.id=a.operator WHERE a.submission_id=? AND a.old_version=?""",
+            (row["id"], row["version"] - 1)).fetchone()
+        if change and change["old_scores"]:
+            data["adjustment"] = {"oldScores": json.loads(change["old_scores"]), "reason": change["reason"],
+                                  "operator": change["nickname"], "time": change["created"]}
     return {**data, "id": row["id"], "submission_id": row["id"], "problemId": row["problem_id"],
             "examId": row["exam_id"], "userId": row["user_id"], "kind": row["kind"], "status": row["status"],
             "createdAt": row["created_at"], "scores": json.loads(row["scores"]) if row["scores"] and show else None,
@@ -118,6 +126,20 @@ def serialize(row):
 @bp.route("/submissions", methods=["GET", "POST"])
 def submissions():
     if request.method == "GET":
+        if request.args.get("view") == "summary":
+            rows = db().execute("""SELECT s.id,s.user_id,s.problem_id,s.exam_id,s.kind,s.status,s.created_at,
+                       s.version,s.scores,json_extract(s.payload,'$.problemSnapshot.title') title,
+                       json_extract(s.payload,'$.problemSnapshot.weights') weights,
+                       e.published_at,e.owner_id,e.config,json_extract(e.config,'$.personal') personal
+                FROM submissions s LEFT JOIN exams e ON e.id=s.exam_id
+                WHERE s.user_id=? ORDER BY s.created_at DESC,s.rowid DESC""", (uid(),))
+            return ok([{"id": r["id"], "userId": r["user_id"], "problemId": r["problem_id"],
+                        "examId": r["exam_id"], "kind": r["kind"], "status": r["status"],
+                        "createdAt": r["created_at"], "version": r["version"],
+                        "problemSnapshot": {"id": r["problem_id"], "title": r["title"], "weights": json.loads(r["weights"])},
+                        "scores": json.loads(r["scores"]) if r["scores"] and
+                        (not r["exam_id"] or r["published_at"] or r["personal"] or exams.manager(r)) else None}
+                       for r in rows])
         return ok([serialize(r) for r in db().execute("SELECT * FROM submissions WHERE user_id=? ORDER BY created_at DESC", (uid(),))])
     data = body()
     key = string(request.headers.get("Idempotency-Key"), "Idempotency-Key", 180)
@@ -132,8 +154,8 @@ def submissions():
         if found["fingerprint"] != fingerprint:
             fail(409, "幂等键已用于不同内容")
         return ok(serialize(found), 202)
+    since = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(timespec="milliseconds")
     if api_key_id:
-        since = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(timespec="milliseconds")
         recent = db().execute("SELECT count(*) FROM submissions WHERE api_key_id=? AND created_at>?",
                               (api_key_id, since)).fetchone()[0]
         if recent >= 10:
@@ -144,6 +166,12 @@ def submissions():
             fail(429, "每个凭证最多有 5 份未完成提交，请等待已有任务完成后再试")
     eid = data.get("exam_id")
     problem, exam = exams.context(data.get("problem_version_id"), eid, write=True)
+    if not eid:
+        calls, pending = db().execute("""SELECT count(*) FILTER (WHERE created_at>?),
+                count(*) FILTER (WHERE status IN ('ACCEPTED','QUEUED','TESTING','AI_SCORING'))
+            FROM submissions WHERE user_id=? AND kind='practice'""", (since, uid())).fetchone()
+        if calls >= 10 or pending >= 5:
+            fail(429, "练习提交较多，请稍后再试")
     if eid:
         count = db().execute("SELECT count(*) FROM submissions WHERE user_id=? AND exam_id=? AND problem_id=? AND kind='process'",
                              (uid(), eid, problem["id"])).fetchone()[0]
@@ -248,6 +276,7 @@ def adjustment(sid):
                  (ident("ADJ"),sid,row["version"],row["scores"],row["evidence"],obj(scores),reason,uid(),stamp))
     db().execute("UPDATE submissions SET scores=?,evidence=?,status='COMPLETED',version=version+1,graded_at=? WHERE id=?",
                  (obj(scores), obj(evidence), stamp, sid))
+    evaluation.resolve_manual_grade(sid, stamp)
     audit("人工评阅", sid + " " + reason)
     return ok(serialize(get_row(sid)))
 

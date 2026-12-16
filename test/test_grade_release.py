@@ -51,6 +51,7 @@ class GradeReleaseTests(ApiTestCase):
         self.assertFalse(private["score_visible"])
         self.assertIsNone(private["score"])
         self.assertEqual(private["dimensions"], [])
+        self.assertIsNone(self.request(student, "GET", "/submissions?view=summary")[0]["scores"])
 
         with patch("backend.assessments.now", return_value=deadline):
             self.request(self.teacher, "POST", exam_path + "/grades/publish", data={})
@@ -58,3 +59,5 @@ class GradeReleaseTests(ApiTestCase):
         self.assertTrue(released["score_visible"])
         self.assertEqual(released["score"], scored["score"])
         self.assertEqual(released["dimensions"], scored["dimensions"])
+        self.assertEqual(self.request(student, "GET", "/submissions?view=summary")[0]["scores"],
+                         [0, 0, 100, 100, 100, 100])
