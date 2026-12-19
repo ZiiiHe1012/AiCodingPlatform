@@ -37,6 +37,8 @@ interface PlatformClient {
   workspace(scope:string, pid:string): Promise<WorkspaceInfo>;
   versions(key:string): Promise<{version:number; updatedAt:string}[]>;
   restoreDraft(key:string, version:number, expected:number): Promise<Draft>;
+  restartDraft(key:string, problemVersion:string, versions:Record<string, number>, wholeExam:boolean):
+    Promise<{versions:Record<string, number>}>;
   runCommand(pid:string, files:ProjectFiles, command:string, update:UpdateJob): Promise<{message:string}>;
   fullCheck(pid:string, files:ProjectFiles, update:UpdateJob): Promise<{message:string}>;
   askProject(pid:string, files:ProjectFiles, message:string, file:string, update:UpdateJob, analysisOnly?:boolean):

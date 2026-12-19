@@ -6,6 +6,7 @@ import shlex
 from pathlib import Path
 
 ROOT = Path(__file__).with_suffix("")
+PRACTICE = ROOT.parent / "practice"
 UPSTREAM_IDS = frozenset(json.loads((ROOT.parent / "runner/upstream/registry.json").read_text(encoding="utf-8")))
 
 
@@ -19,6 +20,13 @@ def full_check_command(problem_id):
 def _file_tree(root):
     return {path.relative_to(root).as_posix(): path.read_text(encoding="utf-8")
             for path in sorted(root.rglob("*")) if path.is_file() and path.suffix in {".py", ".txt", ".md"}}
+
+
+def builtin_projects():
+    for project in json.loads((PRACTICE / "catalog_seed.json").read_text(encoding="utf-8")):
+        yield project, {}, {}
+    yield from projects(PRACTICE / "curriculum")
+    yield from projects()
 
 
 def projects(root=ROOT):

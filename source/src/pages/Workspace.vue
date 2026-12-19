@@ -20,7 +20,7 @@ import { state, userId } from "../store";
 import StudentSandbox from "../components/StudentSandbox.vue";
 import { platform, type JobProgress, type WorkspaceInfo } from "../services/platform";
 import { api, isMock, ApiError, request } from "../services/api";
-import { aiStrengthLabels, dimensionNames, canUseAI, validatePackagePath } from "../domain";
+import { aiStrengthLabels, dimensionNames, canUseAI, formatTime, validatePackagePath } from "../domain";
 import { downloadProject, sameFiles, upgradeDraft } from "../project";
 import type { Draft, ProjectFiles } from "../types";
 const CodeEditor = defineAsyncComponent(
@@ -59,6 +59,10 @@ function workspaceFiles(draft?: Draft | null) {
   return { ...(draft?.files || problem.value?.files || {}) };
 }
 const files = ref<ProjectFiles>(workspaceFiles(initial));
+const resumeVisible = ref(!!(platform?.live && initial && problem.value &&
+  (initial.explanation?.trim() || initial.aiHistory?.length || !sameFiles(files.value, problem.value.files))));
+const restartDialog = ref(false), wholeExam = ref(false), restarting = ref(false);
+const editorGeneration = ref(0);
 const workspaceInfo = ref<WorkspaceInfo | null>(null);
 const studentSandbox = ref<InstanceType<typeof StudentSandbox> | null>(null);
 const historyRows = ref<{version:number; updatedAt:string}[]>([]);
@@ -174,8 +178,9 @@ const timeText = computed(() =>
 );
 const frozen = computed(
   () =>
-    confirming.value || conflict.value || readOnly.value || !!receipt.value || (!!exam.value && remaining.value <= 0),
+    confirming.value || restarting.value || conflict.value || readOnly.value || !!receipt.value || (!!exam.value && remaining.value <= 0),
 );
+const changingDraft = computed(() => frozen.value || offline.value || aiBusy.value || busy.value || running.value);
 const currentFile = computed({
   get: () => files.value[file.value] || "",
   set: (value: string) => {
@@ -219,12 +224,14 @@ async function refreshUsage() {
 }
 const modelLabel = computed(() => usage.value.model || exam.value?.model || workspaceInfo.value?.model ||
   (platform?.live ? "未配置模型" : "course-coder-v1"));
+const requestLimit = computed(() => exam.value?.requests ?? 40);
+const tokenLimit = computed(() => exam.value?.tokens ?? 60000);
 const aiAllowed = computed(() =>
   !offline.value && usage.value.available !== false && canUseAI(
     usage.value.requests,
     usage.value.tokens,
-    exam.value?.requests || 40,
-    exam.value?.tokens || 60000,
+    requestLimit.value,
+    tokenLimit.value,
   ),
 );
 function acquire() {
@@ -295,6 +302,7 @@ async function saveCurrent(): Promise<boolean> {
 }
 watch([files, explanation, chat, file], () => {
   if (frozen.value || conflict.value) return;
+  resumeVisible.value = false;
   revision++;
   saveState.value = "有未保存修改";
   clearTimeout(saveTimer);
@@ -334,21 +342,68 @@ async function refreshHistory() {
   try { historyRows.value = await platform.versions(key); }
   catch (e) { ElMessage.error((e as Error).message); }
 }
+function loadDraft(draft: Draft, status: string) {
+  files.value = workspaceFiles(draft);
+  file.value = draft.activeFile;
+  openedFiles.value = [file.value];
+  explanation.value = draft.explanation;
+  version.value = draft.version;
+  chat.value = draft.aiHistory || [];
+  suggestions.value = [];
+  message.value = output.value = "";
+  runShown.value = resumeVisible.value = false;
+  aiTask.value = runTask.value = null;
+  editorGeneration.value++;
+  clearTimeout(saveTimer);
+  clearTimeout(localTimer);
+  synced = revision;
+  draftStore.removeItem(unsyncedKey);
+  saveState.value = status;
+}
+function openRestart() {
+  wholeExam.value = false;
+  restartDialog.value = true;
+}
+async function restart() {
+  const p = problem.value, paper = exam.value;
+  if (!platform?.live || !p || changingDraft.value) return;
+  const all = !!paper && wholeExam.value;
+  if (all && paper.problemIds.some(id => id !== p.id && localDraft(
+    "codelab-unsynced-" + userId() + ":" + scope + ":" + id
+  ))) return ElMessage.warning("其他题目还有未同步的修改，请先保存后再重做整卷。");
+  if (!await saveCurrent()) return ElMessage.warning("请先同步当前草稿。");
+  if (changingDraft.value) return;
+  restarting.value = true;
+  try {
+    const versions = all ? (await platform.answerSummary(paper.id)).versions : {};
+    versions[p.id] = version.value;
+    const result = await platform.restartDraft(key, p.version, versions, all);
+    loadDraft({ files: p.files, activeFile: p.entryFile, explanation: "", aiHistory: [],
+      version: result.versions[p.id], updatedAt: "" }, "已恢复初始项目");
+    bottomTab.value = "项目检查";
+    restartDialog.value = false;
+    ElMessage.success("已从头开始，原作答可在草稿历史中恢复");
+    if (all && p.id !== paper.problemIds[0])
+      await router.replace({ path: "/workspace/" + paper.problemIds[0], query: { exam: paper.id } });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 409) {
+      restartDialog.value = false;
+      if (error.message.includes("草稿版本冲突")) conflict.value = true;
+    }
+    ElMessage.error((error as Error).message);
+  } finally {
+    restarting.value = false;
+  }
+}
 async function restoreVersion(target: number) {
-  if (!platform?.live || frozen.value) return;
+  if (!platform?.live || changingDraft.value) return;
   try {
     await ElMessageBox.confirm("当前内容会先保存，恢复后仍可在历史中找到。", "恢复草稿版本");
   } catch { return; }
   if (!await saveCurrent()) return ElMessage.warning("当前内容尚未保存，无法恢复。");
   try {
     const restored = await platform.restoreDraft(key, target, version.value);
-    files.value = workspaceFiles(restored); file.value = restored.activeFile;
-    explanation.value = restored.explanation; version.value = restored.version;
-    chat.value = restored.aiHistory || [];
-    clearTimeout(saveTimer);
-    synced = revision;
-    draftStore.removeItem(unsyncedKey);
-    saveState.value = "已恢复到历史版本";
+    loadDraft(restored, "已恢复到历史版本");
     await refreshHistory();
   } catch (e) { ElMessage.error((e as Error).message); }
 }
@@ -692,6 +747,16 @@ onBeforeUnmount(() => {
       ><button class="text-link" @click="exportProject">{{ receipt ? "下载答卷" : "下载当前草稿" }}</button>
     </div>
 
+    <div v-else-if="resumeVisible && !frozen" class="resume-strip" role="region" aria-label="上次作答">
+      <span><Icon name="clock" :size="16" /><b>已恢复上次作答</b>
+        <time v-if="initial?.updatedAt" :datetime="initial.updatedAt">{{ formatTime(initial.updatedAt) }}</time>
+      </span>
+      <div>
+        <el-button size="small" :disabled="changingDraft" @click="openRestart">从头开始</el-button>
+        <el-button size="small" type="primary" @click="resumeVisible = false">继续作答</el-button>
+      </div>
+    </div>
+
     <ResizableWorkspace
       ><template #statement>
         <section class="work-statement">
@@ -844,6 +909,7 @@ onBeforeUnmount(() => {
                 </button>
               </div>
               <CodeEditor
+                :key="editorGeneration"
                 v-model="currentFile"
                 :file-name="file"
                 :read-only="frozen"
@@ -886,9 +952,11 @@ onBeforeUnmount(() => {
                   </template>
                 </div>
                 <div v-else-if="bottomTab === '草稿历史'" class="run-output">
+                  <button v-if="!frozen && !resumeVisible" class="text-link" :disabled="changingDraft"
+                    @click="openRestart"><Icon name="refresh" :size="13" />从头开始</button>
                   <p v-if="!historyRows.length">暂无已保存的版本</p>
                   <p v-for="row in historyRows" :key="row.version">v{{ row.version }} · {{ new Date(row.updatedAt).toLocaleTimeString() }}
-                    <button class="text-link" v-if="row.version !== version" :disabled="frozen" @click="restoreVersion(row.version)">恢复此版本</button>
+                    <button class="text-link" v-if="row.version !== version" :disabled="changingDraft" @click="restoreVersion(row.version)">恢复此版本</button>
                   </p>
                 </div>
                 <div v-else class="explanation-editor">
@@ -917,21 +985,17 @@ onBeforeUnmount(() => {
           </div>
           <div class="ai-budget">
             <div>
-              <span>本{{ exam ? "场" : "次" }}剩余额度</span
-              ><b
-                >{{ Math.max(0, (exam?.requests || 40) - usage.requests) }} /
-                {{ exam?.requests || 40 }} 次</b
-              >
+              <span>{{ requestLimit === 0 ? "本场调用次数" : exam ? "本场剩余额度" : "本次剩余额度" }}</span>
+              <b v-if="requestLimit === 0">已用 {{ usage.requests.toLocaleString() }} 次 · 无上限</b>
+              <b v-else>{{ Math.max(0, requestLimit - usage.requests) }} / {{ requestLimit }} 次</b>
             </div>
-            <el-progress
-              :percentage="
-                Math.min(100, (usage.requests / (exam?.requests || 40)) * 100)
-              "
+            <el-progress v-if="requestLimit > 0"
+              :percentage="Math.min(100, (usage.requests / requestLimit) * 100)"
               :show-text="false"
               :stroke-width="4"
             /><small
               >Token {{ usage.tokens.toLocaleString() }} /
-              {{ (exam?.tokens || 60000).toLocaleString() }}</small
+              {{ tokenLimit === 0 ? "无上限" : tokenLimit.toLocaleString() }}</small
             >
           </div>
           <div ref="chatBody" class="chat-body">
@@ -1011,7 +1075,24 @@ onBeforeUnmount(() => {
           </div></aside
       ></template>
     </ResizableWorkspace>
-    <StudentSandbox v-if="platform?.live" ref="studentSandbox" :pid="problem.id" :title="problem.title" :info="workspaceInfo"
+    <el-dialog v-model="restartDialog" title="从头开始" width="min(420px, 92vw)"
+      :close-on-click-modal="false" :close-on-press-escape="!restarting" :show-close="!restarting">
+      <el-radio-group v-if="exam && exam.problemIds.length > 1" v-model="wholeExam" aria-label="重做范围" :disabled="restarting">
+        <el-radio-button :value="false">只重做本题</el-radio-button>
+        <el-radio-button :value="true">重做整卷（{{ exam.problemIds.length }}题）</el-radio-button>
+      </el-radio-group>
+      <div class="restart-summary">
+        <p>{{ wholeExam ? "所有题目" : "本题" }}将恢复初始代码，并清空验证说明和AI对话。可在「草稿历史」中恢复原作答。</p>
+        <p>{{ exam ? "考试计时、" : "" }}已用额度和提交记录保持不变。</p>
+      </div>
+      <template #footer>
+        <el-button :disabled="restarting" @click="restartDialog = false" class="restart-cancel">取消</el-button>
+        <el-button type="primary" :loading="restarting" :disabled="changingDraft" @click="restart">
+          {{ wholeExam ? "确认重做整卷" : "确认从头开始" }}
+        </el-button>
+      </template>
+    </el-dialog>
+    <StudentSandbox v-if="platform?.live" :key="editorGeneration" ref="studentSandbox" :pid="problem.id" :title="problem.title" :info="workspaceInfo"
       :files="files" :upstream="upstream" :practice="!exam" :version="version" :frozen="frozen" :test="problem.commands.test"
       :running="running" :output="output" :execute="(cmd, signal) => run(cmd, true, signal)" />
     <el-dialog v-model="showSuggestion" title="确认应用 AI 建议" width="650px"
@@ -1032,6 +1113,28 @@ onBeforeUnmount(() => {
   </template>
 </template>
 <style scoped>
+.resume-strip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 20px;
+  background: #f1f6ff;
+  border-bottom: 1px solid #dce7fc;
+  color: #254d9f;
+  font-size: 13px;
+}
+.resume-strip > span, .resume-strip > div { display: flex; align-items: center; gap: 8px; }
+.resume-strip time { font-size: 12px; color: #566c90; }
+.restart-summary { line-height: 1.7; }
+.restart-cancel { margin-right: 8px; }
+.restart-summary p { margin: 8px 0 0; }
+@media (max-width: 540px) {
+  .resume-strip { padding: 10px 12px; }
+  .resume-strip time { display: none; }
+}
 .chat-message.assistant {
   min-width: 0;
   overflow-wrap: anywhere;

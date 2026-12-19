@@ -64,7 +64,11 @@ def validate_required_evidence(problem, data):
 
 def record(user, problem, exam_id, kind, data, key, fingerprint, *, api_key_id=None):
     sid = ident("SUB")
-    model = json.loads(exams.exam_row(exam_id)["config"])["model"] if exam_id else (model_options()["name"] or None)
+    if exam_id:
+        config = json.loads(exams.exam_row(exam_id)["config"])
+        model = config.get("gradingModel", config["model"])
+    else:
+        model = model_options()["name"] or None
     payload = {"model": model, "problemSnapshot": problem, "files": files(data.get("files")),
                "aiHistory": exams.history(data.get("ai_history", data.get("aiHistory", []))),
                "explanation": string(data.get("explanation", ""), "说明", 50000, True)}

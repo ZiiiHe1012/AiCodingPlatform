@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from flask import Blueprint, g, request
 
 from . import catalog, curriculum
-from .ai_settings import AGENT_STRENGTHS, model_options
+from .ai_settings import AGENT_STRENGTHS, ASTRA_MODEL, assistant_model, astra_enabled, model_options
 from .core import audit, body, db, fail, files, ident, now, obj, ok, require, string, uid
 
 bp = Blueprint("exams", __name__)
@@ -147,6 +147,8 @@ def exam_data(row, include_files=True):
             data["finalDrafts"] = sheet_data(row["id"], uid())["drafts"]
     if include_files and open_paper:
         data["snapshots"] = json.loads(row["snapshots"])
+        if data["participating"] and not receipt and data["status"] == "进行中":
+            data["resumeProblemId"] = last_progress(row["id"], data["snapshots"])
     return data
 
 
@@ -193,10 +195,17 @@ def build(data, personal):
     if not personal and roster is not None:
         config["selectedParticipants"] = roster
     if config["model"] == "course-coder-v1":
-        config["model"] = model_options()["name"] or config["model"]
+        config["model"] = assistant_model() or config["model"]
+    if config["model"] == ASTRA_MODEL and astra_enabled():
+        config["gradingModel"] = model_options()["name"] or "course-coder-v1"
     for field, default, maximum in (("requests", 30, 500), ("tokens", 30000, 2000000), ("submissionLimit", 5, 100), ("publicRunLimit", 100, 500)):
+        # Zero means unlimited only for the two staff-controlled exam budgets.
+        classroom_ai = not personal and field in ("requests", "tokens")
+        if classroom_ai:
+            default, maximum = 0, 2**53 - 1
         val = data.get(field, default)
-        if type(val) is not int or not 1 <= val <= maximum:
+        minimum = 0 if classroom_ai else 1
+        if type(val) is not int or not minimum <= val <= maximum:
             fail(422, f"{field} 超出范围")
         config[field] = val
     for field, choices in (("aiContext", ("项目文件", "当前文件")), ("aiMode", ("对话与代码建议", "仅分析建议"))):
@@ -404,6 +413,23 @@ def saved(user, scope, pid, version=None):
     return draft
 
 
+def has_progress(draft, problem):
+    return bool(draft["files"] != problem["files"] or draft.get("explanation", "").strip() or draft.get("aiHistory"))
+
+
+def last_progress(eid, snapshots):
+    problems = {p["id"]: p for p in snapshots}
+    rows = db().execute("""SELECT problem_id,json_extract(data,'$.hasProgress') FROM drafts
+        WHERE rowid IN (SELECT max(rowid) FROM drafts WHERE user_id=? AND scope=? GROUP BY problem_id)
+        ORDER BY rowid DESC""", (uid(), eid))
+    for pid, changed in rows:
+        if pid not in problems:
+            continue
+        # Older drafts predate the progress flag. Merely opening a question creates a draft.
+        if changed or (changed is None and has_progress(saved(uid(), eid, pid), problems[pid])):
+            return pid
+
+
 def draft_scope(key, write=False):
     parts = key.split(":")
     if len(parts) != 3 or parts[0] != uid():
@@ -474,7 +500,7 @@ def history(value, *, draft=False):
     return turns
 
 
-def write_draft(args, data, expected, problem):
+def write_draft(args, data, expected, problem, *, thread=None):
     old = saved(*args)
     ver = old["version"] if old else 0
     if type(expected) is not int or expected != ver:
@@ -493,8 +519,14 @@ def write_draft(args, data, expected, problem):
         fail(422, "当前文件不在工程中")
     draft = {"files": content, "activeFile": active_file, "explanation": string(data.get("explanation", ""), "说明", 50000, True),
              "aiHistory": history(data.get("aiHistory", []), draft=True), "version": ver + 1, "updatedAt": now()}
-    if old and all(old[k] == draft[k] for k in ("files", "activeFile", "explanation", "aiHistory")):
+    if thread is None:
+        thread = old.get("thread", 0) if old else 0
+    if thread:
+        draft["thread"] = thread
+    if old and old.get("thread", 0) == thread and all(
+            old[k] == draft[k] for k in ("files", "activeFile", "explanation", "aiHistory")):
         return old
+    draft["hasProgress"] = has_progress(draft, problem)
     stored = draft
     if template and template.keys() <= content.keys():
         changed = {k: v for k, v in content.items() if template.get(k) != v}
@@ -540,7 +572,36 @@ def restore(key):
     old = saved(*args, data["version"])
     if not old:
         fail(404, "版本不存在")
-    return ok(write_draft(args, old, data.get("expected_version"), problem))
+    return ok(write_draft(args, old, data.get("expected_version"), problem, thread=old.get("thread", 0)))
+
+
+@bp.post("/drafts/<key>/restart")
+def restart(key):
+    lock()
+    (user, scope, pid), problem = draft_scope(key, True)
+    data = body()
+    whole = data.get("whole_exam", False)
+    if type(whole) is not bool or (whole and scope == "practice-" + pid):
+        fail(422, "请选择有效的重做范围")
+    if data.get("problem_version") != problem["version"]:
+        fail(409, "题目版本已更新，请刷新后重试")
+    projects = {pid: problem}
+    if whole:
+        projects = {p["id"]: p for p in json.loads(exam_row(scope)["snapshots"])}
+    expected = data.get("versions")
+    if not isinstance(expected, dict) or expected.keys() != projects.keys() or any(
+            type(v) is not int or v < 0 for v in expected.values()):
+        fail(422, "请提供每道题的草稿版本")
+    versions = {}
+    for target, p in projects.items():
+        args = (user, scope, target)
+        version = expected[target]
+        if not version and not saved(*args):
+            versions[target] = 0
+            continue
+        starter = {"files": p["files"], "activeFile": p["entryFile"]}
+        versions[target] = write_draft(args, starter, version, p, thread=version + 1)["version"]
+    return ok({"versions": versions})
 
 
 def answers(row, user):

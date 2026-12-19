@@ -2,6 +2,7 @@
 import base64
 import http.client
 import json
+import os
 import queue
 import sqlite3
 import ssl
@@ -10,7 +11,7 @@ from contextlib import closing
 from urllib.parse import unquote, urlsplit
 from urllib.request import getproxies, proxy_bypass
 from .sandbox import ServiceFault, TransientServiceFault
-from .ai_settings import daily_call_limit, model_options
+from .ai_settings import ASTRA_MODEL, daily_call_limit, model_options
 from flask import current_app, has_app_context
 
 
@@ -44,13 +45,13 @@ def _reserve_daily_call():
             raise ServiceFault("平台今日模型调用额度已用完，按 UTC 日期重置。")
 
 
-def configured():
-    options = model_options()
+def configured(model=None):
+    options = model_options(model)
     return bool(options["url"] and options["name"])
 
 
 def model_name(frozen=None, options=None):
-    deployed = (options or model_options())["name"]
+    deployed = (options or model_options(frozen))["name"]
     if frozen is not None and frozen != deployed:
         raise ServiceFault("考试冻结的模型与当前部署不一致，请恢复指定模型或转人工评阅。")
     return frozen or deployed
@@ -65,8 +66,14 @@ def chat(messages, max_tokens, checkpoint=lambda: None, *, model=None, request_k
 def _connection(url):
     if url.scheme == "http":
         return http.client.HTTPConnection(url.hostname, url.port, timeout=45)
-    if url.hostname == "api.openai.com" and not proxy_bypass(url.hostname):
-        proxy = urlsplit(getproxies().get("https", ""))
+    dedicated = os.getenv("CODELAB_OPENAI_PROXY")
+    if url.hostname == "api.openai.com" and (dedicated or not proxy_bypass(url.hostname)):
+        try:
+            proxy = urlsplit(dedicated or getproxies().get("https", ""))
+            if dedicated and (proxy.scheme != "http" or proxy.hostname != "127.0.0.1" or not proxy.port):
+                raise ValueError()
+        except ValueError:
+            raise ServiceFault("请检查OpenAI专用代理配置。") from None
         if proxy.scheme == "http" and proxy.hostname:
             conn = http.client.HTTPSConnection(proxy.hostname, proxy.port or 80, timeout=45)
             headers = {}
@@ -107,7 +114,7 @@ def parse_answer(text, *, truncated=False):
 
 
 def _request(messages, max_tokens, checkpoint, *, model, request_key):
-    options = model_options()
+    options = model_options(model)
     if not options["url"] or not options["name"]:
         raise ServiceFault("尚未配置模型服务，请联系管理员在 AI 服务设置页填写接口地址和模型。")
     url = urlsplit(options["url"])
@@ -127,6 +134,8 @@ def _request(messages, max_tokens, checkpoint, *, model, request_key):
         payload.update(max_completion_tokens=max_tokens, response_format={"type": "json_object"})
         if payload["model"] == "gpt-6-luna":
             payload["reasoning_effort"] = "none"
+        elif payload["model"] == ASTRA_MODEL:
+            payload["reasoning_effort"] = "low"
     else:
         payload.update(max_tokens=max_tokens, temperature=0)
     if url.hostname == "api.deepseek.com":

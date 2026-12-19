@@ -7,7 +7,7 @@ from flask import Blueprint, request
 
 from . import exams, local_runner, sandbox
 from .core import body, fail, ok, uid
-from .ai_settings import model_options
+from .ai_settings import assistant_model
 
 bp = Blueprint("workspaces", __name__)
 
@@ -38,7 +38,7 @@ def detail(scope, pid):
                "exam_id": eid, "runner_status": status, "runner_note": note, "version": draft["version"] if draft else 0,
                "preview_available": "index.html" in (draft["files"] if draft else problem["files"]),
                "stack": problem["stack"], "model": (json.loads(exams.exam_row(eid)["config"])["model"]
-               if eid else model_options()["name"])})
+               if eid else assistant_model())})
 
 
 def preview_actions(value):

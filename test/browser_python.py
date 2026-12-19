@@ -7,7 +7,6 @@ from playwright.sync_api import expect
 from backend import curriculum, evaluation, model_client
 from backend.core import db
 from test.browser_flow import BrowserTestCase
-from test.support import FIXTURES
 
 
 class PythonBrowserTests(BrowserTestCase):
@@ -15,7 +14,7 @@ class PythonBrowserTests(BrowserTestCase):
         self.login()
         page = self.page
         expect(page.get_by_role("link", name=self.username)).to_be_visible()
-        updated = {p["id"]: (p, fixes) for p, _, fixes in curriculum.projects(FIXTURES / "curriculum")}
+        updated = {p["id"]: (p, fixes) for p, _, fixes in curriculum.projects(curriculum.PRACTICE / "curriculum")}
         with patch("backend.sandbox.execute", side_effect=AssertionError("Unexpected server-side container")) as docker:
             for pid in ("E1002", "E1005", "E1007", "E1008", "E1013", "E1014"):
                 with self.subTest(problem=pid, stage="starter"):
@@ -62,15 +61,13 @@ class PythonBrowserTests(BrowserTestCase):
 
 
 class LargeProjectBrowserTests(BrowserTestCase):
-    legacy_fixtures = False
-
     def test_catalog_filter_read_only_analysis_and_large_draft_restore(self):
         self.request(self.login_builtin("builtin-admin"), "PUT", "/settings/ai",
                      data={"name": "offline", "url": "https://model.invalid"})
         self.login()
         page = self.page
         page.get_by_role("navigation").get_by_role("link", name="探索题库").click()
-        expect(page.locator(".count-badge").first).to_have_text("22")
+        expect(page.locator(".count-badge").first).to_have_text("36")
         page.get_by_role("button", name="xarray").click()
         expect(page.locator(".count-badge").first).to_have_text("1")
         with page.expect_popup() as opened:

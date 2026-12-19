@@ -19,6 +19,11 @@
     main > h1 { margin-bottom: 20px }
     .panel { background: white; border: 1px solid #dce3ef; border-radius: 12px; padding: clamp(16px,3vw,24px) }
     .panel + .panel { margin-top: 18px }
+    #astra h2 { display:flex; align-items:center; gap:10px; margin-bottom:6px }
+    #astraState { color:#53657c; background:#f1f5f9; border-radius:12px; padding:2px 10px; font-weight:500; font-size:13px; line-height:1.5 }
+    #astraState.enabled { background:#ecfdf5; color:#047857 }
+    #astra .scope { color:#53657c; margin:0 0 16px }
+    #disableAstra { color:#a32836; background:white; border-color:#e5d1d3; margin-left:8px }
     h2 { margin: 0 0 18px; font-size: 19px }
     fieldset { border: 0; padding: 0; margin: 0 0 16px }
     legend { padding: 0; font-weight: 600 }
@@ -83,8 +88,17 @@
     <button>保存步骤上限</button>
     <p role="status" aria-live="polite"></p>
   </form>
+  <form id="astra" class="panel" hidden>
+    <h2>GPT-6.3 Astra <span id="astraState">待配置</span></h2>
+    <p class="scope">启用后用于练习和新建考试的编程助手。已发布考试和自动评分沿用原模型。</p>
+    <label class="field">OpenAI API密钥<input type="password" name="astraKey" placeholder="sk-…" required
+      maxlength="4096" autocomplete="new-password" spellcheck="false"></label>
+    <button id="saveAstra">保存并启用</button>
+    <button id="disableAstra" type="button" hidden>停用并清除密钥</button>
+    <p role="status" aria-live="polite"></p>
+  </form>
   <form id="settings" class="panel" hidden>
-    <h2>模型服务连接</h2>
+    <h2>基础模型与自动评分</h2>
     <label class="field">模型接口地址<input type="url" name="url" maxlength="2048" placeholder="https://model.example.com/v1/chat/completions" autocomplete="off" spellcheck="false">
     </label>
     <label class="field">模型名称<input name="name" maxlength="160" autocomplete="off" spellcheck="false" placeholder="供应商提供的模型 ID"></label>
@@ -109,12 +123,16 @@
   const workflow = document.getElementById("workflow");
   const stepField = document.getElementById("stepField");
   const settings = document.getElementById("settings");
+  const astra = document.getElementById("astra");
+  const disableAstra = document.getElementById("disableAstra");
+  const astraState = document.getElementById("astraState");
   const dailyQuota = document.getElementById("dailyQuota");
   const dailyLimitField = document.getElementById("dailyLimitField");
   let savedDailyLimit;
   const notice = document.getElementById("notice");
   let account;
   const endpoint = "/api/v1/settings/ai";
+  const astraEndpoint = endpoint + "/astra";
   const strengthEndpoint = "/api/v1/settings/agent-strength";
   const workflowEndpoint = "/api/v1/settings/agent-workflow";
   function message(value, error = false, target = notice) {
@@ -138,8 +156,15 @@
     }
     return result.data;
   }
+  function showAstra(config) {
+    astra.reset();
+    astraState.textContent = config.enabled ? "已启用" : "待配置";
+    astraState.classList.toggle("enabled", config.enabled);
+    document.getElementById("saveAstra").textContent = config.enabled ? "更新密钥" : "保存并启用";
+    disableAstra.hidden = !config.enabled;
+    astra.hidden = false;
+  }
   function showValues(config) {
-    document.getElementById("modelState").textContent = config.available ? config.name : "模型暂不可用";
     settings.elements.url.value = config.url;
     settings.elements.namedItem("name").value = config.name;
     settings.elements.key.value = "";
@@ -178,6 +203,8 @@
     workflow.hidden = true;
     settings.hidden = true;
     settings.reset();
+    astra.hidden = true;
+    astra.reset();
     signin.hidden = false;
     for (const status of document.querySelectorAll("[role=status]")) status.textContent = "";
   }
@@ -195,7 +222,10 @@
     document.getElementById("modelState").textContent = status.available ? status.model : "模型暂不可用";
     strengthSettings.elements.strength.value = status.strength;
     strengthSettings.hidden = false;
-    if (profile.role === "admin") showValues(await api(endpoint));
+    if (profile.role === "admin") {
+      showValues(await api(endpoint));
+      showAstra(await api(astraEndpoint));
+    }
   }
   function failed(error, status = notice) {
     if (error.status === 401 || error.status === 403) {
@@ -205,12 +235,12 @@
   }
   async function submit(form, event, action) {
     event.preventDefault();
-    const button = form.querySelector("button");
+    const buttons = form.querySelectorAll("button");
     const status = form.querySelector("[role=status]") || notice;
-    button.disabled = true;
+    for (const button of buttons) button.disabled = true;
     message("", false, status);
     try { await action(status); } catch (error) { failed(error, status); }
-    finally { button.disabled = false; }
+    finally { for (const button of buttons) button.disabled = false; }
   }
   signin.addEventListener("submit", event => submit(signin, event, async () => {
     const result = await api("/api/v1/auth/login", "POST", Object.fromEntries(new FormData(signin)));
@@ -228,6 +258,25 @@
     showWorkflow(await api(workflowEndpoint, "PUT", `{"max_steps":${maxSteps}}`));
     message("步骤上限已保存。", false, status);
   }));
+  async function refreshModel() {
+    const config = await api(endpoint + "/status");
+    document.getElementById("modelState").textContent = config.available ? config.model : "模型暂不可用";
+  }
+  astra.addEventListener("submit", event => submit(astra, event, async status => {
+    const key = astra.elements.astraKey.value.trim();
+    astra.elements.astraKey.value = "";
+    showAstra(await api(astraEndpoint, "PUT", {key}));
+    await refreshModel();
+    message("已保存并启用GPT-6.3 Astra。", false, status);
+  }));
+  disableAstra.addEventListener("click", event => {
+    if (!confirm("停用后，绑定Astra的考试将暂停使用助手。确认清除密钥？")) return;
+    submit(astra, event, async status => {
+      showAstra(await api(astraEndpoint, "DELETE"));
+      await refreshModel();
+      message("已停用Astra并清除密钥。", false, status);
+    });
+  });
   dailyQuota.addEventListener("change", toggleDailyLimit);
   settings.elements.dailyLimit.addEventListener("input", () => settings.elements.dailyLimit.setCustomValidity(""));
   settings.addEventListener("submit", event => submit(settings, event, async status => {
@@ -245,6 +294,7 @@
       if (limit !== savedDailyLimit) data.daily_call_limit = limit;
     }
     showValues(await api(endpoint, "PUT", data));
+    await refreshModel();
     message("设置已保存。", false, status);
   }));
   try { await loadSettings(await api("/api/v1/users/me")); } catch (error) { failed(error); }

@@ -89,6 +89,8 @@ class ExamFlowTests(ApiTestCase):
         self.save(self.alice, self.alice_draft, self.alice_headers, 0, "before deadline")
         with patch("backend.exams.now", return_value=self.deadline):
             self.save(self.alice, self.alice_draft, self.alice_headers, 1, "late change", status=409)
+            self.request(self.alice, "POST", self.alice_draft + "/restart", headers=self.alice_headers,
+                         data={"versions": {"E1001": 1}, "problem_version": "v1.0"}, status=409)
             sheet = self.request(self.alice, "GET", self.exam + "/answer-sheet")
         self.assertTrue(sheet["auto"])
         self.assertEqual(sheet["drafts"]["E1001"]["files"], {"work.txt": "before deadline"})

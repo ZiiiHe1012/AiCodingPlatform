@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from backend import catalog, curriculum, evaluation, grading, model_client
 from backend.core import db
-from test.support import ApiTestCase, FIXTURES
+from test.support import ApiTestCase
 
 
 EVIDENCE = """## 独立诊断
@@ -28,14 +28,15 @@ class CurriculumTests(ApiTestCase):
         with self.app.app_context():
             connection = db()
             old = connection.execute("SELECT metadata FROM problem_versions WHERE problem_id='E1001'").fetchone()[0]
+            connection.execute("UPDATE problem_versions SET status='已退役' WHERE problem_id='E1001'")
             for _ in range(2):
                 catalog.init_db(connection)
             self.assertEqual(connection.execute("SELECT count(*) FROM problem_versions WHERE problem_id='E1013'").fetchone()[0], 1)
             self.assertEqual(connection.execute("SELECT metadata FROM problem_versions WHERE problem_id='E1001'").fetchone()[0], old)
         for client in (student, self.login_builtin("builtin-admin")):
             listed = self.request(client, "GET", "/problems?manage=1&view=summary&page_size=100")
-            self.assertEqual({p["id"] for p in listed["items"]}, curriculum.UPSTREAM_IDS)
-            self.request(client, "GET", "/problems/E1001?manage=1", status=404)
+            self.assertEqual({p["id"] for p in listed["items"]}, {f"E{n}" for n in range(1001, 1037)})
+            self.assertEqual(self.request(client, "GET", "/problems/E1001")["status"], "已发布")
         for pid in ("E1017", "E1036"):
             problem = self.request(student, "GET", "/problems/" + pid)
             self.assertEqual(problem["difficulty"], "困难")
@@ -59,7 +60,7 @@ class CurriculumTests(ApiTestCase):
         original = self.request(student, "GET", "/problems/" + pid)["files"]["README.md"]
         checks = {pid: hashlib.sha256(old.encode()).hexdigest()}
         with (self.app.app_context(), patch.dict(curriculum._PREVIOUS_READMES, checks, clear=True),
-              patch.object(curriculum, "ROOT", FIXTURES / "curriculum")):
+              patch.object(curriculum, "ROOT", curriculum.PRACTICE / "curriculum")):
             conn = db()
             conn.execute("""UPDATE problem_versions SET metadata=json_set(metadata, '$.files."README.md"', ?)
                 WHERE problem_id=?""", (old, pid))
@@ -86,7 +87,7 @@ for case in json.load(sys.stdin):
     actual = fn(*case['args'])
     assert actual == case['expected'], (case, actual)
 """
-        for project, private, reference in curriculum.projects(FIXTURES / "curriculum"):
+        for project, private, reference in curriculum.projects(curriculum.PRACTICE / "curriculum"):
             with self.subTest(project=project["id"]), TemporaryDirectory() as temp:
                 def write(contents):
                     for name, content in contents.items():

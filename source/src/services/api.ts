@@ -1,6 +1,7 @@
 import type { Envelope, Submission, Draft, Exam, ProjectFiles } from "../types";
 import { state, userId, audit } from "../store";
 import { gradeRows } from "./gradeStore";
+import { canUseAI } from "../domain";
 import { sameFiles } from "../project";
 import { signIn, registerAccount, type Profile } from "./accounts";
 export const isMock = import.meta.env.VITE_USE_MOCK === "true" || import.meta.env.MODE === "test";
@@ -273,10 +274,8 @@ export const api = {
       requests: 0,
       tokens: 0,
     };
-    if (
-      usage.requests >= (exam?.requests || 40) ||
-      usage.tokens >= (exam?.tokens || 60000)
-    )
+    const tokenLimit = exam?.tokens ?? 60000;
+    if (!canUseAI(usage.requests, usage.tokens, exam?.requests ?? 40, tokenLimit))
       throw new ApiError(429, "本场 AI 额度已用尽");
     const analysis = /阅读|理解|链路|结构|分析/.test(message);
     const testing = /测试|验证|验收/.test(message);
@@ -293,7 +292,7 @@ export const api = {
       text,
       suggestion,
       file: "CHANGELOG.md",
-      tokens: Math.min(600, (exam?.tokens || 60000) - usage.tokens),
+      tokens: tokenLimit === 0 ? 600 : Math.min(600, tokenLimit - usage.tokens),
     };
   },
   async run(problemId: string, files: Record<string, string>) {

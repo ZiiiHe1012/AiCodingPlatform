@@ -8,7 +8,7 @@ import time
 import click
 from flask import Blueprint, g, request
 from . import capacity, local_runner, model_client
-from .ai_settings import AGENT_STRENGTHS, agent_max_steps, agent_strength, public_options
+from .ai_settings import AGENT_STRENGTHS, agent_max_steps, agent_strength, assistant_model, public_options
 from .core import audit, body, db, fail, files, ident, now, obj, ok, require, uid
 from . import grading
 from .curriculum import UPSTREAM_IDS, full_check_command
@@ -160,21 +160,29 @@ def _new_interactive(kind, payload, exam, problem):
                         if exam and k in exam}
     if kind == "ai":
         # Freeze the policy alongside the task so a resumed job sees the same prompt and budget.
+        if not exam:
+            payload["rules"]["model"] = assistant_model() or None
         payload["rules"]["max_steps"] = agent_max_steps()
         payload["rules"]["aiStrength"] = _effective_strength(exam or {})
         payload["rules"]["paged_reads"] = any(len(text) > 10000 for text in payload["files"].values())
         if problem["id"] in UPSTREAM_IDS and payload["rules"]["paged_reads"]:
             payload["rules"]["read_size"] = 4000
+        # A reset starts a fresh conversation without erasing usage or assessment records.
+        draft = conn.execute("""SELECT json_extract(data,'$.thread') FROM drafts
+            WHERE user_id=? AND scope=? AND problem_id=? ORDER BY version DESC LIMIT 1""",
+            (uid(), exam_id or "practice-" + problem["id"], problem["id"])).fetchone()
+        payload["thread"] = (draft[0] if draft else None) or 0
         # Freeze only confirmed turns from the same project, policy and permitted file scope.
         current_file = payload["active"] if exam and exam["aiContext"] == "当前文件" else None
         turns = conn.execute("""SELECT substr(json_extract(payload,'$.message'),1,400) question,
                    substr(json_extract(result,'$.text'),1,800) answer
             FROM evaluation_jobs WHERE user_id=? AND exam_id IS ? AND problem_id=? AND kind='ai' AND state='done'
               AND json_extract(payload,'$.problem.version')=? AND json_extract(payload,'$.rules.aiStrength')=?
+              AND coalesce(json_extract(payload,'$.thread'),0)=?
               AND (? IS NULL OR json_extract(payload,'$.active')=?)
             ORDER BY created DESC,rowid DESC LIMIT 2""",
             (uid(), exam_id, problem["id"], problem["version"], payload["rules"]["aiStrength"],
-             current_file, current_file))
+             payload["thread"], current_file, current_file))
         payload["conversation"] = [dict(turn) for turn in turns][::-1]
     jid = _create(kind, uid(), exam_id, problem["id"], payload)
     if kind == "run":
@@ -426,14 +434,14 @@ def ai_usage():
         rules = json.loads(accessible(scope)["config"])
         limits = rules["requests"], rules["tokens"]
     _prune_reservations()
-    settings = public_options()
+    settings = public_options(rules.get("model") or assistant_model())
     model = rules.get("model", settings["name"])
     return ok({**_usage(uid(), scope, limits), "strength": _effective_strength(rules), "model": model,
                "available": settings["available"] and model == settings["name"]})
 
 
 def _quota_call(row, token, step, rules, messages, check):
-    if not model_client.configured():
+    if not model_client.configured(rules.get("model")):
         raise ServiceFault("尚未配置模型服务，请联系教师或管理员。")
     frozen = model_client.model_name(rules.get("model"))
     conn = db()
@@ -462,8 +470,12 @@ def _quota_call(row, token, step, rules, messages, check):
         conn.rollback()
         raise Interrupted("任务已中止或由其他工作进程接管。")
     usage = _usage(row["user_id"], scope, limits)
-    output_cap = min(2000, limits[1]-usage["tokens"]-usage["reserved_tokens"]-prompt_bound)
-    if usage["requests"] + usage["reserved_requests"] >= limits[0] or output_cap < 80:
+    request_limit, token_limit = limits
+    output_cap = 2000
+    if token_limit:
+        remaining = token_limit - usage["tokens"] - usage["reserved_tokens"] - prompt_bound
+        output_cap = min(output_cap, remaining)
+    if (request_limit and usage["requests"] + usage["reserved_requests"] >= request_limit) or output_cap < 80:
         conn.commit()
         raise QuotaFault("AI 调用次数或 Token 额度不足。")
     conn.execute("""INSERT INTO evaluation_model_steps
@@ -510,6 +522,31 @@ def _tool_policy_notice(strength, answer, project):
     return ""
 
 
+def _read_segment(answer, content, size, paged, seen):
+    start, needle = (answer.get("offset", 0), answer.get("find", "")) if paged else (0, "")
+    if type(start) is not int or not 0 <= start <= len(content) or not isinstance(needle, str) or len(needle) > 200:
+        return "读取位置或定位文字无效。", None
+    if needle and (start := content.find(needle, start)) < 0:
+        return "未找到指定文字，请换用其他定位词或根据已有信息回答。", None
+    if start == len(content):
+        return "已到文件末尾，请根据已读内容继续。", None
+    end = min(len(content), start + size)
+    for left, right in seen:
+        if left <= start and end <= right:
+            hint = f"如需下文，请设置 offset={right}，省略 find。" if right < len(content) else "已读至文件末尾。"
+            return f"该片段已在上文，请直接利用已有代码完成任务，勿重复读取。{hint}", None
+    # Merge adjacent pages so a shifted read across their boundary is also recognized.
+    left, right = start, end
+    for a, b in seen[:]:
+        if a <= right and b >= left:
+            left, right = min(a, left), max(b, right)
+            seen.remove((a, b))
+    seen.append((left, right))
+    text = content[start:end]
+    detail = {"text": text, "offset": start, "next_offset": end if end < len(content) else None} if paged else text
+    return detail, (start, end)
+
+
 def _agent(row, token, data, check):
     rules, project, problem = data["rules"], dict(data["files"]), data["problem"]
     mode = rules.get("aiMode", "对话与代码建议")
@@ -550,12 +587,17 @@ def _agent(row, token, data, check):
     policy_corrected = False
     retrying = False
     reads = 0
+    # Track the actual spans in this working copy, including the initial prompt.
+    seen = {current: [(0, len(prompt["active_content"]))]}
+    stalls = 0
+    tested = False
     def event(action, detail):
         _log(row["id"], action, detail)
         db().commit()
     event("接收问题", data["message"][:500])
     for step in (count() if max_steps is None else range(max_steps)):
-        summarize = data.get("analysis_only") and (reads >= 3 or (max_steps and step == max_steps-1))
+        stalled = stalls >= 3
+        summarize = stalled or (data.get("analysis_only") and (reads >= 3 or (max_steps and step == max_steps-1)))
         if summarize:
             messages[0] = {"role": "system", "content": instructions +
                 '\n现在已结束工具调用。仅输出一个 JSON 对象 {"action":"finish","text":"不超过500字的中文分析"}。'
@@ -566,6 +608,11 @@ def _agent(row, token, data, check):
         action = answer.get("action") if isinstance(answer, dict) else None
         if ((summarize and action != "finish") or action not in ("read", "edit", "write", "test", "finish")
                 or action == "finish" and (not isinstance(answer.get("text"), str) or not answer["text"].strip())):
+            if stalled:
+                summary = "助手连续操作没有取得新进展，已停止本次请求。"
+                if changes:
+                    summary += "已保留生成的文件建议，可先预览。"
+                break
             if retrying:
                 if changes:
                     summary = "回复未完成，已保留前面生成的文件建议，可先预览。"
@@ -588,21 +635,19 @@ def _agent(row, token, data, check):
             if test_notice:
                 summary = "以下为助手对代码的分析，涉及本次测试结果的说法均未经验证。\n" + summary
             break
+        stalls += 1
         if action == "read" and isinstance(path, str) and path in project:
             reads += 1
-            detail = project[path][:12000]
-            if rules.get("paged_reads"):
-                content = project[path]
-                start, needle = answer.get("offset", 0), answer.get("find", "")
-                if type(start) is not int or not 0 <= start <= len(content) or not isinstance(needle, str) or len(needle) > 200:
-                    detail = "读取位置或定位文字无效。"
-                elif needle and (start := content.find(needle, start)) < 0:
-                    detail = "未在该位置之后找到指定文字。"
-                else:
-                    end = min(len(content), start + read_size)
-                    detail = {"text": content[start:end], "offset": start,
-                              "next_offset": end if end < len(content) else None}
-            event("读取文件", path)
+            content = project[path]
+            detail, span = _read_segment(answer, content, read_size, rules.get("paged_reads"), seen.setdefault(path, []))
+            if span:
+                stalls = 0
+                start, end = span
+                first = content.count("\n", 0, start) + 1
+                last = content.count("\n", 0, end - 1) + 1
+                event("读取文件", f"{path}（第{first}–{last}行）" if end - start < len(content) else path)
+            else:
+                event("跳过读取", detail)
         elif notice:
             if policy_corrected:
                 summary = "本次建议超出了老师设置的辅助范围。可以选择卡住的函数，询问如何定位问题或验证自己的思路。"
@@ -626,9 +671,17 @@ def _agent(row, token, data, check):
             limit = max(65536, len(project[path].encode()) + 8192) if action == "edit" else 65536
             if not isinstance(content, str) or len(content.encode()) > limit:
                 raise ServiceFault("模型返回的文件建议无效。")
-            project[path] = changes[path] = content
-            detail = "已写入项目工作副本，等待用户确认保存。"
-            event("修改工作副本", path)
+            if content == project[path]:
+                detail = "内容没有变化，请勿重复修改。"
+            else:
+                project[path] = changes[path] = content
+                seen.pop(path, None)
+                stalls = 0
+                tested = False
+                detail = "已写入项目工作副本，等待用户确认保存。"
+                event("修改工作副本", path)
+        elif action == "test" and tested:
+            detail = "代码未变化，请使用上一次的测试结果。"
         elif action == "test" and mode != "仅分析建议" and rules.get("aiContext") != "当前文件":
             if test_notice:
                 summary = "运行器恢复后，可重新运行公开测试。"
@@ -645,6 +698,8 @@ def _agent(row, token, data, check):
                 event("公开测试未执行", str(exc)[:300])
                 detail = test_notice + " 请根据已有代码继续回答，本次任务不再调用 test。"
             else:
+                stalls = 0
+                tested = True
                 detail = f"退出码 {result['code']}\n{result['output'][:4000]}"
                 event("执行公开测试", "学生本机已返回反馈")
         else:
@@ -724,7 +779,8 @@ def _grade(row, token, check):
         frozen = snapshot.get("model")
         if not frozen and row["exam_id"]:
             cfg = conn.execute("SELECT config FROM exams WHERE id=?", (row["exam_id"],)).fetchone()
-            frozen = json.loads(cfg["config"])["model"]
+            policy = json.loads(cfg["config"])
+            frozen = policy.get("gradingModel", policy["model"])
         try:
             if provenance.get("prompt_version") and grading.prompt_version() != provenance["prompt_version"]:
                 raise ValueError("评分提示或量规与提交时不同，请恢复原版本后重评。")
