@@ -2,7 +2,7 @@
 import { ref, computed } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { state } from "../store";
-import { formatTime } from "../domain";
+import { formatAIQuota, formatTime } from "../domain";
 import Icon from "../components/Icon.vue";
 const router = useRouter(),
   route = useRoute(),
@@ -70,8 +70,7 @@ const exams = computed(() => state.exams.filter(e => {
           <template v-if="exam.canManage && !exam.personal && exam.participantIds?.length"><i /> 已交卷 {{ exam.submittedCount }} / {{ exam.participantIds.length }}</template></span
         ><span
           ><Icon name="sparkles" :size="15" />{{ exam.model === "course-coder-v1" ? "AI 助手" : exam.model }} ·
-          {{ exam.requests }} 次 /
-          {{ exam.tokens.toLocaleString() }} token</span
+          {{ formatAIQuota(exam.requests, exam.tokens) }}</span
         >
       </div>
       <div class="exam-card-footer">

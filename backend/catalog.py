@@ -47,15 +47,15 @@ def init_db(conn):
           validation_id TEXT UNIQUE, result TEXT, created_project TEXT REFERENCES projects(id));
     """)
     conn.execute("INSERT OR IGNORE INTO banks(id,name) VALUES(?,?)", (BUILTIN, "内置题库"))
-    # Keep exam snapshots, drafts and submissions attached to their original IDs.
-    conn.executemany("""UPDATE problem_versions SET status='已退役'
-        WHERE problem_id=? AND status!='已退役'
-          AND problem_id IN (SELECT id FROM projects WHERE bank_id='builtin')""",
-        [(f"E{n}",) for n in range(1001, 1015)])
-    for p, private, reference in curriculum.projects():
+    for p, private, reference in curriculum.builtin_projects():
         conn.execute("INSERT OR IGNORE INTO projects VALUES(?,?)", (p["id"], BUILTIN))
-        seq = 2 if p["version"] == "v1.1" else 1
-        if seq == 2:
+        seq = 2 if p["version"] in ("v1.1", "v2.0") else 1
+        if p["id"] not in curriculum.UPSTREAM_IDS:
+            # Restore only the retired classroom version, never a teacher's unpublished edit.
+            conn.execute("""UPDATE problem_versions SET status='已发布'
+                WHERE problem_id=? AND version=? AND status='已退役' AND json_extract(metadata,'$.status')='已发布'
+                  AND problem_id IN (SELECT id FROM projects WHERE bank_id='builtin')""", (p["id"], p["version"]))
+        elif seq == 2:
             conn.execute("""UPDATE problem_versions SET status='已下架'
                 WHERE problem_id=? AND version='v1.0' AND status='已发布'""", (p["id"],))
         conn.execute("""INSERT OR IGNORE INTO problem_versions
@@ -329,7 +329,8 @@ def list_projects():
     if query.get("view") == "summary":
         recent = dict(db().execute("""SELECT problem_id,json_extract(data,'$.updatedAt') FROM drafts
             WHERE rowid IN (SELECT max(rowid) FROM drafts WHERE user_id=? AND scope='practice-'||problem_id
-                            GROUP BY problem_id)""", (current,)))
+                            GROUP BY problem_id)
+              AND coalesce(json_extract(data,'$.hasProgress'),1)""", (current,)))
         for item in items:
             item["draftAt"] = recent.get(item["id"])
     return ok({"items": items, "total": total, "page": page, "page_size": size})

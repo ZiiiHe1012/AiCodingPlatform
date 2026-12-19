@@ -48,6 +48,13 @@ def create_http_server(app, *, port=4173, threads=16):
     """Create the loopback-only Waitress server after checking both privileged accounts."""
     with app.app_context():
         pending = auth.accounts_using_demo_passwords()
+        # An explicit classroom reset expires on the next password change.
+        allowed_revision = os.environ.get("CODELAB_DEMO_ADMIN_REVISION")
+        if "admin" in pending and allowed_revision and db().execute(
+            "SELECT 1 FROM users WHERE id='builtin-admin' AND username='admin' AND role='admin' "
+            "AND enabled=1 AND revision>1 AND revision=?", (allowed_revision,)
+        ).fetchone():
+            pending.remove("admin")
         try:
             ai_settings.daily_call_limit(db())
         except ValueError as exc:

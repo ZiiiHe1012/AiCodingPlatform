@@ -11,8 +11,6 @@ from test.support import ApiTestCase
 
 
 class UpstreamExams(ApiTestCase):
-    legacy_fixtures = False
-
     def test_partial_saves_preserve_complete_old_versions_and_reject_stale_bases(self):
         student, uid = self.student("large_draft")
         p = self.request(student, "GET", "/problems/E1036")
@@ -35,12 +33,13 @@ class UpstreamExams(ApiTestCase):
             self.assertEqual(len(sizes), 3)
             self.assertLess(max(row[0] for row in sizes), 1000)
 
-    def test_verified_only_catalog_and_editable_source_counts(self):
+    def test_mixed_catalog_and_editable_source_counts(self):
         student, _ = self.student("verified_reader")
         catalog_page = self.request(student, "GET", "/problems?view=summary&page_size=100")
-        self.assertEqual(catalog_page["total"], 22)
-        self.assertEqual(len({p["benchmark"]["instanceId"] for p in catalog_page["items"]}), 22)
-        self.assertEqual(sum(p["benchmark"]["difficulty"] == ">4 hours" for p in catalog_page["items"]), 3)
+        self.assertEqual(catalog_page["total"], 36)
+        upstream = [p for p in catalog_page["items"] if p["id"] in curriculum.UPSTREAM_IDS]
+        self.assertEqual(len({p["benchmark"]["instanceId"] for p in upstream}), 22)
+        self.assertEqual(sum(p["benchmark"]["difficulty"] == ">4 hours" for p in upstream), 3)
         registry = json.loads((curriculum.ROOT.parent / "runner/upstream/registry.json").read_text())
         for p, _, reference in curriculum.projects():
             with self.subTest(pid=p["id"]):

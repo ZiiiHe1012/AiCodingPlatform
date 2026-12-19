@@ -19,6 +19,21 @@ class ProductionEntryTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.app = create_app({"DATABASE": str(Path(self.temp.name) / "test.db"), "TESTING": True})
 
+    def test_classroom_admin_exception_is_bound_to_one_account_revision(self):
+        with self.app.app_context():
+            db().execute("UPDATE users SET revision=5 WHERE username='admin'")
+            db().commit()
+        with patch.dict("os.environ", {"CODELAB_DEMO_ADMIN_REVISION": "5"}):
+            with self.assertRaises(click.ClickException) as blocked:
+                create_http_server(self.app)
+            self.assertIn("teacher", str(blocked.exception))
+            self.assertNotIn("admin", str(blocked.exception))
+            with self.app.app_context():
+                db().execute("UPDATE users SET revision=6 WHERE username='admin'")
+                db().commit()
+            with self.assertRaisesRegex(click.ClickException, "admin、teacher"):
+                create_http_server(self.app)
+
     def test_bootstrap_is_atomic_and_gate_precedes_socket(self):
         # An older database may use the other builtin account's public password.
         with self.app.app_context():

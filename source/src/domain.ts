@@ -65,7 +65,13 @@ export function canUseAI(
   requestLimit = 30,
   tokenLimit = 30000,
 ) {
-  return requests < requestLimit && tokens < tokenLimit;
+  return (requestLimit === 0 || requests < requestLimit) &&
+    (tokenLimit === 0 || tokens < tokenLimit);
+}
+export function formatAIQuota(requests: number, tokens: number) {
+  const calls = requests === 0 ? "调用次数无上限" : `${requests.toLocaleString()} 次`;
+  const budget = tokens === 0 ? "Token无上限" : `${tokens.toLocaleString()} Token`;
+  return `${calls} · ${budget}`;
 }
 export function validatePackagePath(path: string) {
   return (

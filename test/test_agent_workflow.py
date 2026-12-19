@@ -68,6 +68,47 @@ class AgentWorkflowTests(ApiTestCase):
         self.assertEqual(result["result"]["changes"], {})
         self.assertEqual(result["result"]["tokens"], 44)
 
+    def test_same_function_by_name_or_offset_stops_and_keeps_edits(self):
+        source = "#" * 12000 + "\ndef get_unpacked_marks(obj):\n    pass\n"
+        read = {"action": "read", "file": "src.py", "find": "def get_unpacked_marks"}
+        result, chat = self.run_turn([
+            ({"action": "edit", "file": "src.py", "before": "pass", "after": "return []"}, 5),
+            (read, 5), (read, 5),
+            ({"action": "read", "file": "src.py", "offset": 12001}, 5),
+            (read, 5), (read, 5),
+        ], files={"src.py": source})
+        self.assertEqual(result["status"], "done", result["error"])
+        self.assertIn("已停止", result["result"]["text"])
+        self.assertEqual(result["result"]["changes"]["src.py"], source.replace("pass", "return []"))
+        messages = chat.call_args.args[0]
+        self.assertIn("已结束工具调用", messages[0]["content"])
+        self.assertEqual(sum("get_unpacked_marks(obj)" in m["content"] for m in messages), 1)
+
+    def test_new_pages_and_changed_files_are_readable_after_duplicates(self):
+        read = {"action": "read", "file": "src.py"}
+        source = "a" * 4000 + "b" * 4000 + "c" * 3999 + "!"
+        result, chat = self.run_turn([
+            (read, 4), (read, 4), ({**read, "offset": 4000}, 4),
+            ({**read, "offset": 2000}, 4), ({**read, "offset": 8000}, 4),
+            ({"action": "edit", "file": "src.py", "before": "!", "after": "?"}, 4),
+            ({**read, "offset": 8000}, 4), ({"action": "finish", "text": "Updated."}, 4),
+        ], files={"src.py": source})
+        self.assertEqual(result["result"]["text"], "Updated.")
+        feedback = [json.loads(m["content"])["result"] for m in chat.call_args.args[0][2:] if m["role"] == "user"]
+        pages = [entry["text"] for entry in feedback if isinstance(entry, dict)]
+        self.assertEqual(pages, ["b" * 4000, source[8000:], "c" * 3999 + "?"])
+        self.assertIn("offset=4000", feedback[0])
+
+    def test_failed_searches_and_empty_pages_do_not_loop(self):
+        read = {"action": "read", "file": "src.py"}
+        result, chat = self.run_turn([
+            ({**read, "find": "missing"}, 3), ({**read, "offset": 12000}, 3),
+            ({**read, "offset": -1}, 3), ({"action": "finish", "text": "Not found."}, 3),
+        ], files={"src.py": "a" * 12000})
+        self.assertIn("已结束工具调用", chat.call_args.args[0][0]["content"])
+        self.assertEqual(result["result"]["text"], "Not found.")
+        self.assertFalse(any(e["event"] == "读取文件" for e in result["events"]))
+
     def test_edit_in_a_large_file_preserves_the_rest(self):
         source = "# earlier lines\n" * 9000 + "value = 0\n"
         result, _ = self.run_turn([

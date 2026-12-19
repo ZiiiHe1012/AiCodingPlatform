@@ -34,6 +34,7 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
       method:'DELETE', credentials:'same-origin', keepalive:true,
       headers:{'X-Exam-Session':session,'X-CodeLab-User':profile.id}
     }).catch(()=>{});
+    window.opener?.postMessage({type:'codelab-exam-exit', examId:activeExam}, location.origin);
   });
   window.addEventListener('pageshow', event => {
     if (event.persisted && activeExam) location.reload();
@@ -234,6 +235,8 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
     pairLocalRunner:()=>request('/local-runner/pair','POST',{}),
     preview:(scope,pid,version,actions)=>request(sandboxPath(scope,pid)+'/preview','POST',{version,actions}),
     versions:key=>request('/drafts/'+encodeURIComponent(key)+'/versions'),
+    restartDraft:(key,problem_version,versions,whole_exam)=>
+      request('/drafts/'+encodeURIComponent(key)+'/restart','POST',{problem_version,versions,whole_exam}),
     restoreDraft:(key,version,expected_version)=>request('/drafts/'+encodeURIComponent(key)+'/restore','POST',{version,expected_version}),
     runCommand:(pid,files,command,update)=>job('/runs',{problem_version_id:reference(pid,activeExam),
       exam_id:activeExam,files,command:command||undefined},update),

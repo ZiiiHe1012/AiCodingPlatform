@@ -6,7 +6,7 @@ import { state } from "../store";
 import { api, isMock, request } from "../services/api";
 import { backend } from "../services/contracts";
 import { showError } from "../services/management";
-import { aiStrengthLabels, formatTime, validateWeights } from "../domain";
+import { aiStrengthLabels, formatAIQuota, formatTime, validateWeights } from "../domain";
 import type { AgentStrength, Exam } from "../types";
 import { taskTypes } from "../data";
 import Icon from "../components/Icon.vue";
@@ -41,10 +41,14 @@ const step = ref(0),
   aiAvailable = ref(false),
   requests = ref(40),
   tokens = ref(60000),
+  unlimitedCalls = ref(!personal.value),
+  unlimitedTokens = ref(!personal.value),
   board = ref(false),
   publicBoard = ref(false),
   busy = ref(false),
   mode = ref("手动选题");
+const requestLimit = computed(() => !personal.value && unlimitedCalls.value ? 0 : requests.value);
+const tokenLimit = computed(() => !personal.value && unlimitedTokens.value ? 0 : tokens.value);
 const maySetStrength = computed(() => state.role === "teacher" || state.role === "admin");
 const classroom = computed(() => state.classes.find(c => c.id === classId.value));
 watch(classId, () => { selectedStudents.value = []; }, { flush: "sync" });
@@ -71,8 +75,10 @@ onMounted(async () => {
     selection.value = paper.problemIds.filter(id => state.problems.some(p => p.id === id));
     if (selection.value.length !== paper.problemIds.length) ElMessage.warning("有题目已下架，请重新选题并核对权重");
     weights.value = Object.fromEntries(paper.problemIds.map((id,i) => [id,paper.weights[i]]));
-    requests.value = paper.requests;
-    tokens.value = paper.tokens;
+    unlimitedCalls.value = paper.requests === 0;
+    unlimitedTokens.value = paper.tokens === 0;
+    if (!unlimitedCalls.value) requests.value = paper.requests;
+    if (!unlimitedTokens.value) tokens.value = paper.tokens;
     aiContext.value = paper.aiContext;
     aiStrength.value = paper.aiStrength || "high";
     deliverables.value = paper.deliverables;
@@ -154,7 +160,10 @@ function next() {
       !validateWeights(selection.value.map((id) => weights.value[id])))
   )
     return ElMessage.warning("请选择题目，每题权重大于 0 且合计 100%");
-  if (step.value === 1 && (!requests.value || !tokens.value)) return ElMessage.warning("请填写 AI 调用额度");
+  if (step.value === 1 &&
+      ((personal.value || !unlimitedCalls.value) && (!Number.isSafeInteger(requests.value) || requests.value < 1) ||
+       (personal.value || !unlimitedTokens.value) && (!Number.isSafeInteger(tokens.value) || tokens.value < 1)))
+    return ElMessage.warning("请填写正整数额度或选择无上限");
   step.value++;
 }
 async function publish(asDraft = false) {
@@ -186,8 +195,8 @@ async function publish(asDraft = false) {
       ...(maySetStrength.value ? { aiStrength: aiStrength.value } : {}),
 
       deliverables: [...deliverables.value],
-      requests: requests.value,
-      tokens: tokens.value,
+      requests: requestLimit.value,
+      tokens: tokenLimit.value,
       personal: personal.value,
       leaderboard: !personal.value && board.value,
       publicLeaderboard: !personal.value && board.value && publicBoard.value,
@@ -368,18 +377,24 @@ async function publish(asDraft = false) {
         <div class="form-three-columns">
           <label
             >平台模型<el-input :model-value="aiAvailable ? model : '暂不可用'" readonly /></label
-          ><label
-            >成功请求上限<el-input-number
-              v-model="requests"
-              :min="1"
-              :max="500" /></label
-          ><label
-            >累计 Token 上限<el-input-number
-              v-model="tokens"
-              :min="1000"
-              :max="2000000"
-              :step="1000"
-          /></label>
+          >
+          <div class="quota-field">
+            <span>AI调用次数</span>
+            <div>
+              <el-input-number v-if="personal || !unlimitedCalls" v-model="requests"
+                aria-label="AI调用次数上限" :min="1" :max="personal ? 500 : Number.MAX_SAFE_INTEGER" :controls="false" />
+              <el-checkbox v-if="!personal" v-model="unlimitedCalls" aria-label="调用次数无上限">无上限</el-checkbox>
+            </div>
+          </div>
+          <div class="quota-field">
+            <span>累计Token</span>
+            <div>
+              <el-input-number v-if="personal || !unlimitedTokens" v-model="tokens"
+                aria-label="累计Token上限" :min="personal ? 1000 : 1" :max="personal ? 2000000 : Number.MAX_SAFE_INTEGER"
+                :step="1000" :controls="false" />
+              <el-checkbox v-if="!personal" v-model="unlimitedTokens" aria-label="Token无上限">无上限</el-checkbox>
+            </div>
+          </div>
         </div>
         <div class="form-two-columns project-field">
           <label
@@ -426,8 +441,7 @@ async function publish(asDraft = false) {
             ><strong>{{ weights[p.id] }}%</strong>
           </div>
           <div class="summary-rule">
-            <Icon name="sparkles" />{{ aiAvailable ? model : "AI 暂不可用" }} · {{ requests }} 次请求 ·
-            {{ tokens.toLocaleString() }} token · {{ aiContext }} · {{ maySetStrength ? aiStrengthLabels[aiStrength] : "使用平台 AI 强度" }}
+            <Icon name="sparkles" />{{ aiAvailable ? model : "AI 暂不可用" }} · {{ formatAIQuota(requestLimit, tokenLimit) }} · {{ aiContext }} · {{ maySetStrength ? aiStrengthLabels[aiStrength] : "使用平台 AI 强度" }}
           </div>
           <p>交付物：{{ deliverables.join("、") }}</p>
         </div>
@@ -455,3 +469,8 @@ async function publish(asDraft = false) {
     </div>
   </section>
 </template>
+<style scoped>
+.quota-field { min-width: 0; color: #738199; font-size: 14px; }
+.quota-field > div { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.quota-field .el-input-number { flex: 1; min-width: 0; }
+</style>

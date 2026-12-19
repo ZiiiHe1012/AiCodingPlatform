@@ -8,6 +8,8 @@ from .core import audit, body, db, fail, ok, require
 
 bp = Blueprint("ai_settings", __name__)
 AGENT_STRENGTHS = ("low", "medium", "high")
+ASTRA_MODEL = "gpt-6.3-astra"
+ASTRA_URL = "https://api.openai.com/v1/chat/completions"
 
 
 def init_db(conn):
@@ -23,6 +25,8 @@ def init_db(conn):
             api_key TEXT
         )
     """)
+    conn.execute("""CREATE TABLE IF NOT EXISTS assistant_astra (
+        id INTEGER PRIMARY KEY CHECK(id=1), api_key TEXT NOT NULL CHECK(length(api_key)>0))""")
     # Decimal text preserves positive limits larger than SQLite's signed integers.
     conn.execute("""
         CREATE TABLE IF NOT EXISTS agent_workflow_settings (
@@ -82,12 +86,24 @@ def _origin(url):
     return parsed.scheme, parsed.netloc.lower()
 
 
-def model_options():
+def astra_enabled():
+    return db().execute("SELECT 1 FROM assistant_astra WHERE id=1").fetchone() is not None
+
+
+def assistant_model():
+    return ASTRA_MODEL if astra_enabled() else model_options()["name"]
+
+
+def model_options(requested=None):
     """Read the effective gateway settings; keep the returned key server-side."""
     defaults = {key: os.getenv(var, "") for key, var in
                 (("url", "CODELAB_MODEL_URL"), ("name", "CODELAB_MODEL_NAME"), ("key", "CODELAB_MODEL_KEY"))}
     if not has_app_context():
         return defaults
+    if requested == ASTRA_MODEL:
+        row = db().execute("SELECT api_key FROM assistant_astra WHERE id=1").fetchone()
+        if row:
+            return {"url": ASTRA_URL, "name": ASTRA_MODEL, "key": row["api_key"]}
     row = db().execute("SELECT url,name,api_key FROM ai_service_settings WHERE id=1").fetchone()
     if row is None:
         return defaults
@@ -109,8 +125,8 @@ def daily_call_limit(conn=None):
     return int(setting)
 
 
-def public_options():
-    options = model_options()
+def public_options(requested=None):
+    options = model_options(requested)
     usage = db().execute("SELECT attempts FROM model_daily_usage WHERE utc_day=date('now')").fetchone()
     calls = usage[0] if usage else 0
     limit = daily_call_limit(db())
@@ -153,9 +169,27 @@ def page():
 
 @bp.get("/api/v1/settings/ai/status")
 def classroom_ai():
-    settings = public_options()
+    settings = public_options(assistant_model())
     return ok({"model": settings["name"], "strength": agent_strength(), "max_steps": agent_max_steps(),
                "available": settings["available"]})
+
+
+@bp.route("/api/v1/settings/ai/astra", methods=["GET", "PUT", "DELETE"])
+def astra_settings():
+    require("admin")
+    if request.method == "PUT":
+        data = body()
+        key = clean_text(data.get("key"), 4096, "OpenAI API密钥")
+        if (set(data) != {"key"} or len(key) < 20 or not key.startswith("sk-")
+                or not key.isascii() or any(c.isspace() for c in key)):
+            fail(422, "请填写有效的OpenAI项目密钥")
+        db().execute("INSERT INTO assistant_astra VALUES(1,?) ON CONFLICT(id) DO UPDATE SET api_key=excluded.api_key",
+                     (key,))
+        audit("更新编程助手", "启用GPT-6.3 Astra")
+    elif request.method == "DELETE":
+        db().execute("DELETE FROM assistant_astra WHERE id=1")
+        audit("更新编程助手", "停用GPT-6.3 Astra并清除密钥")
+    return ok({"model": ASTRA_MODEL, "enabled": astra_enabled()})
 
 
 @bp.route("/api/v1/settings/ai", methods=["GET", "PUT"])

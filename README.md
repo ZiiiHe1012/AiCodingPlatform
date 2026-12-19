@@ -24,7 +24,7 @@ python -m flask --app app serve
 
 ## 教师发布考试
 
-先在「我的班级」创建班级，邀请学生加入。进入「创建班级考试」，选择班级、题目和权重，设置本场AI强度和额度。定时考试使用固定的起止时间。选择「发布后立即开始」时按分钟设置时长，保存草稿不会开始计时，服务器从确认发布时起计算截止时间。
+先在「我的班级」创建班级，邀请学生加入。进入「创建班级考试」，选择班级、题目和权重，设置本场AI强度和额度。班级考试的调用次数与Token额度默认无上限，教师可以分别设限，平台每日额度仍然生效。定时考试使用固定的起止时间。选择「发布后立即开始」时按分钟设置时长，保存草稿不会开始计时，服务器从确认发布时起计算截止时间。
 
 考试详情显示在线、已保存和已交卷的学生。截止后进入「成绩与复核」，处理待复核项目后发布成绩。学生在「学习记录」查看六维报告。
 
@@ -33,16 +33,18 @@ python -m flask --app app serve
 1. 用桌面Chrome或Edge打开教师提供的网址，登录并选择题目，或在考试详情点「进入考试」。答题工作台会在独立大窗口打开，原页面仍保留。本机演示使用上面的回环地址；多台电脑上课时使用课堂网站的HTTPS地址。
 2. 从题库按项目筛选，打开题目，在真实源码中定位问题并补写测试。个人沙箱按屏幕可用区域打开，浏览器拦截弹窗时会在当前页面铺满显示。
 3. 在编辑器或个人沙箱点击「完整验证」。教师端会创建一次性容器，把当前代码叠加到对应的完整源码中，执行固定公开用例和学生测试。学生无需安装Docker或下载仓库。原始版本含待修复缺陷，先观察失败位置再验证改动。
-4. 填写独立诊断、方案取舍和验证证据，提交后由教师端独立执行固定验收。草稿按改动保存，刷新和恢复历史版本时还原完整文件。教师自行导入的普通Python和网页题仍支持浏览器内测试与预览。
+4. 填写独立诊断、方案取舍和验证证据，提交后由教师端独立执行固定验收。草稿按改动保存，刷新和恢复历史版本时还原完整文件。普通Python和网页题支持浏览器内测试与预览。
+
+再次进入有草稿的题目，可选「继续作答」或「从头开始」。考试会定位到上次作答的题目。重做时默认只重置本题，多题考试也可选择重做整卷。确认后代码恢复到初始版本，验证说明和AI对话清空。原作答可在各题的「草稿历史」恢复。重做不延长考试时间，不返还额度，也不删除提交记录。
 
 教师让多台电脑访问本地服务时，可执行 `python -m flask --app app serve --host 0.0.0.0`，在HTTPS入口转发到Flask。保留Flask返回的COOP和COEP响应头，以便浏览器启用跨源隔离。向全班开放前，按启动提示修改演示账号密码。
 
 ## AI与难题
 
 - **教师或管理员**在「AI服务设置」选择低、中、高档，教师还可在组卷时为单场考试设置更低的上限。低档只分析，中档以指导为主、必要时提出局部修改，高档允许整文件修改建议。学生在工作台预览并应用建议。
-- **题库**含22道[SWE-bench Verified](https://huggingface.co/datasets/princeton-nlp/SWE-bench_Verified)原仓题，覆盖Django、pytest、SymPy、Sphinx和xarray。每题可编辑源码至少一万行，未计入文档字符串、空行、注释和测试。来源、许可和统计详见[题目清单](backend/runner/upstream/SOURCES.md)。
-- **人工复核**覆盖所有内置题的正式交卷。评阅模型读取学生改动及相邻代码，引用的行号对应实际作答。教师核对独立诊断、设计取舍和验证结果。考试到时仍会封存已保存的作答。
-- **升级**后旧入门题及课程缩编题退出可选题库。历史考试和草稿保留。已有考试草稿如包含退役题，发布前请重新选题。保留旧版程序与数据库备份，回退时成对恢复。
+- **题库**共36道题，包括12道基础题、2道课程缩编题和22道[SWE-bench Verified](https://huggingface.co/datasets/princeton-nlp/SWE-bench_Verified)原仓题，覆盖Django、pytest、SymPy、Sphinx和xarray。这22道原仓题每题可编辑源码至少一万行，未计入文档字符串、空行、注释和测试。来源、许可和统计详见[题目清单](backend/runner/upstream/SOURCES.md)。
+- **人工复核**覆盖原仓题和课程缩编题的正式交卷。评阅模型读取学生改动及相邻代码，引用的行号对应实际作答。教师核对独立诊断、设计取舍和验证结果。考试到时仍会封存已保存的作答。
+- **升级**后基础题与课程缩编题可再次选择，已有考试沿用发布时的题目版本。保留旧版程序与数据库备份，回退时成对恢复。
 
 完整源码包供课程团队使用，包含教师评分材料。考生通过答题网页获取公开项目和浏览器运行时。隐藏用例与评分参考保存在教师端。
 
@@ -54,7 +56,7 @@ python -m flask --app app serve
 2. 在同一终端执行 `set -a; . ~/.config/codelab.env; set +a`，再执行 `python -m flask --app app init-classroom`，分别设置管理员和教师密码。执行 `sh deploy/check-runner.sh` 检查镜像、CPU、进程和内存限制。
 3. 将 `deploy/codelab.service` 放入 `~/.config/systemd/user/`，执行 `systemctl --user daemon-reload` 和 `systemctl --user enable --now codelab`。Waitress仅监听127.0.0.1的4173端口，队列、考试计时和备份随服务启动。
 4. 用同机Caddy反向代理，将 `deploy/Caddyfile` 中的示例IP替换为实际公网IP。只有80端口开放的课堂可改用 `deploy/campus/` 内的两份配置，由HAProxy将TLS和证书验证分别转给Caddy，访问地址需显式写成 `https://实际IP:80/login`。上线前检查浏览器证书和 `/api/v1/health`。
-5. 管理员在「AI服务设置」配置模型、密钥和每日额度。新安装的示例配置暂停计费请求，数据库中保存的额度优先。教师创建班级并单独分享邀请码。
+5. 管理员在「AI服务设置」配置模型、密钥和每日额度。新安装的示例配置暂停计费请求，数据库中保存的额度优先。可为编程助手单独启用Astra，评分仍使用原评阅模型。教师创建班级并单独分享邀请码。
 
 在同一服务环境中运行 `python -m flask --app app backup` 生成在线快照。使用 `python -m backend.backups restore 快照路径 新数据库路径` 恢复到新文件，核对后再停服切换。数据库与备份含私密信息，须独立于源码保存。
 
@@ -64,4 +66,4 @@ python -m flask --app app serve
 python -m unittest discover -s test -p "test_*.py"
 ```
 
-实跑全部22题的公开测试和教师端隐藏用例时，先构建上述v5镜像，再将 `CODELAB_VERIFY_UPSTREAM` 设为 `1`，并将 `CODELAB_STUDENT_IMAGE` 和 `CODELAB_RUNNER_IMAGE` 均设为本机已有的v5镜像名，运行 `python -m unittest -v test.test_upstream_exams test.test_full_check`。浏览器验收另需安装Google Chrome和Python包 `playwright`，在项目根目录运行 `python -m unittest -v test.browser_classroom test.browser_flow test.browser_python test.browser_workspace_window test.browser_windows`。JavaScript运行时的独立浏览器用例还需要Node.js，先在 `source` 下执行 `npm ci`，再回到项目根目录运行 `python -m unittest -v test.browser_javascript`。
+实跑22道原仓题的公开测试和教师端隐藏用例时，先构建上述v5镜像，再将 `CODELAB_VERIFY_UPSTREAM` 设为 `1`，并将 `CODELAB_STUDENT_IMAGE` 和 `CODELAB_RUNNER_IMAGE` 均设为本机已有的v5镜像名，运行 `python -m unittest -v test.test_upstream_exams test.test_full_check`。浏览器验收另需安装Google Chrome和Python包 `playwright`，在项目根目录运行 `python -m unittest -v test.browser_classroom test.browser_draft_restart test.browser_exam_quota test.browser_flow test.browser_python test.browser_workspace_window test.browser_windows`。JavaScript运行时的独立浏览器用例还需要Node.js，先在 `source` 下执行 `npm ci`，再回到项目根目录运行 `python -m unittest -v test.browser_javascript`。

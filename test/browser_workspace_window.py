@@ -72,8 +72,9 @@ class WorkspaceWindowTests(BrowserTestCase):
         editor.reload()
         expect(editor.locator(".view-lines")).to_contain_text("answer")
         editor.close()
+        page.bring_to_front()
         with page.expect_popup() as again:
-            enter.click()
+            page.get_by_role("button", name="继续作答", exact=True).click()
         reopened = again.value
         expect(reopened.get_by_role("button",name="提交项目")).to_be_enabled(timeout=8000)
         expect(reopened.locator(".view-lines")).to_contain_text("answer")

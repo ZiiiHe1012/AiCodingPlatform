@@ -4,7 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { openWorkspaceWindow } from "../workspaceWindow";
 import { state } from "../store";
-import { aiStrengthLabels, formatTime } from "../domain";
+import { aiStrengthLabels, formatAIQuota, formatTime } from "../domain";
 import { isMock, request } from "../services/api";
 import { backend } from "../services/contracts";
 import { showError } from "../services/management";
@@ -52,14 +52,20 @@ async function refresh(reloadPaper = true) {
   }
 }
 function resume() { void refresh(); }
+function onWorkspaceExit(event: MessageEvent) {
+  if (event.origin === location.origin && event.data?.type === "codelab-exam-exit" &&
+      event.data.examId === exam.value?.id) resume();
+}
 onMounted(() => {
   void refresh(false);
   window.addEventListener("focus", resume);
+  window.addEventListener("message", onWorkspaceExit);
   document.addEventListener("visibilitychange", resume);
 });
 onBeforeUnmount(() => {
   clearTimeout(timer);
   window.removeEventListener("focus", resume);
+  window.removeEventListener("message", onWorkspaceExit);
   document.removeEventListener("visibilitychange", resume);
 });
 async function change(publish: boolean) {
@@ -83,7 +89,7 @@ async function change(publish: boolean) {
 }
 function enter() {
   const paper = exam.value;
-  if (paper?.problemIds.length) openWorkspaceWindow(paper.problemIds[0], paper.id);
+  if (paper?.problemIds.length) openWorkspaceWindow(paper.resumeProblemId || paper.problemIds[0], paper.id);
 }
 </script>
 
@@ -105,7 +111,7 @@ function enter() {
         </div>
         <dl>
           <dt>考试安排</dt><dd>{{ exam.problemCount ?? exam.problemIds.length }} 道题 · {{ exam.durationMinutes ?? Math.round((Date.parse(exam.end) - Date.parse(exam.start)) / 60000) }} 分钟</dd>
-          <dt>AI 额度</dt><dd>{{ exam.model === "course-coder-v1" ? "平台默认" : exam.model }} · {{ exam.requests }} 次 · {{ exam.tokens.toLocaleString() }} Token</dd>
+          <dt>AI 额度</dt><dd>{{ exam.model === "course-coder-v1" ? "平台默认" : exam.model }} · {{ formatAIQuota(exam.requests, exam.tokens) }}</dd>
           <dt>辅助范围</dt><dd>{{ exam.aiContext }} · {{ aiStrengthLabels[exam.aiStrength || "high"] }}</dd>
           <dt>交付内容</dt><dd>{{ exam.deliverables.join("、") }}</dd>
         </dl>
@@ -125,7 +131,7 @@ function enter() {
           <el-checkbox v-model="agreed">我已阅读并理解上述考试规则</el-checkbox>
           <div class="actions">
             <el-button type="primary" :disabled="!agreed || !started || !exam.problemIds.length" @click="enter">
-              {{ started ? "进入考试" : exam.status === "已发布" ? "等待开考" : exam.status }}
+              {{ started ? (exam.resumeProblemId ? "继续作答" : "进入考试") : exam.status === "已发布" ? "等待开考" : exam.status }}
             </el-button>
           </div>
         </template>
@@ -136,6 +142,7 @@ function enter() {
         <div v-for="(id, i) in exam.problemIds" :key="id" class="question">
           <span>{{ i + 1 }}</span>
           <b>{{ exam.snapshots?.find(p => p.id === id)?.title || id }}</b>
+          <span v-if="id === exam.resumeProblemId && !exam.receipt" class="tag blue">上次作答</span>
           <span>{{ exam.weights[i] }}%</span>
         </div>
       </section>
