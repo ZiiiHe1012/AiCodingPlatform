@@ -1,13 +1,12 @@
 """Durable evaluation, isolated public runs and project-scoped model tasks."""
 from datetime import datetime, timedelta
-from itertools import count
 import json
 import hashlib
 import time
 
 import click
 from flask import Blueprint, g, request
-from . import capacity, local_runner, model_client
+from . import capacity, harness, local_runner, model_client
 from .ai_settings import AGENT_STRENGTHS, agent_max_steps, agent_strength, assistant_model, public_options
 from .core import audit, body, db, fail, files, ident, now, obj, ok, require, uid
 from . import grading
@@ -47,9 +46,11 @@ def init_db(conn):
       CREATE TABLE IF NOT EXISTS evaluation_model_steps(
         job_id TEXT NOT NULL, step INTEGER NOT NULL, user_id TEXT NOT NULL, scope TEXT NOT NULL,
         fingerprint TEXT NOT NULL, token TEXT NOT NULL, reserved INTEGER NOT NULL,
-        answer TEXT, actual INTEGER, PRIMARY KEY(job_id,step));
+        answer TEXT, actual INTEGER, test_result TEXT, PRIMARY KEY(job_id,step));
       CREATE INDEX IF NOT EXISTS model_reservations ON evaluation_model_steps(user_id,scope);
     """)
+    if "test_result" not in {r[1] for r in conn.execute("PRAGMA table_info(evaluation_model_steps)")}:
+        conn.execute("ALTER TABLE evaluation_model_steps ADD COLUMN test_result TEXT")
     conn.execute("""UPDATE evaluation_jobs SET state='done',error=NULL
         WHERE kind='grade' AND state IN ('review','failed') AND EXISTS (
           SELECT 1 FROM submissions s WHERE s.id=evaluation_jobs.submission_id AND s.status='COMPLETED'
@@ -164,8 +165,7 @@ def _new_interactive(kind, payload, exam, problem):
             payload["rules"]["model"] = assistant_model() or None
         payload["rules"]["max_steps"] = agent_max_steps()
         payload["rules"]["aiStrength"] = _effective_strength(exam or {})
-        payload["rules"]["paged_reads"] = any(len(text) > 10000 for text in payload["files"].values())
-        if problem["id"] in UPSTREAM_IDS and payload["rules"]["paged_reads"]:
+        if problem["id"] in UPSTREAM_IDS:
             payload["rules"]["read_size"] = 4000
         # A reset starts a fresh conversation without erasing usage or assessment records.
         draft = conn.execute("""SELECT json_extract(data,'$.thread') FROM drafts
@@ -509,212 +509,56 @@ def _quota_call(row, token, step, rules, messages, check):
     return answer, actual
 
 
-def _tool_policy_notice(strength, answer, project):
-    action = answer.get("action")
-    if strength == "low" and action in ("write", "edit", "test"):
-        return "低档只提供建议。请用 finish 给出具体线索和下一步。"
-    if strength == "medium" and action in ("write", "edit"):
-        reason, path, before = answer.get("reason"), answer.get("file"), answer.get("before")
-        if action == "write" or not isinstance(reason, str) or not reason.strip():
-            return "中档优先分步指导。确有必要时才用局部 edit，并在 reason 说明原因。"
-        if isinstance(path, str) and path in project and isinstance(before, str) and before.strip() == project[path].strip():
-            return "中档只允许必要的局部修改。请缩小替换范围，或者用 finish 给出分步指导。"
-    return ""
-
-
-def _read_segment(answer, content, size, paged, seen):
-    start, needle = (answer.get("offset", 0), answer.get("find", "")) if paged else (0, "")
-    if type(start) is not int or not 0 <= start <= len(content) or not isinstance(needle, str) or len(needle) > 200:
-        return "读取位置或定位文字无效。", None
-    if needle and (start := content.find(needle, start)) < 0:
-        return "未找到指定文字，请换用其他定位词或根据已有信息回答。", None
-    if start == len(content):
-        return "已到文件末尾，请根据已读内容继续。", None
-    end = min(len(content), start + size)
-    for left, right in seen:
-        if left <= start and end <= right:
-            hint = f"如需下文，请设置 offset={right}，省略 find。" if right < len(content) else "已读至文件末尾。"
-            return f"该片段已在上文，请直接利用已有代码完成任务，勿重复读取。{hint}", None
-    # Merge adjacent pages so a shifted read across their boundary is also recognized.
-    left, right = start, end
-    for a, b in seen[:]:
-        if a <= right and b >= left:
-            left, right = min(a, left), max(b, right)
-            seen.remove((a, b))
-    seen.append((left, right))
-    text = content[start:end]
-    detail = {"text": text, "offset": start, "next_offset": end if end < len(content) else None} if paged else text
-    return detail, (start, end)
-
-
 def _agent(row, token, data, check):
-    rules, project, problem = data["rules"], dict(data["files"]), data["problem"]
-    mode = rules.get("aiMode", "对话与代码建议")
-    strength = rules.get("aiStrength")
-    if strength == "low" or data.get("analysis_only"):
-        mode = "仅分析建议"
-    current = data["active"]
-    read_size = rules.get("read_size", 12000)
-    prompt = {"question": data["message"], "mode": mode, "task": problem["title"],
-              "requirements": problem["requirements"], "files": list(project), "active": current,
-              "active_content": project[current][:min(10000, read_size)]}
-    prompt.update({k: problem[k] for k in ("description", "acceptance", "constraints", "deliverables")
-                   if k in problem})
-    if data.get("conversation"):
-        prompt["previous_turns"] = data["conversation"]
-    max_steps = rules.get("max_steps")
-    instructions = model_client.AGENT_PROMPT
-    # Preserve the original prompt fingerprint when resuming pre-strength tasks.
-    if strength is not None and not (data.get("analysis_only") and strength == "high"):
-        instructions += "\n" + model_client.ASSISTANCE_PROMPTS[strength]
-    if data.get("analysis_only"):
-        instructions += ('\n本次只是阅读和分析。只允许 read 和 finish，不改文件，不运行测试。'
-                         '最多定位三处相关源码，之后直接用 {"action":"finish","text":"中文分析"} 回答问题。')
-    if rules.get("paged_reads"):
-        prompt["file_lengths"] = {path: len(text) for path, text in project.items()}
-        instructions += ('\n长文件可用 read 的可选字段 find（要定位的原文）或 offset（字符位置）。'
-                         '返回 text 是实际文件片段，next_offset 指向剩余内容。')
-    if "read_size" in rules:
-        instructions += ('\n原仓文件较长，优先用 find 定位函数，不要顺序翻完整个文件。'
-                         '每次只给一个操作，等待结果。回复聚焦具体文件和调用关系，限600字。'
-                         '只有获得修改权限时才可用 edit 做局部修改。验证由学生点击「完整验证」触发。')
-    if max_steps is not None:
-        instructions += f"\n本次任务最多调用模型 {max_steps} 次，包含最后的 finish 回复。"
-    messages = [{"role": "system", "content": instructions},
-                {"role": "user", "content": obj(prompt)}]
-    changes, total = {}, 0
-    test_notice = ""
-    policy_corrected = False
-    retrying = False
-    reads = 0
-    # Track the actual spans in this working copy, including the initial prompt.
-    seen = {current: [(0, len(prompt["active_content"]))]}
-    stalls = 0
-    tested = False
+    conn = db()
+    jid = row["id"]
+    step = -1
+    replay_until = -1
+    if row["attempts"]:
+        replay_until = conn.execute("""SELECT coalesce(max(step),-1) FROM evaluation_model_steps
+            WHERE job_id=? AND actual IS NOT NULL""", (jid,)).fetchone()[0]
+
+    def call(index, messages):
+        nonlocal step
+        step = index
+        return _quota_call(row, token, step, data["rules"], messages, check)
+
     def event(action, detail):
-        _log(row["id"], action, detail)
-        db().commit()
-    event("接收问题", data["message"][:500])
-    for step in (count() if max_steps is None else range(max_steps)):
-        stalled = stalls >= 3
-        summarize = stalled or (data.get("analysis_only") and (reads >= 3 or (max_steps and step == max_steps-1)))
-        if summarize:
-            messages[0] = {"role": "system", "content": instructions +
-                '\n现在已结束工具调用。仅输出一个 JSON 对象 {"action":"finish","text":"不超过500字的中文分析"}。'
-                '仅根据已读内容回答，明确哪些结论仍待验证，不允许继续读取。'}
-        answer, usage = _quota_call(row, token, step, rules, messages, check)
-        total += usage
-        check()
-        action = answer.get("action") if isinstance(answer, dict) else None
-        if ((summarize and action != "finish") or action not in ("read", "edit", "write", "test", "finish")
-                or action == "finish" and (not isinstance(answer.get("text"), str) or not answer["text"].strip())):
-            if stalled:
-                summary = "助手连续操作没有取得新进展，已停止本次请求。"
-                if changes:
-                    summary += "已保留生成的文件建议，可先预览。"
-                break
-            if retrying:
-                if changes:
-                    summary = "回复未完成，已保留前面生成的文件建议，可先预览。"
-                    break
-                raise ServiceFault("模型连续两次未返回有效回复，请缩小问题范围后重试。")
-            retrying = True
-            event("重新获取回复", "保留已完成的操作，只重试当前步骤。")
-            messages.append({"role": "user", "content":
-                "上一次输出无效，未执行任何新操作。请只返回一个简短的 JSON 对象，不要拼接多条指令。"
-                + ('现在请用 finish 给出分析。' if mode == "仅分析建议" else
-                   '需要改动时仅返回一处 edit，等收到结果再继续。否则用 finish 回复。')})
-            continue
-        retrying = False
-        path = answer.get("file")
-        notice = _tool_policy_notice(strength, answer, project)
-        if data.get("analysis_only") and action in ("edit", "write", "test"):
-            notice = "本次只读。请用 finish 回答用户的分析问题。"
-        if action == "finish":
-            summary = answer["text"][:12000]
-            if test_notice:
-                summary = "以下为助手对代码的分析，涉及本次测试结果的说法均未经验证。\n" + summary
-            break
-        stalls += 1
-        if action == "read" and isinstance(path, str) and path in project:
-            reads += 1
-            content = project[path]
-            detail, span = _read_segment(answer, content, read_size, rules.get("paged_reads"), seen.setdefault(path, []))
-            if span:
-                stalls = 0
-                start, end = span
-                first = content.count("\n", 0, start) + 1
-                last = content.count("\n", 0, end - 1) + 1
-                event("读取文件", f"{path}（第{first}–{last}行）" if end - start < len(content) else path)
-            else:
-                event("跳过读取", detail)
-        elif notice:
-            if policy_corrected:
-                summary = "本次建议超出了老师设置的辅助范围。可以选择卡住的函数，询问如何定位问题或验证自己的思路。"
-                break
-            policy_corrected = True
-            detail = notice
-            event("辅助强度限制", notice)
-        elif action in ("write", "edit") and mode != "仅分析建议" and isinstance(path, str) and path in project:
-            content = answer.get("content")
-            if action == "edit":
-                before, after = answer.get("before"), answer.get("after")
-                if not isinstance(before, str) or not before or not isinstance(after, str):
-                    raise ServiceFault("局部修改必须包含原文和替换文本。")
-                if project[path].count(before) != 1:
-                    detail = "原文无法唯一定位，工作副本未更改。请读取当前文件再选择唯一片段。"
-                    event("建议需要修正", path)
-                    messages.extend([{"role": "assistant", "content": obj(answer)},
-                                     {"role": "user", "content": obj({"result": detail})}])
-                    continue
-                content = project[path].replace(before, after, 1)
-            limit = max(65536, len(project[path].encode()) + 8192) if action == "edit" else 65536
-            if not isinstance(content, str) or len(content.encode()) > limit:
-                raise ServiceFault("模型返回的文件建议无效。")
-            if content == project[path]:
-                detail = "内容没有变化，请勿重复修改。"
-            else:
-                project[path] = changes[path] = content
-                seen.pop(path, None)
-                stalls = 0
-                tested = False
-                detail = "已写入项目工作副本，等待用户确认保存。"
-                event("修改工作副本", path)
-        elif action == "test" and tested:
-            detail = "代码未变化，请使用上一次的测试结果。"
-        elif action == "test" and mode != "仅分析建议" and rules.get("aiContext") != "当前文件":
-            if test_notice:
-                summary = "运行器恢复后，可重新运行公开测试。"
-                break
+        if step < replay_until:
+            return
+        _log(jid, action, detail)
+        conn.commit()
+
+    def run_test(project):
+        # A resumed worker must feed the same public result to the next confirmed model step.
+        saved = conn.execute("SELECT test_result FROM evaluation_model_steps WHERE job_id=? AND step=?",
+                             (jid, step)).fetchone()[0]
+        if saved is not None:
+            result = json.loads(saved)
+        else:
             try:
                 if data.get("browser"):
-                    if problem["id"] in UPSTREAM_IDS:
-                        raise RunnerUnavailable("原仓题由学生点击「完整验证」后执行。")
-                    result = local_runner.dispatch(row, terminal_task(project, problem, None), check, browser_job=row["id"])
+                    task = terminal_task(project, data["problem"], None)
+                    result = local_runner.dispatch(row, task, check, browser_job=jid)
                 else:
-                    result = _terminal(project, problem, None, check, row)
+                    result = _terminal(project, data["problem"], None, check, row)
+                result = {**result, "output": harness.cut_middle(result["output"], harness.TEST_OUTPUT_LIMIT)}
             except RunnerUnavailable as exc:
-                test_notice = f"平台记录显示，最近一次请求的公开测试未执行。{exc}"
-                event("公开测试未执行", str(exc)[:300])
-                detail = test_notice + " 请根据已有代码继续回答，本次任务不再调用 test。"
-            else:
-                stalls = 0
-                tested = True
-                detail = f"退出码 {result['code']}\n{result['output'][:4000]}"
-                event("执行公开测试", "学生本机已返回反馈")
-        else:
-            raise ServiceFault("模型请求了超出本次授权范围的操作。")
-        messages.extend([{"role": "assistant", "content": obj(answer)},
-                         {"role": "user", "content": obj({"result": detail})}])
-    else:
-        summary = f"已达到本次任务的 {max_steps} 步上限，可展开操作记录查看进度。"
-        if changes:
-            summary += "已生成的文件建议可在下方预览。"
-    if test_notice:
-        summary = test_notice + "\n\n" + summary
-    target = next(iter(changes), "")
-    return {"text": summary, "suggestion": changes.get(target, ""), "file": target,
-            "changes": changes, "tokens": total}
+                result = {"error": str(exc)}
+            changed = conn.execute("""UPDATE evaluation_model_steps SET test_result=?
+                WHERE job_id=? AND step=? AND EXISTS (
+                    SELECT 1 FROM evaluation_jobs WHERE id=? AND state='running' AND token=?)""",
+                (obj(result), jid, step, jid, token)).rowcount
+            conn.commit()
+            if not changed:
+                raise Interrupted("任务已中止或由其他工作进程接管。")
+        if "error" in result:
+            raise RunnerUnavailable(result["error"])
+        return result
+
+    browser_upstream = data.get("browser") and data["problem"]["id"] in UPSTREAM_IDS
+    return harness.run_turn(data, call=call, run_test=None if browser_upstream else run_test,
+                            event=event, check=check)
 
 
 def _save_grade_stage(row, token, result, label):

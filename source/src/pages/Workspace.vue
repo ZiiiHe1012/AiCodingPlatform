@@ -12,6 +12,7 @@ import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from "vu
 import { ElMessage, ElMessageBox } from "element-plus";
 import EvidenceFields from "../components/EvidenceFields.vue";
 import Icon from "../components/Icon.vue";
+import { computeHunkDiffs } from "../components/suggestionDiff";
 import ChatMarkdown from "../components/ChatMarkdown.vue";
 import AgentActivity, { summarizeAgentActivity, type AgentActivityRecord } from "../components/AgentActivity.vue";
 import ResizableWorkspace from "../components/ResizableWorkspace.vue";
@@ -76,6 +77,9 @@ interface ChatMessage {
 const runTask = ref<JobProgress | null>(null), aiTask = ref<JobProgress | null>(null);
 const chatBody = ref<HTMLElement>();
 const suggestions = ref<{ path: string; content: string; original: string }[]>([]);
+const suggestionDiffs = computed(() => suggestions.value.flatMap(
+  ({ path, original, content }) => computeHunkDiffs(path, original, content),
+));
 const explanation = ref(initial?.explanation || ""),
   version = ref(confirmed?.version || 0),
   file = ref(initial?.activeFile || problem.value?.entryFile || "README.md"),
@@ -1095,11 +1099,20 @@ onBeforeUnmount(() => {
     <StudentSandbox v-if="platform?.live" :key="editorGeneration" ref="studentSandbox" :pid="problem.id" :title="problem.title" :info="workspaceInfo"
       :files="files" :upstream="upstream" :practice="!exam" :version="version" :frozen="frozen" :test="problem.commands.test"
       :running="running" :output="output" :execute="(cmd, signal) => run(cmd, true, signal)" />
-    <el-dialog v-model="showSuggestion" title="确认应用 AI 建议" width="650px"
-      ><template v-for="change in suggestions" :key="change.path">
-        <p class="muted">{{ change.path }}</p>
-        <pre class="code-preview">{{ change.content || "（空文件）" }}</pre>
-      </template>
+    <el-dialog v-model="showSuggestion" title="确认应用 AI 建议" width="min(92vw, 980px)">
+      <section v-for="(diff, index) in suggestionDiffs" :key="index" class="suggestion-diff">
+        <strong>{{ diff.path }}</strong>
+        <div class="diff-pair">
+          <div>
+            <span>修改前 · 第 {{ diff.oldStart }} 行</span>
+            <pre>{{ diff.oldText ?? "（空文件）" }}</pre>
+          </div>
+          <div>
+            <span>修改后 · 第 {{ diff.newStart }} 行</span>
+            <pre>{{ diff.newText || "（空文件）" }}</pre>
+          </div>
+        </div>
+      </section>
       <template #footer
         ><el-button @click="showSuggestion = false">取消</el-button
         ><el-button
@@ -1113,6 +1126,13 @@ onBeforeUnmount(() => {
   </template>
 </template>
 <style scoped>
+.suggestion-diff { margin-bottom: 14px; overflow-wrap: anywhere; }
+.diff-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 8px; margin-top: 6px; }
+.diff-pair > div { min-width: 0; padding: 10px; border-radius: 6px; background: #fff1f0; color: #892623; }
+.diff-pair > div + div { background: #eaf8ef; color: #185c38; }
+.diff-pair span { font-size: 12px; }
+.diff-pair pre { margin: 6px 0 0; max-height: 50vh; overflow: auto; white-space: pre-wrap; tab-size: 4; line-height: 1.5; }
+
 .resume-strip {
   flex: none;
   display: flex;
