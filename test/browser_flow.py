@@ -144,6 +144,7 @@ class StudentBrowserTests(BrowserTestCase):
         self.assertEqual(posted.value.status, 202)
         answer = code.replace("return 0", "return sum(items)")
         model_actions = [
+            ({"action": "search", "find": "browser_total"}, 5),
             ({"action": "edit", "file": source, "before": "return 0", "after": "return sum(items)"}, 5),
             ({"action": "test"}, 5),
             ({"action": "finish", "text": "请确认金额汇总的修改。"}, 5),
@@ -151,8 +152,13 @@ class StudentBrowserTests(BrowserTestCase):
         with self.app.app_context(), patch.object(model_client, "chat", side_effect=model_actions) as model:
             self.assertTrue(evaluation.work_once(posted.value.json()["data"]["job_id"]))
         self.assertIn("ImportError", model.call_args.args[0][-1]["content"])
+        page.get_by_role("button", name="展开处理记录").click()
+        expect(page.get_by_role("list", name="处理记录")).to_contain_text("已搜索项目")
         page.get_by_role("button", name="预览文件建议").click()
-        page.get_by_role("dialog").get_by_role("button", name="应用到 " + source).click()
+        dialog = page.get_by_role("dialog", name="确认应用 AI 建议")
+        expect(dialog.locator(".diff-pair pre").first).to_contain_text("return 0")
+        expect(dialog.locator(".diff-pair pre").last).to_contain_text("return sum(items)")
+        dialog.get_by_role("button", name="应用到 " + source).click()
 
         with page.expect_response(lambda r: r.url.endswith("/runs") and r.request.method == "POST") as check:
             page.get_by_role("button", name="检查项目").click()

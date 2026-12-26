@@ -60,6 +60,12 @@ python -m flask --app app serve
 
 在同一服务环境中运行 `python -m flask --app app backup` 生成在线快照。使用 `python -m backend.backups restore 快照路径 新数据库路径` 恢复到新文件，核对后再停服切换。数据库与备份含私密信息，须独立于源码保存。
 
+## 助手 Harness
+
+`backend/harness.py` 负责对话循环与上下文，`backend/agent_tools.py` 只操作授权文件的工作副本。建议按改动片段预览，确认后才写入编辑器。中断恢复复用已记录的模型回复和公开测试结果。
+
+预览复用 [dsh 的差异分块](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/fs/tool-fs/src/diff.ts)，上下文裁剪移植自 [recentMessages / cutMiddle](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/compaction/compaction-basic/src/recent-messages.ts)。无需安装 dsh CLI。[许可](source/public/DSH-LICENSE.txt)
+
 ## 运行测试
 
 ```sh

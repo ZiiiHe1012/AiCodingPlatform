@@ -27,8 +27,10 @@ class WorkspaceWindowTests(BrowserTestCase):
         self.assertGreater(dimensions[2], .85)
         link.click()
         self.assertEqual(len(page.context.pages), 2)
+        back = editor.get_by_role("button", name="返回题库")
+        expect(back).to_be_visible()
         with editor.expect_event("close"):
-            editor.get_by_role("button", name="返回题库").click()
+            back.evaluate("button => requestAnimationFrame(() => button.click())")
         expect(page.get_by_role("heading", name="探索题库")).to_be_visible()
 
     def test_blocked_window_uses_the_full_page_and_mobile_fits(self):

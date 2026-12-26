@@ -1900,14 +1900,6 @@ tbody tr:hover {
   background: #edf3fc;
   border-color: #e0eafa;
 }
-.code-preview {
-  background: #f6f9fd;
-  padding: 18px;
-  border-radius: 8px;
-  font-size: 14px;
-  max-height: 350px;
-  overflow: auto;
-}
 .work-notice {
   display: flex;
   gap: 10px;
