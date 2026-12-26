@@ -53,7 +53,7 @@ foreach ($sid in @($user, $system)) {
     $rule = [Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl',$inherit,'None','Allow')
     $acl.AddAccessRule($rule)
 }
-Set-Acl -LiteralPath $p -AclObject $acl
+$item.SetAccessControl($acl)
 """
     powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     try:
