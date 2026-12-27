@@ -1,4 +1,5 @@
 {
+  "version": "v1.2",
   "title": "Django · 管理后台关联筛选的排序优先级",
   "repository": "django/django",
   "entryFile": "django/contrib/admin/filters.py",

@@ -3,6 +3,7 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import { downloadProject } from "../project";
+import GradeEvidence from "../components/GradeEvidence.vue";
 import Icon from "../components/Icon.vue";
 import { state, userId } from "../store";
 import {
@@ -84,42 +85,25 @@ const radar = computed(() =>
 );
 async function refresh() {
   const item = selected.value;
-  if (!item || loading.has(item.id)) return;
-  if (
-    !platform?.live && isMock &&
-    ["QUEUED", "TESTING", "AI_SCORING"].includes(item.status)
-  ) {
-    const age = Date.now() - Date.parse(item.createdAt);
-    item.status =
-      age > 7000
-        ? "COMPLETED"
-        : age > 3500
-          ? "AI_SCORING"
-          : age > 1500
-            ? "TESTING"
-            : "QUEUED";
-    if (item.status === "COMPLETED")
-      item.scores = [90, 80, 80, 70, 60, 80];
-  } else if (platform?.live || !isMock) {
-    loading.add(item.id);
-    try {
-      if (platform?.live) {
-        const graded = await platform.report(item.id);
-        if (selected.value?.id !== item.id) return;
-        latestReport.value = graded;
-        if (graded.status !== item.status || graded.grade_version !== item.version ||
-            (graded.score !== null) !== Boolean(item.scores)) {
-          Object.assign(item, await api.submission(item.id));
-        }
-      } else {
+  if (!item || loading.has(item.id) || isMock) return;
+  loading.add(item.id);
+  try {
+    if (platform?.live) {
+      const graded = await platform.report(item.id);
+      if (selected.value?.id !== item.id) return;
+      latestReport.value = graded;
+      if (graded.status !== item.status || graded.grade_version !== item.version ||
+          (graded.score !== null) !== Boolean(item.scores)) {
         Object.assign(item, await api.submission(item.id));
       }
-      if (selected.value?.id === item.id) loadError.value = "";
-    } catch (e) {
-      if (selected.value?.id === item.id) loadError.value = (e as Error).message;
-    } finally {
-      loading.delete(item.id);
+    } else {
+      Object.assign(item, await api.submission(item.id));
     }
+    if (selected.value?.id === item.id) loadError.value = "";
+  } catch (e) {
+    if (selected.value?.id === item.id) loadError.value = (e as Error).message;
+  } finally {
+    loading.delete(item.id);
   }
 }
 async function review() {
@@ -261,7 +245,7 @@ onBeforeUnmount(() => {
               <text x="248" y="192" text-anchor="middle">代码质量</text>
               <text x="150" y="252" text-anchor="middle">工程设计</text>
               <text x="50" y="192" text-anchor="middle">验证与测试</text>
-              <text x="50" y="85" text-anchor="middle">AI 协作</text>
+              <text x="50" y="85" text-anchor="middle">分析与验证</text>
             </svg>
           </section>
           <section class="panel dimension-panel">
@@ -305,12 +289,12 @@ onBeforeUnmount(() => {
         />
         <h2>
           {{
-            !released ? "教师尚未公布本场成绩" : statusNames[selected.status]
+            isMock ? "演示模式不执行评分" : !released ? "教师尚未公布本场成绩" : statusNames[selected.status]
           }}
         </h2>
 
         <p v-if="released && report?.grading_note">{{ report.grading_note }}</p>
-        <div v-if="released && ['QUEUED','TESTING','AI_SCORING','ACCEPTED'].includes(selected.status)" class="pipeline">
+        <div v-if="!isMock && released && ['QUEUED','TESTING','AI_SCORING','ACCEPTED'].includes(selected.status)" class="pipeline">
           <span
             v-for="s in ['QUEUED', 'TESTING', 'AI_SCORING', 'COMPLETED']"
             :key="s"
@@ -335,77 +319,12 @@ onBeforeUnmount(() => {
           <span class="evidence-icon"><Icon :name="['D1', 'D2'].includes(dimension.id) ? 'shield' : 'sparkles'" /></span>
           <div style="min-width: 0; overflow-wrap: anywhere">
             <h3>{{ dimension.id }} · {{ dimensionNames[Number(dimension.id.slice(1)) - 1] }}</h3>
-            <div v-for="(entry, index) in dimension.evidence" :key="index">
-              <p>{{ entry.description }}</p>
-              <p v-if="entry.file"><code>{{ entry.file }}<template v-if="entry.line">:{{ entry.line }}</template></code></p>
-              <p v-if="entry.quote"><code>{{ entry.quote }}</code></p>
-            </div>
-            <p v-if="dimension.suggestion"><b>改进建议</b> {{ dimension.suggestion }}</p>
+            <GradeEvidence :dimension="dimension" />
           </div>
           <b>{{ dimension.score }} / 100</b>
         </div>
       </section>
       <template v-if="selected.scores && released">
-        <section v-if="!platform?.live && isMock" class="panel evidence-panel">
-          <div class="panel-heading">
-            <h2>评分依据与改进建议</h2>
-            <span class="tag gray">rubric-v1.0</span>
-          </div>
-          <div class="evidence-item">
-            <span class="evidence-icon"><Icon name="success" /></span>
-            <div>
-              <h3>需求达成 · 验收测试</h3>
-              <p>
-                {{ problem?.acceptance[0]?.scenario }}：{{
-                  problem?.acceptance[0]?.expected
-                }}
-              </p>
-
-              <span class="tag blue">测试结果证据</span>
-            </div>
-            <b>{{ selected.scores[0] }}</b>
-          </div>
-          <div class="evidence-item">
-            <span class="evidence-icon"><Icon name="shield" /></span>
-            <div>
-              <h3>健壮性与安全 · 回归测试</h3>
-              <p>
-                {{ problem?.acceptance[1]?.scenario }}：{{
-                  problem?.acceptance[1]?.expected
-                }}
-              </p>
-
-              <span class="tag blue">边界测试摘要</span>
-            </div>
-            <b>{{ selected.scores[1] }}</b>
-          </div>
-          <div
-            v-for="(d, i) in dimensionNames.slice(2)"
-            :key="d"
-            class="evidence-item"
-          >
-            <span class="evidence-icon gray-icon"
-              ><Icon name="sparkles"
-            /></span>
-            <div>
-              <h3>{{ d }} · AI 建议</h3>
-              <p>
-                {{
-                  [
-                    "将业务规则与界面或存储分开，检查接口兼容性和副作用。",
-                    "说明模块边界、状态一致性与失败处理的设计取舍。",
-                    "把验收场景转为回归测试，保留故障复现和复测证据。",
-                    "记录关键设计选择、AI 建议核验过程和已知限制。",
-                  ][i]
-                }}
-              </p>
-              <span class="tag gray">{{
-                i === 3 ? "验证说明" : problem?.entryFile
-              }}</span>
-            </div>
-            <b>{{ selected.scores[i + 2] }}</b>
-          </div>
-        </section>
         <section v-if="selected.adjustment" class="notice">
           <b
             >人工复核已调整 · 原始得分
@@ -423,7 +342,7 @@ onBeforeUnmount(() => {
             <p>
               题目 {{ problem?.version }}
               <template v-if="report"> · {{ report.scoring_version }}<template v-if="report.model"> · 模型 {{ report.model }}</template></template>
-              <template v-else-if="!platform?.live && isMock"> · 测试 test-v1 · 模型 course-coder-v1 · 提示模板 scoring-v1</template>
+              <template v-else-if="!platform?.live && isMock"> · 演示数据</template>
             </p>
             <details v-if="report?.provenance" class="tiny muted">
               <summary>查看评分追溯信息</summary>

@@ -82,7 +82,7 @@ def main():
         root = Path(tmp)
         if profile:
             imports = root / profile["imports"]
-            if req["action"] not in ("call", "command"):
+            if req["action"] not in ("call", "command", "verified"):
                 raise ValueError("原仓工程只支持公开命令和独立验收。")
             shutil.copytree(UPSTREAM / profile["checkout"], root, dirs_exist_ok=True)
             os.environ.update(PATH=str(BENCHMARK_BIN) + os.pathsep + os.environ["PATH"],
@@ -93,7 +93,7 @@ def main():
             target = (root / relative).resolve()
             if not target.is_relative_to(root) or target == root:
                 raise ValueError("工程文件路径无效")
-            if profile and relative not in profile["editable"] and (req["action"] == "call" or target.exists()):
+            if profile and relative not in profile["editable"] and (req["action"] != "command" or target.exists()):
                 # Student tests run in public checks only. Never replace the upstream tests.
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -110,6 +110,9 @@ def main():
                 if not target.exists():
                     target.symlink_to(dependency)
             os.environ["PATH"] = str(modules / ".bin") + os.pathsep + os.environ["PATH"]
+        if profile and req["action"] == "verified":
+            return subprocess.run([sys.executable, "/opt/codelab/verified.py"],
+                                  input=json.dumps(req["plan"]).encode()).returncode
         if req["action"] == "command":
             return subprocess.run(req["argv"], stdin=subprocess.DEVNULL).returncode
         if req["action"] == "preview":

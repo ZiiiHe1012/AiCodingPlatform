@@ -5,7 +5,7 @@ from unittest.mock import patch
 from playwright.sync_api import expect, sync_playwright
 from werkzeug.serving import make_server
 
-from backend import evaluation, model_client
+from backend import evaluation, grading, model_client
 from test.support import ApiTestCase
 
 
@@ -202,6 +202,51 @@ class StudentBrowserTests(BrowserTestCase):
         expect(page.get_by_text("此页面仅对教师和管理员开放。", exact=True)).to_be_visible()
         expect(page.get_by_role("button", name="保存辅助强度")).to_have_count(0)
 
+    def test_dashboard_does_not_reuse_an_earlier_score_for_a_pending_attempt(self):
+        data = {"problem_version_id": "E1002", "files": {"app/payments.py": "pass"}}
+        first = self.request(self.student_client, "POST", "/submissions", status=202,
+                             headers={"Idempotency-Key": "graded"}, data=data)
+        with self.app.app_context(), patch.object(evaluation, "_grade", return_value=("review", {}, "教师评阅")):
+            self.assertTrue(evaluation.work_once())
+        admin = self.login_builtin("builtin-admin")
+        self.request(admin, "POST", "/submissions/" + first["id"] + "/adjustments",
+                     data={"grade_version": 1, "dimensions": [0] * 6, "reason": "未实现支付回调。"})
+        self.request(self.student_client, "POST", "/submissions", status=202,
+                     headers={"Idempotency-Key": "pending"}, data=data)
+        self.login()
+        expect(self.page.locator(".personal-project-list a")).to_have_count(1)
+        expect(self.page.locator(".personal-project-score")).to_have_count(0)
+        expect(self.page.locator(".personal-overview dl div").filter(has_text="最高成绩").locator("dd")).to_have_text("0分")
+
+    def test_report_shows_criterion_scores_and_evidence_sources(self):
+        receipt = self.request(self.student_client, "POST", "/submissions", status=202,
+                               headers={"Idempotency-Key": "criterion-report"},
+                               data={"problem_version_id": "E1002", "files": {
+                                   "app/payments.py": "def total(items): return sum(items)",
+                                   "tests/test_total.py": "assert total([]) == 0"},
+                                   "explanation": "空列表应返回零，实测为零。"})
+        implementation = {"file": "app/payments.py", "quote": "return sum(items)"}
+        refs = {"D3": implementation, "D4": implementation,
+                "D5": {"file": "tests/test_total.py", "quote": "assert total([]) == 0"},
+                "D6": {"quote": "空列表应返回零"}}
+        rows = [{"id": dim, "suggestion": "补充重复回调场景。",
+                 "criteria": {key: {**refs[dim], "line": 1, "score": 50, "reason": rule["partial"]}
+                              for key, rule in criteria.items()}}
+                for dim, criteria in grading.CRITERIA.items()]
+        with (self.app.app_context(), patch.object(model_client, "configured", return_value=True),
+              patch.object(model_client, "model_name", return_value="test-grader"),
+              patch.object(grading, "sandbox", return_value={"code": 1, "output": ""}),
+              patch.object(model_client, "chat", return_value=({"dimensions": rows}, 100))):
+            self.assertTrue(evaluation.work_once())
+        self.login()
+        expect(self.page.get_by_role("link", name=self.username)).to_be_visible()
+        self.page.goto(self.origin + "/reports/" + receipt["id"])
+        for name, source in [("断言与回归", "tests/test_total.py:1"), ("验证证据", "验证说明:1")]:
+            summary = self.page.locator("summary").filter(has_text=name)
+            expect(summary).to_contain_text("50 分")
+            summary.click()
+            expect(self.page.locator("details[open] code").filter(has_text=source)).to_be_visible()
+
     def test_swe_catalog_submission_and_teacher_review(self):
         from backend.auth import BUILTIN_ACCOUNTS
         room = self.request(self.teacher, "POST", "/classes", status=201, data={"name": "工程研判"})
@@ -229,6 +274,10 @@ class StudentBrowserTests(BrowserTestCase):
         page.get_by_text("题目来源", exact=True).click()
         expect(page.get_by_role("link", name="下载完整原仓基线")).to_be_visible()
         expect(page.get_by_role("link", name="上游 PR")).to_have_count(0)
+        page.get_by_role("button", name="评分量规").click()
+        page.locator("summary").filter(has_text="断言与回归").click()
+        expect(page.get_by_text("100 分：断言核对关键结果与副作用，缺陷重现时会失败")).to_be_visible()
+        page.get_by_role("button", name="项目任务").click()
         with page.expect_response(lambda r: r.url.endswith("/submissions") and r.request.method == "POST") as denied:
             page.get_by_role("button", name="提交项目").click()
         self.assertEqual(denied.value.status, 422)

@@ -9,13 +9,14 @@ esac
 docker run --rm --pull=never --network=none --read-only --cap-drop=ALL \
     --security-opt=no-new-privileges --user=65534:65534 --pids-limit=128 \
     --cpus=1 --memory=128m --memory-swap=128m --cgroupns=private \
-    --entrypoint /bin/sh "${CODELAB_RUNNER_IMAGE:-codelab-runner:5}" -ec '
+    --entrypoint /bin/sh "${CODELAB_RUNNER_IMAGE:-codelab-runner:6}" -ec '
         set -- $(cat /sys/fs/cgroup/cpu.max)
         test "$1" = "$2"
         test "$1" != max
         test "$(cat /sys/fs/cgroup/memory.max)" = 134217728
         test "$(cat /sys/fs/cgroup/pids.max)" = 128
         test -r /opt/codelab/entry.py
+        test -r /opt/codelab/verified.py
         test -r /opt/codelab/preview.cjs
         test -r /opt/codelab/js/js-entry.mjs
         test -x /opt/codelab/benchmark/bin/python

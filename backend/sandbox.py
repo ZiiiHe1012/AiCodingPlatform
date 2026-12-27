@@ -7,7 +7,7 @@ from .capacity import slot
 from .curriculum import UPSTREAM_IDS
 from .student_runner import Interrupted, RunnerUnavailable, ServiceFault, TransientServiceFault, execute
 
-DEFAULT_RUNNER_IMAGE = "codelab-runner:5"
+DEFAULT_RUNNER_IMAGE = "codelab-runner:6"
 
 
 def task_payload(project, instruction, problem):

@@ -10,6 +10,7 @@ import {
 } from "vue";
 import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
+import RubricPanel from "../components/RubricPanel.vue";
 import EvidenceFields from "../components/EvidenceFields.vue";
 import Icon from "../components/Icon.vue";
 import { computeHunkDiffs } from "../components/suggestionDiff";
@@ -21,7 +22,7 @@ import { state, userId } from "../store";
 import StudentSandbox from "../components/StudentSandbox.vue";
 import { platform, type JobProgress, type WorkspaceInfo } from "../services/platform";
 import { api, isMock, ApiError, request } from "../services/api";
-import { aiStrengthLabels, dimensionNames, canUseAI, formatTime, validatePackagePath } from "../domain";
+import { aiStrengthLabels, canUseAI, formatTime, validatePackagePath } from "../domain";
 import { downloadProject, sameFiles, upgradeDraft } from "../project";
 import type { Draft, ProjectFiles } from "../types";
 const CodeEditor = defineAsyncComponent(
@@ -834,14 +835,7 @@ onBeforeUnmount(() => {
               <p>{{ a.expected }}</p>
             </article>
           </div>
-          <div v-else class="statement-body">
-            <h2>六维评分量规</h2>
-
-            <div v-for="(d, i) in dimensionNames" :key="d" class="rubric-row">
-              <span>D{{ i + 1 }} {{ d }}</span
-              ><b>{{ problem.weights[i] }}%</b>
-            </div>
-          </div>
+          <RubricPanel v-else :weights="problem.weights" :verified="problem.verifiedTests" />
         </section></template
       ><template #editor>
         <section class="work-code">

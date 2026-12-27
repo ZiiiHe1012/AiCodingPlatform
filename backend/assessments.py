@@ -54,6 +54,11 @@ def init_db(conn):
                      WHERE api_key_id IS NOT NULL""")
 
 
+@bp.get("/grading/rubric")
+def rubric():
+    return ok({"version": grading.RUBRIC_VERSION, "criteria": grading.CRITERIA, "levels": grading.LEVELS})
+
+
 def validate_required_evidence(problem, data):
     if problem.get("requiresHumanReview"):
         explanation = string(data.get("explanation", ""), "说明", 50000, True)
@@ -224,7 +229,7 @@ def report(sid):
         method = "objective"
     has_ai = len(ai_dims) == 4 and not manual
     note = job["error"] if allowed and not manual and job and job["state"] in ("review", "failed") else None
-    rubric = details.get("rubric_version", "rubric-1")
+    rubric = details.get("rubric_version") or submitted.get("provenance", {}).get("rubric_version", "rubric-1")
     exam_result = None
     if allowed and row["exam_id"] and row["kind"] == "final":
         exam = exams.exam_row(row["exam_id"])

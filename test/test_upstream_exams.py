@@ -90,11 +90,11 @@ class UpstreamExams(ApiTestCase):
                 self.assertEqual(seen["files"][seen["entryFile"]], problem["files"][seen["entryFile"]])
                 self.assertNotEqual(seen["files"][seen["entryFile"]], reference[seen["entryFile"]])
                 self.assertIn(seen["benchmark"]["baseCommit"], seen["source"])
-                self.assertTrue(grading.parse_private_tests(hidden))
+                self.assertTrue(json.loads(hidden["cases.json"]))
                 self.assertNotIn("reference_files", seen)
                 self.assertNotIn("private_tests", seen)
 
-    @skipUnless(os.getenv("CODELAB_VERIFY_UPSTREAM"), "Requires the v5 student and grading Docker images")
+    @skipUnless(os.getenv("CODELAB_VERIFY_UPSTREAM"), "Requires the student and v6 grading Docker images")
     def test_public_runs_and_independent_grading_before_and_after_repairs(self):
         student, _ = self.student("upstream_candidate")
         code = self.request(student, "POST", "/local-runner/pair", data={})["code"]
@@ -103,6 +103,7 @@ class UpstreamExams(ApiTestCase):
         auth = {"Authorization": "Runner " + connection["token"]}
         image = os.environ["CODELAB_STUDENT_IMAGE"]
         for problem, private, reference in curriculum.projects():
+            plan = grading.parse_private_tests(private, upstream=True)
             for repaired in (False, True):
                 with self.subTest(problem=problem["id"], repaired=repaired):
                     files = {**problem["files"], **(reference if repaired else {})}
@@ -131,6 +132,18 @@ class UpstreamExams(ApiTestCase):
                     with self.app.app_context():
                         stored = catalog.get_private_tests(problem["id"], problem["version"])
                         self.assertEqual(stored, private)
-                        dims = grading.objective_scores(files, problem, stored, lambda: None)
-                    self.assertEqual([d["id"] for d in dims], ["D1", "D2"])
-                    self.assertEqual(all(d["score"] == 100 for d in dims), repaired, dims)
+                        results = grading.verified_outcomes(files, problem, plan, lambda: None)
+                    if not repaired:
+                        original = results
+                        continue
+                    for group, names in results.items():
+                        for name, status in names.items():
+                            with self.subTest(group=group, test=name):
+                                previous = original[group][name]
+                                if previous == status == "S":
+                                    self.skipTest("测试依赖在原版与参考修复环境中均不可用")
+                                if group == "PASS_TO_PASS":
+                                    self.assertEqual(previous, "P")
+                                self.assertEqual(status, "P")
+                    rows = grading.transition_scores(original, results, problem["weights"])
+                    self.assertEqual([row["score"] for row in rows], [100, 100])

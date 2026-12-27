@@ -46,6 +46,7 @@ export interface Problem {
   source: string;
   requiresHumanReview?: boolean;
   codeLines?: number;
+  verifiedTests?: boolean;
   benchmark?: {
     repo: string; issue?: number; pullRequest: number; instanceId: string; baseCommit: string;
     difficulty: string; row: number; license: string;

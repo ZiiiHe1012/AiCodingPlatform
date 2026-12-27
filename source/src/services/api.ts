@@ -1,6 +1,5 @@
 import type { Envelope, Submission, Draft, Exam, ProjectFiles } from "../types";
 import { state, userId, audit } from "../store";
-import { gradeRows } from "./gradeStore";
 import { canUseAI } from "../domain";
 import { sameFiles } from "../project";
 import { signIn, registerAccount, type Profile } from "./accounts";
@@ -216,14 +215,6 @@ export const api = {
           idempotencyKey: "final-" + examId + "-" + pid,
         });
       }
-      gradeRows[examId] = gradeRows[examId] || [];
-      if (!gradeRows[examId].some((r) => r.id === userId()))
-        gradeRows[examId].push({
-          id: userId(),
-          name: state.name,
-          scores: null,
-          status: "待评分",
-        });
       if (exam.personal) exam.published = true;
     }
     audit("交卷回执", exam.receipt);

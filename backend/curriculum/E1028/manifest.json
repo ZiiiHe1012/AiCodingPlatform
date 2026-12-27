@@ -1,4 +1,5 @@
 {
+  "version": "v1.2",
   "title": "Django · 合并迁移中的复合约束变更",
   "repository": "django/django",
   "entryFile": "django/db/migrations/operations/models.py",

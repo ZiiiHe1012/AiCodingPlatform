@@ -1,40 +1,15 @@
 import type { Submission } from "./types";
-export interface PracticeEvent {
-  id: string;
-  userId: string;
-  problemId: string;
-  createdAt: string;
-}
 export function dayKey(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
-export const seedPractice: PracticeEvent[] = Array.from(
-  { length: 60 },
-  (_, i) => {
-    const date = new Date(2026, 8, 1 + i, 15);
-    if ((i * 7 + i * i) % 11 < 4) return [];
-    return Array.from({ length: 1 + ((i * 3) % 4) }, (_, j) => ({
-      id: `practice-${i}-${j}`,
-      userId: "u-student",
-      problemId: `E${1001 + ((i + j) % 12)}`,
-      createdAt: new Date(date.getTime() + j * 3600000).toISOString(),
-    }));
-  },
-).flat();
 export function dailyActivity(
-  events: PracticeEvent[],
   submissions: Submission[],
-  userId: string,
 ) {
   const days: Record<
     string,
     { id: string; problemId: string; submissionId?: string }[]
   > = {};
-  for (const event of events.filter((e) => e.userId === userId)) {
-    const key = dayKey(new Date(event.createdAt));
-    (days[key] ||= []).push({ id: event.id, problemId: event.problemId });
-  }
-  for (const submission of submissions.filter((s) => s.userId === userId)) {
+  for (const submission of submissions) {
     const key = dayKey(new Date(submission.createdAt));
     (days[key] ||= []).push({
       id: submission.id,

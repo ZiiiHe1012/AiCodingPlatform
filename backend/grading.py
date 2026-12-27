@@ -5,28 +5,63 @@ import re
 from . import model_client
 from .core import digest, obj
 from .curriculum import UPSTREAM_IDS
-from .sandbox import sandbox
+from .sandbox import ServiceFault, sandbox
 
-DIMENSIONS = ["需求达成", "健壮性与安全", "代码质量", "工程设计", "验证与测试", "分析与 AI 协作"]
+RUBRIC_VERSION = "engineering-v3"
 
-RUBRIC_VERSION = "engineering-v2"
-# Changing criteria or their weights requires a new rubric version.
+
+def criterion(name, weight, partial, full):
+    return {"name": name, "weight": weight, "partial": partial, "full": full}
+
+
 CRITERIA = {
-    "D3": {"clarity": ("命名清晰、关键意图可读", 50), "structure": ("职责清晰、易维护且避免重复逻辑", 50)},
-    "D4": {"design": ("模块职责、接口和失败处理符合任务需要", 60), "efficiency": ("算法、数据访问及资源使用适当", 40)},
-    "D5": {"coverage": ("测试覆盖正常、边界及失败情形", 60), "assertions": ("断言可发现缺陷并保护回归", 40)},
-    "D6": {"rationale": ("解释需求、方案取舍与已知限制", 50), "verification": ("以证据核验实现及采纳的建议", 50)},
+    "D3": {
+        "clarity": criterion("命名与意图", 30, "能辨认主要步骤，但需猜测值的含义", "名称、条件与返回值直接表达业务意图"),
+        "structure": criterion("控制流与职责", 40, "主路径可读，分支或状态变化分散", "职责集中，分支和状态变化可逐步追踪"),
+        "maintenance": criterion("维护成本", 30, "局部可改，但同一规则散落多处", "规则只定义一次，改动聚焦且无多余抽象"),
+    },
+    "D4": {
+        "interfaces": criterion("接口与边界", 40, "主调用可用，部分调用方需要了解内部细节", "接口符合题意，兼容已有调用方，依赖方向清晰"),
+        "state": criterion("状态与失败处理", 35, "处理了常见失败，仍有残留状态或副作用", "错误可追踪，失败不破坏数据，副作用范围明确"),
+        "efficiency": criterion("算法与资源", 25, "小样例可行，存在不必要的扫描或资源占用", "算法和资源生命周期适合题目规模，无多余开销"),
+    },
+    "D5": {
+        "behavior": criterion("核心场景", 30, "只覆盖单个常见输入", "关键需求有可重复的输入、操作与预期结果"),
+        "boundaries": criterion("边界与反例", 30, "尝试了异常输入，未触及主要风险", "反例针对具体失败机制，能区分正确和错误行为"),
+        "assertions": criterion("断言与回归", 40, "只检查返回状态或部分结果", "断言核对关键结果与副作用，缺陷重现时会失败"),
+    },
+    "D6": {
+        "diagnosis": criterion("独立诊断", 35, "描述了现象，未解释成因", "用具体输入或代码位置解释需求、成因和影响"),
+        "tradeoffs": criterion("方案取舍", 30, "说明做法，缺少选择依据", "结合约束比较方案，交代代价与局限"),
+        "verification": criterion("验证证据", 35, "有验证步骤，缺少实际观察", "列出可复查的输入、预期、实测结果及差异解释"),
+    },
 }
+LEVELS = {0: "未体现或与要求相反", 25: "有尝试，关键环节缺失", 50: "部分达成",
+          75: "主要要求达成，仍有具体缺口", 100: "充分达成"}
 MAX_CONTEXT_BYTES = 160000
 
 
-def parse_private_tests(mapping):
+GROUPS = {"D1": "FAIL_TO_PASS", "D2": "PASS_TO_PASS"}
+
+
+def parse_private_tests(mapping, *, upstream=False):
     if set(mapping) != {"cases.json"}:
         raise ValueError("隐藏验收须仅含 tests/hidden/cases.json。")
     try:
         cases = json.loads(mapping["cases.json"])
     except (ValueError, TypeError) as exc:
         raise ValueError("cases.json 不是有效的 JSON。") from exc
+    if upstream and isinstance(cases, dict):
+        if cases.get("runner") not in ("django", "pytest", "sympy"):
+            raise ValueError("原仓测试框架无效。")
+        for key in ("files", *GROUPS.values()):
+            values = cases.get(key)
+            if (not isinstance(values, list) or not values or not all(isinstance(v, str) and v for v in values)
+                    or len(set(values)) != len(values)):
+                raise ValueError(f"原仓 {key} 清单为空、重复或无效。")
+        if set(cases["FAIL_TO_PASS"]).intersection(cases["PASS_TO_PASS"]):
+            raise ValueError("F2P 和 P2P 清单重叠。")
+        return cases
     if not isinstance(cases, list) or not 2 <= len(cases) <= 24:
         raise ValueError("请配置 2 至 24 条隐藏验收。")
     result = []
@@ -171,18 +206,69 @@ def test_version(problem, private):
 
 
 def prompt_version():
-    return digest(obj([model_client.RUBRIC_PROMPT, CRITERIA]))
+    return digest(obj([model_client.RUBRIC_PROMPT, CRITERIA, LEVELS]))
+
+
+def verified_outcomes(project, problem, plan, checkpoint):
+    run = sandbox(project, {"action": "verified", "plan": plan}, problem, checkpoint)
+    if run["timed_out"]:
+        raise ServiceFault("原仓验收超时，未取得完整结果。")
+    if run["code"] != 0:
+        raise ServiceFault("原仓测试环境或用例收集失败。")
+    try:
+        report = json.loads(run["output"])
+    except ValueError as exc:
+        raise ServiceFault("原仓验收未返回有效结果。") from exc
+    outcomes = {}
+    for group in GROUPS.values():
+        codes = report.get(group) if isinstance(report, dict) else None
+        if not isinstance(codes, str) or len(codes) != len(plan[group]) or set(codes) - {"P", "F", "S"}:
+            raise ServiceFault(f"{group} 有未收集或异常的用例，不能按通过率计分。")
+        outcomes[group] = dict(zip(plan[group], codes))
+    return outcomes
+
+
+def transition_scores(before, after, weights):
+    counts = {"D1": [], "D2": []}
+    skipped = {"D1": 0, "D2": 0}
+    for dim, group in GROUPS.items():
+        for name, old in before[group].items():
+            new = after[group][name]
+            if old == new == "S":
+                skipped[dim] += 1
+                continue
+            if "S" in (old, new) or (dim == "D2" and old != "P"):
+                raise ServiceFault("原仓回归测试起始状态异常，或前后测试范围不一致。")
+            # Some official repairs already pass with the classroom's database or dependency versions.
+            counts["D2" if old == "P" else "D1"].append(new == "P")
+    rows = []
+    for i, (dim, group) in enumerate(GROUPS.items()):
+        passed, total = sum(counts[dim]), len(counts[dim])
+        if not total:
+            raise ServiceFault(f"{group} 没有可计分的用例。")
+        description = f"{group} 通过 {passed}/{total} 项。"
+        if skipped[dim]:
+            description += f"前后均跳过 {skipped[dim]} 项，未计入，需复核。"
+        rows.append({"id": dim, "weight": weights[i], "score": round(100 * passed / total, 2),
+                     "group": group, "passed": passed, "total": total, "skipped": skipped[dim],
+                     "evidence": [{"description": description}]})
+    return rows
 
 
 def objective_scores(project, problem, private, checkpoint):
-    cases = parse_private_tests(private) if private else builtin_cases(problem)
+    cases = (parse_private_tests(private, upstream=problem.get("id") in UPSTREAM_IDS)
+             if private else builtin_cases(problem))
+    if isinstance(cases, dict):
+        before = verified_outcomes(problem["files"], problem, cases, checkpoint)
+        after = verified_outcomes(project, problem, cases, checkpoint)
+        return transition_scores(before, after, problem["weights"])
     if not cases:
         return []
     passes = {"D1": [], "D2": []}
     for dim, probe, expected in cases:
         run = sandbox(project, probe, problem, checkpoint)
         success = False
-        if run["code"] == 0:
+        if run["code"] == 0 and not run.get("timed_out"):
             try:
                 actual = json.loads(run["output"].splitlines()[-1])
                 if probe["action"] == "payment" and len(actual) == len(expected):
@@ -196,84 +282,113 @@ def objective_scores(project, problem, private, checkpoint):
     result = []
     for i, (dim, results) in enumerate(passes.items()):
         count = sum(results)
-        result.append({"id": dim, "score": round(count * 100 / len(results)),
+        result.append({"id": dim, "score": round(count * 100 / len(results), 2),
                        "weight": problem["weights"][i],
-                       "evidence": [{"description": f"隐藏行为验收通过 {count}/{len(results)} 项。"}]})
+                       "evidence": [{"description": f"隐藏验收通过 {count}/{len(results)} 组，按组等权计分。"}]})
     return result
 
 
-def validate_rubric(answer, project, weights, *, require_criteria=False):
+def _evidence(dim, key, mark, sources):
+    reason = mark.get("reason")
+    if not isinstance(reason, str) or not reason.strip() or len(reason) > 1000:
+        raise ValueError(f"{dim}.{key} 需要具体给分理由。")
+    entry = {"criterion": key, "description": reason.strip()}
+    if mark["score"] == 0 and not any(k in mark for k in ("file", "line", "quote")):
+        return entry
+    path, line, quote = mark.get("file"), mark.get("line"), mark.get("quote")
+    if dim == "D6" and path is None:
+        entry["source"] = "explanation"
+    elif not isinstance(path, str):
+        raise ValueError(f"{dim}.{key} 缺少文件路径。")
+    else:
+        entry["file"] = path
+    lines = sources[dim].get(path, {})
+    if type(line) is not int or line not in lines:
+        raise ValueError(f"{dim}.{key} 请引用本项对应的作答行，未提供相应作答时应说明缺失。")
+    if not isinstance(quote, str) or not quote.strip() or len(quote) > 500 or quote.strip() not in lines[line]:
+        raise ValueError(f"{dim}.{key} 的引文须为对应行的原文片段。")
+    return {**entry, "line": line, "quote": quote.strip()}
+
+
+def validate_rubric(answer, sources, weights):
     rows = answer.get("dimensions") if isinstance(answer, dict) else None
-    if not isinstance(rows, list) or len(rows) != 4:
+    if not isinstance(rows, list) or len(rows) != len(CRITERIA):
         raise ValueError("模型评分缺少四个评审维度。")
     validated = []
+    citations = set()
     for i, row in enumerate(rows, 2):
-        if not isinstance(row, dict) or row.get("id") != f"D{i + 1}":
+        dim = f"D{i + 1}"
+        if not isinstance(row, dict) or row.get("id") != dim:
             raise ValueError("模型评分的维度无效。")
-        dim = row["id"]
-        result = {"id": dim, "weight": weights[i]}
-        if require_criteria:
-            marks = row.get("criteria")
-            rubric = CRITERIA[dim]
-            if not isinstance(marks, dict) or set(marks) != set(rubric):
-                raise ValueError(f"{dim} 需要判据 {', '.join(rubric)}。")
-            if any(type(v) not in (int, float) or v not in (0, 25, 50, 75, 100) for v in marks.values()):
-                raise ValueError(f"{dim} 判据分必须使用 0、25、50、75、100。")
-            result["criteria"] = [{"id": key, "name": name, "weight": weight, "score": marks[key]}
-                                  for key, (name, weight) in rubric.items()]
-            result["score"] = sum(marks[k] * weight for k, (_, weight) in rubric.items()) / 100
-            advice = row.get("suggestion")
-            if not isinstance(advice, str) or not advice.strip() or len(advice) > 1200:
-                raise ValueError(f"{dim} 需要一条针对作答的具体改进建议。")
-            result["suggestion"] = advice.strip()
-        else:
-            score = row.get("score")
-            if type(score) not in (int, float) or not 0 <= score <= 100:
-                raise ValueError("模型返回的分值无效。")
-            result["score"] = score
-        refs = row.get("evidence")
-        if not isinstance(refs, list) or not 1 <= len(refs) <= 8:
-            raise ValueError("模型未提供评分证据。")
-        evidence = []
-        for ref in refs:
-            if not isinstance(ref, dict):
-                raise ValueError("模型返回的证据无效。")
-            path, line = ref.get("file"), ref.get("line")
-            if not isinstance(path, str) or path not in project or type(line) is not int:
-                raise ValueError(f"{dim} 需要引用 files 中的真实文件和整数行号。")
-            lines = project[path].splitlines()
-            if not 1 <= line <= len(lines) or not lines[line-1].strip():
-                raise ValueError(f"{dim} 引用的行号未对应文件中的非空行。")
-            desc, quote = ref.get("description"), ref.get("quote")
-            if not isinstance(desc, str) or not desc.strip() or not isinstance(quote, str):
-                raise ValueError("模型返回的证据缺少说明或引文。")
-            if not quote.strip() or quote.strip() not in lines[line-1]:
-                raise ValueError(f"{dim} 的引文必须是所指行的原文，请核对行号并去除编号前缀。")
-            evidence.append({"file": path, "line": line, "quote": quote.strip()[:500], "description": desc.strip()[:1000]})
-        result["evidence"] = evidence
-        validated.append(result)
+        rubric = CRITERIA[dim]
+        marks = row.get("criteria")
+        if not isinstance(marks, dict) or marks.keys() != rubric.keys():
+            raise ValueError(f"{dim} 需要判据 {', '.join(rubric)}。")
+        advice = row.get("suggestion")
+        if not isinstance(advice, str) or not advice.strip() or len(advice) > 1200:
+            raise ValueError(f"{dim} 需要一条针对作答的具体改进建议。")
+        criteria, evidence = [], []
+        for key, rule in rubric.items():
+            mark = marks[key]
+            score = mark.get("score") if isinstance(mark, dict) else None
+            if type(score) not in (int, float) or score not in LEVELS:
+                raise ValueError(f"{dim}.{key} 判据分须为 {list(LEVELS)} 中的一档。")
+            entry = _evidence(dim, key, mark, sources)
+            if score:
+                citation = (entry.get("file"), entry["line"], entry["description"])
+                if citation in citations:
+                    raise ValueError(f"{dim}.{key} 复用了同一行的给分理由，请针对该判据解释。")
+                citations.add(citation)
+            evidence.append(entry)
+            criteria.append({"id": key, "name": rule["name"], "weight": rule["weight"], "score": score})
+        validated.append({"id": dim, "weight": weights[i], "criteria": criteria, "evidence": evidence,
+                          "score": sum(c["score"] * c["weight"] for c in criteria) / 100,
+                          "suggestion": advice.strip()})
     return validated
 
 
-def _changed_sections(initial, project, check):
-    """Include every changed line and nearby context, with coordinates in each file."""
+def _numbered(lines, indices, changed=()):
+    return "\n".join(f"{'+' if i + 1 in changed else ''}{i + 1} | {lines[i]}" for i in indices)
+
+
+def _test_file(path):
+    parts = path.casefold().split("/")
+    name = parts[-1].rsplit(".", 1)[0]
+    return (parts[0] in ("tests", "test") or "__tests__" in parts or name.startswith("test_")
+            or name.endswith(("_test", ".test", ".spec")))
+
+
+def _review_files(initial, project, upstream, check):
     before, after = {}, {}
+    implementation, tests, documents = {}, {}, {}
     for path in sorted(initial.keys() | project.keys()):
-        if initial.get(path) == project.get(path):
-            continue
         check()
+        if initial.get(path) == project.get(path):
+            if not upstream:
+                lines = project[path].splitlines()
+                after[path] = _numbered(lines, range(len(lines)))
+            continue
         left, right = initial.get(path, "").splitlines(), project.get(path, "").splitlines()
-        old, new = [], []
+        old, new, changed = [], [], {}
         for group in SequenceMatcher(None, left, right).get_grouped_opcodes(6):
-            _, a, _, b, _ = group[0]
-            _, _, end_a, _, end_b = group[-1]
-            old.extend(f"{i+1} | {left[i]}" for i in range(a, end_a))
-            new.extend(f"{i+1} | {right[i]}" for i in range(b, end_b))
+            for tag, a, b, c, d in group:
+                if upstream:
+                    old.extend(range(a, b))
+                    new.extend(range(c, d))
+                if tag != "equal":
+                    changed.update((i + 1, right[i]) for i in range(c, d) if right[i].strip())
         if path in initial:
-            before[path] = "\n".join(old)
+            before[path] = _numbered(left, old) if upstream else initial[path]
         if path in project:
-            after[path] = "\n".join(new)
-    return before, after
+            after[path] = _numbered(right, new if upstream else range(len(right)), changed)
+        if changed:
+            if path.casefold().endswith((".md", ".rst", ".txt")):
+                documents[path] = changed
+            elif _test_file(path):
+                tests[path] = changed
+            else:
+                implementation[path] = changed
+    return before, after, implementation, tests, documents
 
 
 def review_project(snapshot, objective, trace, check, frozen, request_key):
@@ -281,39 +396,30 @@ def review_project(snapshot, objective, trace, check, frozen, request_key):
     problem, project = snapshot["problemSnapshot"], snapshot["files"]
     initial = problem.get("files", {})
     upstream = problem.get("id") in UPSTREAM_IDS
-    if upstream:
-        prior, numbered = _changed_sections(initial, project, check)
-    else:
-        prior = {path: content for path, content in initial.items() if project.get(path) != content}
-        if sum(map(len, project.values())) + sum(map(len, prior.values())) > MAX_CONTEXT_BYTES:
+    if not upstream:
+        size = sum(len(text.encode()) for text in project.values())
+        size += sum(len(text.encode()) for path, text in initial.items() if project.get(path) != text)
+        if size > MAX_CONTEXT_BYTES:
             raise ValueError("提交快照超过模型评阅的上下文上限，需要人工评阅。")
-        numbered = {path: "\n".join(f"{n} | {line}" for n, line in enumerate(content.splitlines(), 1))
-                    for path, content in project.items()}
-    if not any(content.strip() for content in numbered.values()):
-        raise ValueError("提交快照缺少可引用的非空文件行，需要人工评阅。")
-    process = []
-    for item in trace:
-        event, detail = item["event"], item["detail"] or ""
-        if event in ("读取文件", "修改工作副本") and detail in project:
-            process.append({"event": event, "file": detail})
-        elif event in ("执行公开测试", "已完成", "运行错误"):
-            match = re.match(r"退出码 (-?\d+)\b", detail)
-            if match:
-                process.append({"event": event, "exit_code": int(match[1])})
+    prior, numbered, implementation, tests, documents = _review_files(initial, project, upstream, check)
+    explanation = snapshot.get("explanation", "").splitlines()
+    notes = {i: text for i, text in enumerate(explanation, 1) if text.strip()}
+    sources = {"D3": implementation, "D4": implementation, "D5": tests, "D6": {None: notes, **documents}}
+    if not any((implementation, tests, documents, notes)):
+        raise ValueError("没有可引用的作答改动或验证说明，需要人工评阅。")
     material = {
         "task": {k: problem[k] for k in ("id", "version", "title", "type", "stack", "description", "requirements",
                                          "acceptance", "constraints", "deliverables", "entryFile") if k in problem},
         "rubric_version": RUBRIC_VERSION,
-        "rubric": {dim: {k: {"description": label, "weight": weight} for k, (label, weight) in items.items()}
-                   for dim, items in CRITERIA.items()},
+        "rubric": CRITERIA, "levels": LEVELS, "test_files": list(tests), "documents": list(documents),
         "files": numbered, "baseline_for_changed_or_deleted_files": prior,
         "unchanged_files": sorted(k for k in project if k in initial and k not in prior),
-        "explanation": snapshot.get("explanation", ""),
+        "explanation": _numbered(explanation, range(len(explanation))),
         "measured_objective_scores": {row["id"]: row["score"] for row in objective if row["id"] in ("D1", "D2")},
-        "recorded_operations": process,
+        "recorded_operations": trace,
     }
     if upstream:
-        material["source_scope"] = "仅列出全部改动和相邻上下文，行号为各自文件实际行号。只引用files中展示的最终行。"
+        material["source_scope"] = "仅列出全部改动和相邻上下文，行号为各自文件实际行号。文件证据只引用展示的最终改动行。"
     content = obj(material)
     if len(content.encode("utf-8")) > MAX_CONTEXT_BYTES:
         raise ValueError("提交快照超过模型评阅的上下文上限，需要人工评阅。")
@@ -328,7 +434,7 @@ def review_project(snapshot, objective, trace, check, frozen, request_key):
             if isinstance(answer, dict) and answer.get("review") is True:
                 raise ValueError("模型请求人工评阅，现有证据不足以确定四项评分。")
             try:
-                return validate_rubric(answer, project, problem["weights"], require_criteria=True)
+                return validate_rubric(answer, sources, problem["weights"])
             except ValueError as exc:
                 error = str(exc)
         if attempt < 2:

@@ -1,4 +1,4 @@
-# v5 原仓运行环境
+# v6 原仓运行环境
 
 22个[SWE-bench Verified实例](https://huggingface.co/datasets/princeton-nlp/SWE-bench_Verified)使用固定提交和原始回归测试补丁。每个归档保留上游许可。Docker构建分别核验SHA256SUMS和verified.sha256，历史工程使用Python 3.9.25和锁定的依赖。其他工程沿用Python 3.12。
 
@@ -26,6 +26,8 @@
 | E1034 | [pytest-dev__pytest-6197](https://github.com/pytest-dev/pytest/tree/e856638ba086fcf5bebf1bebea32d5cf78de87b4) | MIT | `2a284c1057ed12f26d9573400eb0ece2351d54a0764017d4d0773ad0602e9519` | `ff4a1e755786cf5bd63efa0c860ae4c2be77a6ace6d1cdf33f11f2cab99d407f` |
 | E1035 | [sphinx-doc__sphinx-7590](https://github.com/sphinx-doc/sphinx/tree/2e506c5ab457cba743bb47eb5b8c8eb9dd51d23d) | BSD-2-Clause | `6396e7853ca44fbeda6dd5faffcda82ee327f86f6f4e7ad33acb5e7cf7920d7e` | `77ee427a569addb63364093290096af046dffd77fa65fcc6f60197db7021d8da` |
 | E1036 | [pydata__xarray-6992](https://github.com/pydata/xarray/tree/45c0a114e2b7b27b83c9618bc05b36afac82183c) | Apache-2.0 | `0f084f82da20e914b179eb79fce7959f85a541315e682e14dc6829f0be859232` | `41f0aead689f02738cecae41605836cb9e6aceb17e1e6c0e4b7ffa57191763a8` |
+
+各题 cases.json 中的 FAIL_TO_PASS 和 PASS_TO_PASS 来自表中对应实例的同名字段，逐项匹配官方标识。起始版已通过的用例按回归计，两次均跳过的用例不计分，转人工复核。Django 使用测试名或用例说明首行，SymPy 按官方函数名合并同名结果，其余按 pytest nodeid。公开验证只运行题目指定的范围。
 
 每份基线仅叠加对应实例的公开测试补丁。pytest的版本信息来自固定分发包。registry.json列出学生能编辑、会进入正式评分的原仓源码。公开验证另外加载学生测试，私有评分不会用学生文件替换原仓测试。
 

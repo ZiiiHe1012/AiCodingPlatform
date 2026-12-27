@@ -16,7 +16,7 @@ python -m pip install -r requirements.txt
 python -m flask --app app serve
 ```
 
-在本机打开 http://127.0.0.1:4173 。交付包已含前端构建结果。教师端的Docker用于正式评分和原仓题完整验证，在同一台机器上运行 `docker build -t codelab-runner:5 backend/runner`。已使用本项目Lima实例的Mac需先执行 `limactl start codelab-exam`，再在启动Flask的终端执行 `export DOCKER_HOST="unix://$HOME/.lima/codelab-exam/sock/docker.sock"`。使用Docker Desktop的电脑直接使用其Linux容器引擎。
+在本机打开 http://127.0.0.1:4173 。交付包已含前端构建结果。教师端的Docker用于正式评分和原仓题完整验证，在同一台机器上运行 `docker build -t codelab-runner:6 backend/runner`。已使用本项目Lima实例的Mac需先执行 `limactl start codelab-exam`，再在启动Flask的终端执行 `export DOCKER_HOST="unix://$HOME/.lima/codelab-exam/sock/docker.sock"`。使用Docker Desktop的电脑直接使用其Linux容器引擎。
 
 ### 从旧版服务端个人容器升级
 
@@ -48,9 +48,13 @@ python -m flask --app app serve
 
 完整源码包供课程团队使用，包含教师评分材料。考生通过答题网页获取公开项目和浏览器运行时。隐藏用例与评分参考保存在教师端。
 
+## 六维评分
+
+题目决定各维权重。一般题的 D1、D2 按各自验收组的通过比例计算。原仓题 v1.2 在独立环境分别运行起始版和提交版，D1 按修复率（F2P）、D2 按回归保持率（P2P）逐项计分。原版已通过的用例只计回归，两次均跳过的单列并转教师复核。D3 代码质量、D4 工程设计看实现改动，D5 看学生补写的测试，D6 看验证说明和项目文档。未使用 AI 不扣分。答题页「评分量规」可展开判据与档位，报告可查看得分对应的原文。
+
 ## 课堂服务器
 
-在Linux上将代码放入 `/opt/codelab`，由独立普通账号运行一个服务进程。该账号需有可写的数据和备份目录，使用支持cgroup v2资源限制的rootless Docker并构建上面的v5镜像。服务账号的用户级systemd需允许开机运行。
+在Linux上将代码放入 `/opt/codelab`，由独立普通账号运行一个服务进程。该账号需有可写的数据和备份目录，使用支持cgroup v2资源限制的rootless Docker并构建上面的v6镜像。服务账号的用户级systemd需允许开机运行。
 
 1. 用项目虚拟环境执行 `python -m pip install -r deploy/requirements.txt`。将 `deploy/codelab.env` 复制到服务账号的 `~/.config/codelab.env`，权限设为600。配置中的数据库路径用于初始化和运行，升级现有系统时沿用原数据库并先备份。
 2. 在同一终端执行 `set -a; . ~/.config/codelab.env; set +a`，再执行 `python -m flask --app app init-classroom`，分别设置管理员和教师密码。执行 `sh deploy/check-runner.sh` 检查镜像、CPU、进程和内存限制。
@@ -72,4 +76,4 @@ python -m flask --app app serve
 python -m unittest discover -s test -p "test_*.py"
 ```
 
-实跑22道原仓题的公开测试和教师端隐藏用例时，先构建上述v5镜像，再将 `CODELAB_VERIFY_UPSTREAM` 设为 `1`，并将 `CODELAB_STUDENT_IMAGE` 和 `CODELAB_RUNNER_IMAGE` 均设为本机已有的v5镜像名，运行 `python -m unittest -v test.test_upstream_exams test.test_full_check`。浏览器验收另需安装Google Chrome和Python包 `playwright`，在项目根目录运行 `python -m unittest -v test.browser_classroom test.browser_draft_restart test.browser_exam_quota test.browser_flow test.browser_python test.browser_workspace_window test.browser_windows`。JavaScript运行时的独立浏览器用例还需要Node.js，先在 `source` 下执行 `npm ci`，再回到项目根目录运行 `python -m unittest -v test.browser_javascript`。
+实跑22道原仓题的公开测试和教师端隐藏用例时，先构建上述v6镜像，再将 `CODELAB_VERIFY_UPSTREAM` 设为 `1`，并将 `CODELAB_STUDENT_IMAGE` 和 `CODELAB_RUNNER_IMAGE` 均设为本机已有的v6镜像名，运行 `python -m unittest -v test.test_upstream_exams test.test_full_check`。浏览器验收另需安装Google Chrome和Python包 `playwright`，在项目根目录运行 `python -m unittest -v test.browser_classroom test.browser_draft_restart test.browser_exam_quota test.browser_flow test.browser_python test.browser_workspace_window test.browser_windows`。JavaScript运行时的独立浏览器用例还需要Node.js，先在 `source` 下执行 `npm ci`，再回到项目根目录运行 `python -m unittest -v test.browser_javascript`。

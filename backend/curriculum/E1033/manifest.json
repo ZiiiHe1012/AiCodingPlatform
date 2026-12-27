@@ -1,4 +1,5 @@
 {
+  "version": "v1.2",
   "title": "pytest · 跨进程保留异常链与回溯",
   "repository": "pytest-dev/pytest",
   "entryFile": "src/_pytest/reports.py",

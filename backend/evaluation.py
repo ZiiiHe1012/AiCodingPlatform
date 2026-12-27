@@ -56,8 +56,8 @@ def init_db(conn):
           SELECT 1 FROM submissions s WHERE s.id=evaluation_jobs.submission_id AND s.status='COMPLETED'
           AND s.version>1)""")
     # A retry issued by a still-open v1 administrator window writes the old
-    # spelling directly. Protect a v2 job within that same SQLite transaction.
-    conn.execute(f"""CREATE TRIGGER IF NOT EXISTS preserve_grade_queue_v2
+    # spelling directly. Protect the grading job within that same SQLite transaction.
+    conn.execute(f"""CREATE TRIGGER IF NOT EXISTS preserve_grade_queue_v3
         AFTER UPDATE OF state ON evaluation_jobs
         WHEN NEW.kind='grade' AND NEW.state='queued' AND OLD.state IN ('failed','review')
           AND (json_extract(NEW.payload,'$.rubric_version')='{grading.RUBRIC_VERSION}'
@@ -614,12 +614,15 @@ def _grade(row, token, check):
         conn.commit()
         if not changed:
             raise Interrupted("评分任务已由其他工作进程接管。")
-        # Only actions recorded by the platform before submission can establish process evidence.
-        trace = [dict(r) for r in conn.execute("""SELECT e.at,e.event,e.detail FROM evaluation_events e
-                 JOIN evaluation_jobs j ON j.id=e.job_id WHERE j.user_id=? AND j.exam_id IS ?
-                 AND j.problem_id=? AND j.kind IN ('ai','run','full_check') AND e.at<=?
-                 ORDER BY e.id DESC LIMIT 30""",
-                 (row["user_id"], row["exam_id"], row["problem_id"], row["created"]))]
+        # A browser result or an earlier working copy cannot verify the submitted files.
+        trace = [dict(r) for r in conn.execute("""SELECT updated AS at, '完整验证' AS event,
+                 json_extract(result,'$.exit_code') AS exit_code FROM evaluation_jobs
+                 WHERE user_id=? AND exam_id IS ? AND problem_id=? AND kind='full_check'
+                   AND state IN ('done','code_error') AND updated<=?
+                   AND json_extract(payload,'$.problem.version')=? AND json_extract(payload,'$.files')=?
+                 ORDER BY updated DESC LIMIT 1""",
+                 (row["user_id"], row["exam_id"], row["problem_id"], row["created"],
+                  problem["version"], obj(snapshot["files"])))]
         frozen = snapshot.get("model")
         if not frozen and row["exam_id"]:
             cfg = conn.execute("SELECT config FROM exams WHERE id=?", (row["exam_id"],)).fetchone()
@@ -642,6 +645,9 @@ def _grade(row, token, check):
     elif not subjective:
         notes.append("尚未配置评分模型，请管理员在 AI 服务设置中配置后重评。")
     result["dimensions"] = objective + subjective
+    if any(d.get("skipped") for d in objective):
+        notes.append("原仓测试存在跳过项，请教师确认未覆盖的行为。")
+        return "review", result, " ".join(notes)
     if problem.get("requiresHumanReview") and sub["kind"] == "final":
         config = conn.execute("SELECT config FROM exams WHERE id=?", (row["exam_id"],)).fetchone()
         if config and not json.loads(config["config"])["personal"]:

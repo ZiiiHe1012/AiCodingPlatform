@@ -1,4 +1,5 @@
 {
+  "version": "v1.2",
   "title": "SymPy · 分块矩阵连乘中的零块维度",
   "repository": "sympy/sympy",
   "entryFile": "sympy/matrices/expressions/matexpr.py",

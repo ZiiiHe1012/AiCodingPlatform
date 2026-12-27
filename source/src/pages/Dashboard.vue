@@ -4,7 +4,6 @@ import { computed, ref } from "vue";
 import { state, userId } from "../store";
 import {
   dailyActivity,
-  seedPractice,
   currentStreak,
   dayKey,
 } from "../activity";
@@ -22,9 +21,11 @@ const nextExam = computed(() => state.exams.filter(e => !e.receipt && ["进行�
   .sort((a,b) => a.status === b.status ? a.start.localeCompare(b.start) : a.status === "进行中" ? -1 : 1)[0]);
 const latestDraft = computed(() => state.problems.filter(p => p.draftAt && !p.solved)
   .sort((a,b) => b.draftAt!.localeCompare(a.draftAt!))[0]);
-const activity = computed(() =>
-  dailyActivity(seedPractice, state.submissions, userId()),
+const submissions = computed(() =>
+  state.submissions.filter((s) => s.userId === userId()),
 );
+const practice = computed(() => submissions.value.filter(s => !s.examId));
+const activity = computed(() => dailyActivity(practice.value));
 const counts = computed(() =>
   Object.fromEntries(
     Object.entries(activity.value).map(([date, entries]) => [
@@ -32,9 +33,6 @@ const counts = computed(() =>
       entries.length,
     ]),
   ),
-);
-const submissions = computed(() =>
-  state.submissions.filter((s) => s.userId === userId()),
 );
 const completed = computed(
   () =>
@@ -74,10 +72,7 @@ const selectedEntries = computed(() =>
     .filter(Boolean),
 );
 const recent = computed(() => {
-  const entries = [
-    ...seedPractice.filter((e) => e.userId === userId()),
-    ...submissions.value.filter(s => !s.examId),
-  ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const entries = [...practice.value].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const used = new Set<string>();
   return entries
     .filter((e) => {
@@ -89,20 +84,12 @@ const recent = computed(() => {
     .map((e) => ({
       ...e,
       problem: state.problems.find((p) => p.id === e.problemId),
-      report: submissions.value.find(
-        (s) => s.problemId === e.problemId && s.scores,
-      ),
     }));
 });
-const bestScore = computed(() =>
-  submissions.value
-    .filter((s) => s.scores)
-    .reduce(
-      (best, s) =>
-        Math.max(best, weightedScore(s.scores!, s.problemSnapshot?.weights)),
-      0,
-    ),
-);
+const bestScore = computed(() => {
+  const scores = submissions.value.flatMap(s => s.scores ? [weightedScore(s.scores, s.problemSnapshot?.weights)] : []);
+  return scores.length ? Math.max(...scores).toFixed(0) : "—";
+});
 function selectYear(value: number) {
   year.value = value;
   selectedDay.value =
@@ -168,7 +155,7 @@ function selectYear(value: number) {
         继续练习<Icon name="diagonal" :size="16" />
       </a>
     </section>
-    <section v-if="submissions.length" class="panel contribution-panel">
+    <section v-if="practice.length" class="panel contribution-panel">
       <div class="panel-heading">
         <h2><Icon name="activity" :size="19" />练习日历</h2>
         <el-select
@@ -223,11 +210,11 @@ function selectYear(value: number) {
                 {{ formatTime(entry.createdAt) }}</span
               >
             </div>
-            <span v-if="entry.report?.scores" class="personal-project-score"
+            <span v-if="entry.scores" class="personal-project-score"
               >{{
                 weightedScore(
-                  entry.report.scores,
-                  entry.problem?.weights,
+                  entry.scores,
+                  entry.problemSnapshot?.weights,
                 ).toFixed(0)
               }}<small>分</small></span
             ><Icon name="right" :size="17"
@@ -258,7 +245,7 @@ function selectYear(value: number) {
           </div>
           <div>
             <dt><Icon name="trophy" :size="17" />最高成绩</dt>
-            <dd>{{ bestScore ? bestScore.toFixed(0) : "—" }}<span>分</span></dd>
+            <dd>{{ bestScore }}<span>分</span></dd>
           </div>
         </dl>
         <RouterLink to="/reports" class="text-link"

@@ -1,4 +1,5 @@
 {
+  "version": "v1.2",
   "title": "Django · 精简计数查询中的无用标注",
   "repository": "django/django",
   "entryFile": "django/db/models/sql/query.py",

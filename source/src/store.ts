@@ -167,15 +167,3 @@ export function audit(action: string, reason: string) {
           : state.name,
   });
 }
-export function resetDemo() {
-  localStorage.removeItem("codelab-demo-v1");
-  Object.keys(localStorage)
-    .filter(
-      (k) =>
-        k.startsWith("codelab-") &&
-        !["codelab-accounts-v1", "codelab-session-v1"].includes(k),
-    )
-    .forEach((k) => localStorage.removeItem(k));
-  location.href = "/";
-  location.reload();
-}

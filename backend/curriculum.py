@@ -42,6 +42,8 @@ def projects(root=ROOT):
                                     "请在验证说明中按独立诊断、方案取舍和验证证据三项写下自己的判断。"],
                        deliverables=["修复后的项目及自行新增的区分性回归测试", "独立诊断、方案取舍及修复前后的测试证据"])
         project.update(json.loads(manifest.read_text(encoding="utf-8")))
+        if project["id"] in UPSTREAM_IDS:
+            project["verifiedTests"] = True
         private = {"cases.json": (folder / "cases.json").read_text(encoding="utf-8")}
         yield project, private, _file_tree(folder / "reference")
 

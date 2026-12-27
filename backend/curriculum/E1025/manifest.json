@@ -1,4 +1,5 @@
 {
+  "version": "v1.2",
   "title": "Django · JSON数字键与数组下标的消歧",
   "repository": "django/django",
   "entryFile": "django/db/models/fields/json.py",
