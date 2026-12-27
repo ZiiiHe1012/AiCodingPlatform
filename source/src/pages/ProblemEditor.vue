@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from "../components/PageHeading.vue";
 import { ref, computed, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
@@ -156,19 +157,20 @@ async function save(action: "draft" | "precheck" | "publish") {
   <p v-if="!ready">正在读取题库…</p>
   <el-empty v-else-if="forbidden" description="该题目不存在或当前账户无权维护" />
   <template v-else>
-    <div class="page-heading">
+    <PageHeading scene="pencil" compact>
       <h1>{{ old ? "编辑工程任务" : "创建工程任务" }}</h1>
       <div class="button-row">
         <el-button @click="router.push('/banks')">取消</el-button
         ><el-button type="primary" :loading="busy" @click="save('draft')">保存草稿</el-button>
       </div>
-    </div>
+    </PageHeading>
     <section class="panel editor-form-panel" v-loading="busy">
       <div class="tab-row">
         <button
           v-for="t in ['任务与需求', '项目仓库', '验收与评分', '环境与发布']"
           :key="t"
           :class="{ active: tab === t }"
+          :aria-pressed="tab === t"
           @click="tab = t"
         >
           {{ t }}

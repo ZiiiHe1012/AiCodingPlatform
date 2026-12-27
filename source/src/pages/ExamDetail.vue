@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from "../components/PageHeading.vue";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
@@ -96,11 +97,13 @@ function enter() {
 <template>
   <el-empty v-if="!exam" description="考试不存在或无权访问" />
   <template v-else>
-    <RouterLink class="text-link back-link" to="/exams"><Icon name="back" :size="16" />考试中心</RouterLink>
-    <div class="page-heading">
-      <h1>{{ exam.title }}</h1>
+    <PageHeading scene="calendar" compact>
+      <div>
+        <RouterLink class="text-link" to="/exams"><Icon name="back" :size="16" />考试中心</RouterLink>
+        <h1>{{ exam.title }}</h1>
+      </div>
       <span class="tag" :class="started ? 'green' : 'blue'">{{ exam.receipt ? "已交卷" : exam.status }}</span>
-    </div>
+    </PageHeading>
     <div class="paper-layout">
       <section class="panel paper-info">
         <h2>{{ exam.className }}</h2>
@@ -155,15 +158,15 @@ function enter() {
         <el-button :loading="loading" @click="refresh()">刷新</el-button>
       </div>
       <div class="table-scroll">
-        <table>
+        <table class="stacked-table">
           <thead><tr><th>学生</th><th>状态</th><th>上次保存</th><th>交卷时间</th></tr></thead>
           <tbody><tr v-for="row in rows" :key="row.user_id">
             <td>{{ row.nickname }}</td>
-            <td><span class="tag" :class="row.submitted_at ? 'blue' : row.online ? 'green' : 'gray'">
+            <td data-label="状态"><span class="tag" :class="row.submitted_at ? 'blue' : row.online ? 'green' : 'gray'">
               {{ row.submitted_at ? "已交卷" : row.online ? "作答中" : row.saved_at ? "离线" : "未进入" }}
             </span></td>
-            <td>{{ row.saved_at ? formatTime(row.saved_at) : "—" }}</td>
-            <td>{{ row.submitted_at ? formatTime(row.submitted_at) : "—" }}</td>
+            <td data-label="上次保存">{{ row.saved_at ? formatTime(row.saved_at) : "—" }}</td>
+            <td data-label="交卷时间">{{ row.submitted_at ? formatTime(row.submitted_at) : "—" }}</td>
           </tr></tbody>
         </table>
         <el-empty v-if="!rows.length" description="暂无匹配的学生" />
@@ -173,8 +176,8 @@ function enter() {
 </template>
 
 <style scoped>
-.paper-layout { display:grid; grid-template-columns:minmax(0, 1.6fr) minmax(300px, 1fr); gap:20px; align-items:start; }
-.paper-info, .paper-list { padding:24px; overflow-wrap:anywhere; }
+.paper-layout { display:grid; grid-template-columns:minmax(0, 1.6fr) minmax(300px, 1fr); gap:clamp(26px,5vw,86px); align-items:start; }
+.paper-info, .paper-list { padding:6px 0; overflow-wrap:anywhere; }
 .paper-info .exam-time-row { font-size:14px; margin:12px 0; padding:0; flex-wrap:wrap; }
 dl { display:grid; grid-template-columns:6em minmax(0, 1fr); gap:13px; padding:20px 0; border-block:1px solid var(--line); }
 dt, .roster .panel-heading span { color:#61718c; }
@@ -184,12 +187,20 @@ dd { margin:0; }
 .actions .el-button + .el-button { margin-left:0; }
 .rule { line-height:1.8; margin-bottom:6px; }
 .paper-list h2 { margin-bottom:14px; }
+.paper-info h2, .paper-list h2 { font-size: 19px; color: var(--ink); }
+.question > span:first-child { font-weight:600; color:var(--blue); font-variant-numeric:tabular-nums; }
+.question > span:last-child { color:var(--ink); }
+.paper-info dl { gap:18px; line-height:1.65; }
+.paper-info dd { color:var(--ink); font-weight:500; }
+.actions .el-button { height:40px; }
+.roster { border-top:1px solid var(--line); padding-top:18px; }
+
 .question { display:flex; gap:14px; padding:14px 0; line-height:1.6; color:#63758f; border-top:1px solid var(--line); }
 .question b { flex:1; color:#233858; }
 .roster { margin-top:20px; }
 .roster h2 { margin-right:auto; }
 .roster .el-input { max-width:170px; }
-.roster table { min-width:540px; }
+
 @media(max-width:1000px) { .paper-layout { grid-template-columns:1fr; } }
-@media(max-width:580px) { .paper-info, .paper-list { padding:16px; } }
+@media(max-width:580px) { dl { grid-template-columns: 5em 1fr; } .question { flex-wrap:wrap; gap:8px; } }
 </style>

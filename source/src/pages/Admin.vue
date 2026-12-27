@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from "../components/PageHeading.vue";
 import { ref, computed, onMounted, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { useRouter } from "vue-router";
@@ -42,12 +43,11 @@ onMounted(loadUsers);
 watch(tab, t => { if (t === "操作审计") void loadAudits(); });
 </script>
 <template>
-  <div class="page-heading">
+  <PageHeading scene="shield" compact>
     <div>
       <h1>用户权限与内容审核</h1>
     </div>
-    <span class="tag blue"><Icon name="shield" :size="14" />管理员工作区</span>
-  </div>
+  </PageHeading>
   <section class="panel">
     <div class="panel-heading">
       <div class="tab-row flush">
@@ -55,6 +55,7 @@ watch(tab, t => { if (t === "操作审计") void loadAudits(); });
           v-for="t in ['用户管理', '内置题审核', '操作审计']"
           :key="t"
           :class="{ active: tab === t }"
+          :aria-pressed="tab === t"
           @click="tab = t"
         >
           {{ t }}
@@ -70,7 +71,7 @@ watch(tab, t => { if (t === "操作审计") void loadAudits(); });
     </div>
     <template v-if="tab === '用户管理'"
       ><div class="table-scroll">
-        <table>
+        <table class="stacked-table">
           <thead>
             <tr>
               <th>用户</th>
@@ -88,8 +89,8 @@ watch(tab, t => { if (t === "操作审计") void loadAudits(); });
                   >{{ u.name }}</span
                 >
               </td>
-              <td class="mono">{{ u.id }}</td>
-              <td>
+              <td data-label="用户编号" class="mono">{{ u.id }}</td>
+              <td data-label="当前角色">
                 <span
                   class="tag"
                   :class="
@@ -106,12 +107,12 @@ watch(tab, t => { if (t === "操作审计") void loadAudits(); });
                   }}</span
                 >
               </td>
-              <td>
+              <td data-label="账户状态">
                 <span class="tag" :class="u.enabled ? 'green' : 'gray'">{{
                   u.enabled ? "已启用" : "已禁用"
                 }}</span>
               </td>
-              <td>
+              <td data-label="操作">
                 <div class="button-row">
                   <button class="text-link" :disabled="u.id === 'builtin-teacher' || u.id === 'builtin-admin' || u.role === 'admin'" @click="change(u.id, 'role')">
                     {{ u.role === "teacher" ? "撤销教师" : "授予教师" }}</button
@@ -129,7 +130,7 @@ watch(tab, t => { if (t === "操作审计") void loadAudits(); });
         </table>
       </div> </template
     ><template v-if="tab === '内置题审核'"
-      ><table>
+      ><table class="stacked-table">
         <thead>
           <tr>
             <th>题目</th>
@@ -145,12 +146,12 @@ watch(tab, t => { if (t === "操作审计") void loadAudits(); });
             :key="p.id"
           >
             <td>{{ p.title }}</td>
-            <td>{{ p.version }}</td>
-            <td>{{ p.source }}</td>
-            <td>
+            <td data-label="版本">{{ p.version }}</td>
+            <td data-label="来源">{{ p.source }}</td>
+            <td data-label="状态">
               <span class="tag green">{{ p.status }}</span>
             </td>
-            <td>
+            <td data-label="操作">
               <button
                 class="text-link"
                 @click="router.push('/problem-edit/' + p.id)"
@@ -162,7 +163,7 @@ watch(tab, t => { if (t === "操作审计") void loadAudits(); });
         </tbody>
       </table></template
     ><template v-if="tab === '操作审计'"
-      ><table>
+      ><table class="stacked-table">
         <thead>
           <tr>
             <th>操作时间</th>
@@ -173,10 +174,10 @@ watch(tab, t => { if (t === "操作审计") void loadAudits(); });
         </thead>
         <tbody>
           <tr v-for="a in audits" :key="a.id">
-            <td>{{ formatTime(a.time) }}</td>
-            <td>{{ a.actor }}</td>
-            <td>{{ a.action }}</td>
-            <td>{{ a.reason }}</td>
+            <td data-label="操作时间">{{ formatTime(a.time) }}</td>
+            <td data-label="操作人">{{ a.actor }}</td>
+            <td data-label="动作">{{ a.action }}</td>
+            <td data-label="原因与变更记录">{{ a.reason }}</td>
           </tr>
         </tbody>
       </table>

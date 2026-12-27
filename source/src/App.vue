@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, onBeforeUnmount } from "vue";
+import { computed, ref, watch, onMounted, onBeforeUnmount } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import Icon from "./components/Icon.vue";
+import NavIcon from "./components/NavIcon.vue";
 import { state, applyAccount } from "./store";
 import { isMock } from "./services/api";
+import { loadingPage } from "./router";
 import { enterDemo } from "./services/accounts";
 import ProfileAvatar from "./components/ProfileAvatar.vue";
 import type { Role } from "./types";
@@ -15,7 +17,15 @@ const route = useRoute(),
   viewportWidth = ref(window.innerWidth),
   search = ref("");
 const drawerMode = computed(() => viewportWidth.value <= 760);
-const navigationVisible = computed(() => drawerMode.value ? mobileNavOpen.value : !sidebarCollapsed.value);
+const drawerOpen = computed(() => drawerMode.value && mobileNavOpen.value);
+const navigationVisible = computed(() => drawerMode.value ? drawerOpen.value : !sidebarCollapsed.value);
+const menuButton = ref<HTMLButtonElement>();
+const closeButton = ref<HTMLButtonElement>();
+watch(drawerMode, () => { mobileNavOpen.value = false; });
+watch(drawerOpen, open => {
+  const button = open ? closeButton : menuButton;
+  button.value?.focus({ preventScroll: true });
+}, { flush: "post" });
 function toggleNavigation() {
   if (drawerMode.value) mobileNavOpen.value = !mobileNavOpen.value;
   else {
@@ -28,8 +38,8 @@ const homeTitle = computed(() => state.role === "student" ? "个人主页" : "�
 const nav = computed(() => [
   {
     label: "工作空间",
+    management: false,
     items: [
-      { path: "/", text: homeTitle.value, icon: "dashboard" },
       { path: "/problems", text: "探索题库", icon: "book" },
       { path: "/exams", text: "考试中心", icon: "calendar" },
       { path: "/reports", text: "学习记录", icon: "chart" },
@@ -38,6 +48,7 @@ const nav = computed(() => [
   },
   {
     label: "我的资源",
+    management: false,
     items: [
       { path: "/classes", text: "我的班级", icon: "users" },
       { path: "/banks", text: "我的题库", icon: "folder" },
@@ -45,22 +56,23 @@ const nav = computed(() => [
       { path: "/developer", text: "开放 API", icon: "key" },
     ],
   },
+  ...(state.role === "student" ? [] : [{
+    label: "教学与平台管理",
+    management: true,
+    items: [
+      { path: "/exams/new", text: "组卷与发布", icon: "list" },
+      { path: "/monitor", text: "运行监控", icon: "activity" },
+      { path: "/grades", text: "成绩与复核", icon: "graduation" },
+      ...(state.role === "admin" ? [{ path: "/admin", text: "用户与权限", icon: "shield" }] : []),
+    ],
+  }]),
 ]);
-const management = computed(() =>
-  state.role === "student"
-    ? []
-    : [
-        { path: "/exams/new", text: "组卷与发布", icon: "list" },
-        { path: "/monitor", text: "运行监控", icon: "activity" },
-        { path: "/grades", text: "成绩与复核", icon: "graduation" },
-        ...(state.role === "admin"
-          ? [
-              { path: "/admin", text: "用户与权限", icon: "shield" },
-
-            ]
-          : []),
-      ],
-);
+const navPath = computed(() => {
+  if (route.path.startsWith("/reports/")) return "/reports";
+  if (route.path.startsWith("/exams/") && route.path !== "/exams/new") return "/exams";
+  if (route.path.startsWith("/problem-edit")) return "/banks";
+  return route.path;
+});
 const roleName = computed(
   () => ({ student: "学生", teacher: "教师", admin: "管理员" })[state.role],
 );
@@ -86,6 +98,7 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
+  <div v-if="loadingPage" class="route-progress" role="progressbar" aria-label="正在加载页面" />
   <div v-if="route.path === '/login'" class="login-shell"><RouterView /></div>
   <main v-else-if="route.path.startsWith('/workspace/')" class="answer-window">
     <RouterView :key="route.fullPath" />
@@ -94,66 +107,83 @@ onBeforeUnmount(() => {
     v-else
     class="app-shell"
     :class="{
-      'sidebar-open': drawerMode && mobileNavOpen,
+      'sidebar-open': drawerOpen,
       'sidebar-collapsed': !drawerMode && sidebarCollapsed,
     }"
   >
-    <div v-if="drawerMode && mobileNavOpen" class="nav-backdrop" @click="mobileNavOpen = false" />
-    <aside id="primary-navigation" class="sidebar" :inert="!navigationVisible" :aria-hidden="!navigationVisible">
-      <RouterLink to="/" class="brand" @click="mobileNavOpen = false"
-        ><span class="brand-mark"><Icon name="code" :size="23" /></span
-        ><span>CodeLab</span><span class="brand-dot"
-      /></RouterLink>
-      <nav>
-        <div v-for="group in nav.filter(g => g.items.length)" :key="group.label" class="nav-group">
-          <span class="nav-label">{{ group.label }}</span
-          ><RouterLink
+    <Transition name="scrim">
+      <div v-if="drawerOpen" class="nav-backdrop" @click="mobileNavOpen = false" />
+    </Transition>
+    <aside
+      id="primary-navigation"
+      class="sidebar"
+      :class="{ 'has-management': state.role !== 'student' }"
+      :inert="!navigationVisible"
+      :aria-hidden="!navigationVisible"
+      @keydown.esc="mobileNavOpen = false"
+    >
+      <div class="sidebar-heading">
+        <RouterLink to="/" class="brand" @click="mobileNavOpen = false">
+          <img class="brand-mark" src="/codelab.svg" alt="" />CodeLab
+        </RouterLink>
+        <button
+          v-if="drawerMode"
+          ref="closeButton"
+          class="icon-btn"
+          aria-label="关闭导航"
+          @click="mobileNavOpen = false"
+        >
+          <Icon name="close" :size="20" />
+        </button>
+      </div>
+      <nav aria-label="主导航">
+        <RouterLink to="/" class="nav-home" exact-active-class="selected" @click="mobileNavOpen = false">
+          <NavIcon name="home" />
+          <span>{{ homeTitle }}</span>
+          <Icon name="right" :size="16" />
+        </RouterLink>
+        <div v-for="group in nav" :key="group.label" class="nav-group">
+          <span class="nav-label">{{ group.label }}</span>
+          <RouterLink
             v-for="item in group.items"
             :key="item.path"
             :to="item.path"
             class="nav-link"
-            :class="{
-              selected:
-                route.path === item.path ||
-                (item.path === '/reports' &&
-                  route.path.startsWith('/reports/')),
-            }"
             @click="mobileNavOpen = false"
-            ><Icon :name="item.icon" /><span>{{ item.text }}</span
-            ></RouterLink
+            :class="{ selected: navPath === item.path }"
+            :aria-current="navPath === item.path ? 'page' : undefined"
           >
-        </div>
-        <div v-if="management.length" class="nav-group">
-          <span class="nav-label">教学与平台管理</span
-          ><RouterLink
-            v-for="item in management"
-            :key="item.path"
-            :to="item.path"
-            class="nav-link"
-            :class="{ selected: route.path === item.path }"
-            @click="mobileNavOpen = false"
-            ><Icon :name="item.icon" /><span>{{ item.text }}</span></RouterLink
-          >
-          <a href="/settings/ai" class="nav-link"><Icon name="settings" /><span>AI 服务设置</span></a>
+            <NavIcon :name="item.icon" />
+            <span>{{ item.text }}</span>
+          </RouterLink>
+          <a v-if="group.management" href="/settings/ai" class="nav-link" @click="mobileNavOpen = false">
+            <NavIcon name="ai" />
+            <span>AI 服务设置</span>
+          </a>
         </div>
       </nav>
       <div class="sidebar-bottom">
-        <RouterLink to="/settings" class="profile-link" @click="mobileNavOpen = false"
-          ><ProfileAvatar
-            :name="displayName"
-            :color="state.profile?.avatar"
-            :size="34" />
-          ><span
-            ><b>{{ displayName }}</b
-            ><small>{{ roleName }}</small></span
-          ><Icon name="settings" :size="18"
-        /></RouterLink>
+        <RouterLink
+          to="/settings"
+          class="profile-link"
+          exact-active-class="selected"
+          title="个人设置"
+          @click="mobileNavOpen = false"
+        >
+          <ProfileAvatar :name="displayName" :color="state.profile?.avatar" :size="34" />
+          <span>
+            <b>{{ displayName }}</b>
+            <small>{{ roleName }}</small>
+          </span>
+          <Icon name="settings" :size="18" />
+        </RouterLink>
       </div>
     </aside>
-    <div class="main-shell">
+    <div class="main-shell" :inert="drawerOpen">
       <header class="topbar">
         <div class="breadcrumb">
           <button
+            ref="menuButton"
             class="icon-btn sidebar-toggle"
             :aria-label="navigationVisible ? '收起左侧导航' : '展开左侧导航'"
             :title="navigationVisible ? '收起左侧导航' : '展开左侧导航'"
@@ -161,7 +191,7 @@ onBeforeUnmount(() => {
             aria-controls="primary-navigation"
             @click="toggleNavigation"
           >
-            <Icon :name="navigationVisible ? 'sidebar-close' : 'sidebar-open'" /></button
+            <Icon :name="drawerMode ? 'menu' : navigationVisible ? 'sidebar-close' : 'sidebar-open'" /></button
           ><span>工作空间</span><Icon name="right" :size="14" /><b>{{
             route.name === "dashboard" ? homeTitle : route.meta.title
           }}</b>
@@ -193,8 +223,8 @@ onBeforeUnmount(() => {
           /></RouterLink>
         </div>
       </header>
-      <main class="page-main">
-        <RouterView :key="route.fullPath" />
+      <main :key="route.fullPath" class="page-main">
+        <RouterView />
       </main>
     </div>
   </div>

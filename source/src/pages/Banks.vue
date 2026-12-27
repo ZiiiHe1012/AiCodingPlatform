@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from "../components/PageHeading.vue";
 import { openWorkspaceWindow } from "../workspaceWindow";
 import { ref, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
@@ -7,6 +8,7 @@ import { state } from "../store";
 import { baseURL, request } from "../services/api";
 import { allPages, showError } from "../services/management";
 import { canManageBank, issueText, type Bank, type BankProblem, type CheckResult } from "../services/banks";
+import NavIcon from "../components/NavIcon.vue";
 import Icon from "../components/Icon.vue";
 
 const router = useRouter();
@@ -89,7 +91,7 @@ async function down(p: BankProblem) {
 }
 </script>
 <template>
-  <div class="page-heading">
+  <PageHeading scene="folder">
     <div>
       <h1>题库管理</h1>
     </div>
@@ -108,10 +110,10 @@ async function down(p: BankProblem) {
         @change="importFile"
       />
     </div>
-  </div>
-  <div class="library-overview">
-    <div v-for="b in banks.filter(b => b.id !== 'builtin')" :key="b.id" class="panel library-card">
-      <span class="icon-tile large"><Icon name="folder" :size="24" /></span>
+  </PageHeading>
+  <div class="bank-summary">
+    <div v-for="b in banks.filter(b => b.id !== 'builtin')" :key="b.id" class="bank-folder">
+      <NavIcon name="folder" />
       <div>
         <h3>{{ b.name }}</h3>
         <p>
@@ -119,11 +121,9 @@ async function down(p: BankProblem) {
           {{ b.visibility === "class" ? "班级共享" : "仅自己" }}
         </p>
       </div>
-      <Icon name="lock" :size="16" />
     </div>
-    <button class="library-create" @click="router.push('/mock')">
-      <Icon name="code" :size="23" /><b>创建个人模拟</b
-      ><span>从自己的题库开始一次挑战 →</span>
+    <button class="text-link" @click="router.push('/mock')">
+      <Icon name="code" />创建个人模拟<Icon name="arrow" :size="15" />
     </button>
   </div>
   <section class="panel">
@@ -133,6 +133,7 @@ async function down(p: BankProblem) {
           v-for="t in ['个人题库', '授权班级题库', '内置题库']"
           :key="t"
           :class="{ active: tab === t }"
+          :aria-pressed="tab === t"
           @click="tab = t"
         >
           {{ t }}
@@ -147,7 +148,7 @@ async function down(p: BankProblem) {
       ></el-input>
     </div>
     <div class="table-scroll">
-      <table>
+      <table v-if="list.length" class="stacked-table">
         <thead>
           <tr>
             <th>题目名称</th>
@@ -164,9 +165,9 @@ async function down(p: BankProblem) {
               <b>{{ p.title }}</b
               ><small class="table-sub">{{ p.id }} · {{ p.bank }} · {{ p.tags.join(" / ") }}</small>
             </td>
-            <td>{{ p.type }}</td>
-            <td class="mono">{{ p.version }}</td>
-            <td>
+            <td data-label="题型">{{ p.type }}</td>
+            <td data-label="版本" class="mono">{{ p.version }}</td>
+            <td data-label="可见范围">
               <span class="status-label"
                 ><Icon
                   :name="p.bank_id === 'builtin' ? 'book' : 'lock'"
@@ -174,7 +175,7 @@ async function down(p: BankProblem) {
                 />{{ visibility(p) === "public" ? "公开题面" : visibility(p) === "class" ? "班级共享" : "仅自己" }}</span
               >
             </td>
-            <td>
+            <td data-label="状态">
               <span
                 class="tag"
                 :class="
@@ -187,7 +188,7 @@ async function down(p: BankProblem) {
                 >{{ p.status }}</span
               >
             </td>
-            <td>
+            <td data-label="操作">
               <div class="button-row">
                 <button class="text-link" @click="exportPackage(p)">
                   {{ canEdit(p) ? "导出完整题包" : "导出公开题面" }}
@@ -221,10 +222,10 @@ async function down(p: BankProblem) {
       </table>
       <el-empty
         v-if="!list.length"
-        description="还没有题目，创建或导入你的第一道题"
+        :description="query ? '没有匹配的题目' : tab === '个人题库' ? '还没有题目，创建或导入你的第一道题' : '当前题库暂无题目'"
       />
     </div>
-    <div class="table-footer">
+    <div v-if="list.length" class="table-footer">
       <span>共 {{ list.length }} 道题目</span>
     </div>
   </section>
@@ -249,3 +250,20 @@ async function down(p: BankProblem) {
     <template #footer><el-button :disabled="busy" @click="dialog = false">取消</el-button><el-button type="primary" :disabled="!result?.valid || busy" @click="confirmImport">确认导入</el-button></template>
   </el-dialog>
 </template>
+
+<style scoped>
+.bank-summary, .bank-folder { display: flex; gap: 12px; align-items: center; }
+.bank-summary {
+  flex-wrap: wrap;
+  gap: 18px 38px;
+  padding-bottom: 22px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.bank-folder { min-width: 0; overflow-wrap: anywhere; }
+.bank-folder .nav-symbol { width: 35px; height: 35px; flex: none; }
+.bank-folder h3 { color: var(--ink); font-size: 15px; margin: 0; }
+.bank-folder p { color: var(--secondary); font-size: 13px; margin: 0; }
+.bank-folder ~ .text-link { margin-left: auto; }
+.bank-summary .text-link { font-size: 14px; min-height: 34px; }
+</style>

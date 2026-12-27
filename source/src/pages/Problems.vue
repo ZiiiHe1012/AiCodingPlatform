@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from "../components/PageHeading.vue";
 import { openWorkspaceWindow, workspacePath } from "../workspaceWindow";
 import { ref, computed, watch } from "vue";
 import { useRouter, useRoute } from "vue-router";
@@ -55,15 +56,15 @@ function clear() {
 }
 </script>
 <template>
-  <div class="page-heading">
+  <PageHeading scene="book">
     <div>
       <h1>探索题库</h1>
     </div>
     <el-button @click="router.push('/banks')"
       ><Icon name="folder" :size="16" />管理我的题库</el-button
     >
-  </div>
-  <div v-if="repositories.length" class="problem-type-grid">
+  </PageHeading>
+  <div v-if="repositories.length" class="repo-shortcuts">
     <button
       v-for="(t, i) in repositories"
       :key="t"
@@ -71,7 +72,7 @@ function clear() {
       :aria-pressed="stack === t"
       @click="stack = stack === t ? '' : t"
     >
-      <span class="icon-tile"
+      <span class="repo-symbol"
         ><Icon :name="['list', 'code', 'settings', 'book', 'chart'][i] || 'code'" :size="21"
       /></span>
       <div>
@@ -80,10 +81,9 @@ function clear() {
           >{{ published.filter(p => p.stack === t).length }}道题目</small
         >
       </div>
-      <Icon name="diagonal" :size="16" />
     </button>
   </div>
-  <section class="panel filter-panel">
+  <section class="panel filter-panel catalog-filters">
     <div class="filter-row">
       <el-input
         v-model="query"
@@ -132,7 +132,7 @@ function clear() {
     <section class="panel problem-list">
       <div class="panel-heading">
         <h2>
-          全部题目 <span class="count-badge">{{ filtered.length }}</span>
+          {{ filtered.length < published.length ? "筛选结果" : "全部题目" }} <span class="count-badge">{{ filtered.length }}</span>
         </h2>
       </div>
       <div class="table-scroll">
@@ -162,7 +162,7 @@ function clear() {
                 <div class="table-sub">
                   {{ p.id }}<template v-if="p.codeLines"> · {{ p.codeLines.toLocaleString() }}行源码</template>
                   <button v-for="label in p.codeLines ? p.tags.slice(-2) : p.tags" :key="label" class="catalog-tag"
-                    :aria-label="'筛选标签 ' + label" @click.stop="tag = label">{{ label }}</button>
+                    :aria-label="'筛选标签 ' + label" :class="{ active: tag === label }" @click.stop="tag = label">{{ label }}</button>
                 </div>
               </td>
               <td>
@@ -182,9 +182,9 @@ function clear() {
               <td>
                 <span
                   class="status-label"
-                  :class="p.solved ? 'positive' : 'muted'"
+                  :class="p.solved ? 'positive' : completion(p) === '进行中' ? 'in-progress' : 'muted'"
                   ><Icon
-                    :name="p.solved ? 'success' : 'circle'"
+                    :name="p.solved ? 'success' : completion(p) === '进行中' ? 'clock' : 'circle'"
                     :size="14"
                   />{{ completion(p) }}</span
                 >
@@ -212,6 +212,107 @@ function clear() {
 </template>
 
 <style scoped>
-.catalog-tag { margin: 2px 0 2px 6px; padding: 1px 5px; border: 1px solid currentColor; border-radius: 4px; background: transparent; color: inherit; font-size: inherit; cursor: pointer; }
-.catalog-tag:hover, .catalog-tag:focus-visible { color: var(--primary, #445bb5); }
+.repo-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(122px, 1fr));
+  gap: 10px;
+  margin-bottom: 23px;
+}
+.repo-shortcuts button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ink);
+  padding: 6px 4px 12px;
+  text-align: left;
+  font-size: 15px;
+  border: 0;
+  background: transparent;
+  position: relative;
+}
+.repo-shortcuts button::after {
+  position: absolute;
+  content: "";
+  inset: auto 12% 0 0;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--blue);
+  transform: scaleX(0);
+  transition: transform .2s;
+}
+.repo-shortcuts button.active::after { transform: scaleX(1); }
+.repo-shortcuts button:is(:hover, .active) { color: var(--blue); }
+.repo-shortcuts small { display: block; margin-top: 4px; font-size: 12px; color: var(--secondary); }
+.repo-symbol {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  color: var(--blue);
+  background: #e7f0ff;
+  transition: transform .2s;
+}
+.repo-shortcuts button:hover .repo-symbol { transform: translateY(-3px); }
+.repo-shortcuts button:nth-child(2) .repo-symbol { background: #f1edff; color: #7751ce; }
+.repo-shortcuts button:nth-child(3) .repo-symbol { background: #def8ef; color: #147960; }
+.repo-shortcuts button:nth-child(4) .repo-symbol { background: #fff1e1; color: #b25c10; }
+.repo-shortcuts button:nth-child(5) .repo-symbol { background: #e4f5ff; color: #1770a2; }
+@media (max-width: 980px) {
+  .repo-shortcuts { grid-template-columns: repeat(5, minmax(0,1fr)); gap: 4px; margin-bottom: 16px; }
+  .repo-shortcuts button { flex-direction: column; text-align: center; font-size: clamp(11px, 3.3vw, 14px); padding: 0 0 8px; gap: 6px; }
+  .repo-shortcuts button::after { right: 0; }
+  .repo-shortcuts small { font-size: 11px; margin-top: 2px; }
+  .repo-symbol { width: 35px; height: 35px; border-radius: 11px; }
+}
+.catalog-filters { container-type: inline-size; }
+.catalog-filters .el-select { width: clamp(106px, 12cqw, 152px); }
+@container (max-width: 890px) {
+  .catalog-filters .filter-row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .catalog-filters .search-input { grid-column: span 2; max-width: none; }
+  .catalog-filters .el-select { width: 100%; min-width: 0; }
+}
+@container (max-width: 485px) {
+  .catalog-filters .filter-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+}
+.problem-list .table-title { font-size: 14px; color: #243854; }
+.problem-list .table-sub { font-size: 12px; color: var(--muted); }
+.clickable-row { transition: background-color .15s; }
+.clickable-row:hover, .clickable-row:focus-within { background: #f5f8ff; }
+.clickable-row:hover .table-title, .in-progress { color: var(--blue); }
+.catalog-tag {
+  margin: 2px 0 2px 6px;
+  padding: 2px 7px;
+  border: none;
+  border-radius: 5px;
+  background: #f1f4fa;
+  color: #536680;
+  font-size: inherit;
+}
+.catalog-tag:hover, .catalog-tag:focus-visible, .catalog-tag.active {
+  color: var(--blue);
+  background: #e3ecff;
+}
+@media (max-width: 760px) {
+  .catalog-filters { margin-bottom: 16px; }
+  .problem-list table, .problem-list tbody { display: block; min-width: 0; }
+  .problem-list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .problem-list .clickable-row {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 14px 0;
+    border-top: 1px solid var(--line);
+  }
+  .problem-list .clickable-row td { display: block; padding: 0; border: none; }
+  .problem-list .clickable-row td:first-child { grid-column: 1 / -1; }
+  .problem-list .clickable-row .table-title { font-size: 15px; }
+  .problem-list .table-sub { line-height: 1.7; }
+  .catalog-tag { padding: 3px 5px; }
+  .table-footer { padding: 10px; flex-wrap: wrap; }
+}
 </style>

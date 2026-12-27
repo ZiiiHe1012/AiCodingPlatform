@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from "../components/PageHeading.vue";
 import { ref, computed, watch, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
@@ -224,23 +225,21 @@ async function publish(asDraft = false) {
 }
 </script>
 <template>
-  <div class="page-heading">
+  <PageHeading scene="pencil" compact>
     <div>
       <h1>{{ personal ? "创建个人模拟" : draftId ? "编辑考试草稿" : "组卷与考试发布" }}</h1>
     </div>
     <el-button @click="router.push('/exams')">取消</el-button>
-  </div>
+  </PageHeading>
   <el-empty v-if="!personal && !rooms.length" description="先创建一个班级">
     <el-button type="primary" @click="router.push('/classes?new=1')">创建班级</el-button>
   </el-empty>
   <section v-else class="panel builder-panel">
-    <el-steps :active="step" finish-status="success" align-center
-      ><el-step title="基本信息" description="范围与时间" /><el-step
-        title="选题与 AI 规则"
-        description="任务与统一条件" /><el-step
-        title="预览与发布"
-        description="冻结规则快照"
-    /></el-steps>
+    <el-steps :active="step" finish-status="success" align-center>
+      <el-step title="基本信息" />
+      <el-step title="选题与 AI 规则" />
+      <el-step title="预览与发布" />
+    </el-steps>
     <div class="builder-body">
       <template v-if="step === 0"
         ><div class="section-intro">
@@ -350,6 +349,7 @@ async function publish(asDraft = false) {
                   <el-input-number
                     v-if="selection.includes(p.id)"
                     v-model="weights[p.id]"
+                    :aria-label="p.title + '的权重'"
                     :min="1"
                     :max="100"
                     size="small"

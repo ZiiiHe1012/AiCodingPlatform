@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from "../components/PageHeading.vue";
 import { ref, onMounted } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { request } from "../services/api";
@@ -51,28 +52,22 @@ onMounted(load);
 const sample = `curl "${location.origin}/api/v1/problems?view=summary&page_size=100" \\\n  -H "Authorization: Bearer <YOUR_API_KEY>"`;
 </script>
 <template>
-  <div class="page-heading">
+  <PageHeading scene="terminal">
     <div><h1>开放 API 与凭证</h1></div>
     <el-button type="primary" @click="dialog = true"
       ><Icon name="plus" :size="16" />创建凭证</el-button
     >
-  </div>
+  </PageHeading>
   <div class="api-limits">
-    <div class="panel">
-      <Icon name="activity" /><b>60 <small>次 / 分钟</small></b
-      ><span>每个凭证的读取上限</span>
-    </div>
-    <div class="panel">
-      <Icon name="shield" /><b>Scope <small>授权</small></b
-      ><span>权限不超过所属账户</span>
-    </div>
+    <span><Icon name="activity" />每个凭证每分钟可读取 <b>60 次</b></span>
+    <span><Icon name="shield" />授权范围不超过所属账户权限</span>
   </div>
   <section class="panel">
     <div class="panel-heading">
       <h2>我的 API 凭证</h2>
     </div>
     <div class="table-scroll">
-      <table>
+      <table v-if="keys.length" class="stacked-table">
         <thead>
           <tr>
             <th>名称</th>
@@ -88,12 +83,12 @@ const sample = `curl "${location.origin}/api/v1/problems?view=summary&page_size=
             <td>
               <b>{{ k.name }}</b>
             </td>
-            <td class="mono">{{ k.prefix }}</td>
-            <td>
+            <td data-label="凭证摘要" class="mono">{{ k.prefix }}</td>
+            <td data-label="授权范围">
               <span class="tiny">{{ k.scopes.join(" / ") }}</span>
             </td>
-            <td>{{ k.expires }}</td>
-            <td>
+            <td data-label="有效期">{{ k.expires }}</td>
+            <td data-label="状态">
               <span
                 class="tag"
                 :class="k.revoked || expired(k.expires) ? 'gray' : 'green'"
@@ -102,7 +97,7 @@ const sample = `curl "${location.origin}/api/v1/problems?view=summary&page_size=
                 }}</span
               >
             </td>
-            <td>
+            <td data-label="操作">
               <button
                 class="text-link danger"
                 :disabled="k.revoked"
@@ -208,3 +203,25 @@ const sample = `curl "${location.origin}/api/v1/problems?view=summary&page_size=
     ></el-dialog
   >
 </template>
+
+<style scoped>
+.api-limits { display: flex; flex-wrap: wrap; gap: 12px 36px; margin-bottom: 26px; color: var(--secondary); font-size: 14px; }
+.api-limits span { display: flex; align-items: center; gap: 7px; }
+.api-limits svg { color: #129b92; }
+.api-limits b { color: var(--ink); }
+.api-doc-grid { grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); gap: 36px; border-top: 1px solid var(--line); }
+.api-doc-grid .form-panel { min-width: 0; padding: 24px 0 0; overflow-wrap: anywhere; }
+.api-doc-grid h2 { font-size: 18px; color: var(--ink); }
+.api-doc-grid details { font-size: 14px; line-height: 1.7; color: var(--secondary); }
+.api-doc-grid summary { padding: 16px 0; cursor: pointer; color: var(--blue); }
+.code-block-header { color: #c0dbff; background: #233858; border: 0; padding: 6px 14px; border-radius: 12px 12px 0 0; font-family: monospace; }
+.code-block-header button { color: white; }
+.code-block-header button:hover { background: #ffffff1f; }
+.api-code { color: #cdeafe; border-radius: 0 0 12px 12px; white-space: pre-wrap; }
+.endpoint code { color: var(--ink); font-size: 13px; }
+.endpoint p { color: var(--secondary); font-size: 13px; }
+@media (max-width: 1024px) {
+  .api-doc-grid { grid-template-columns: minmax(0,1fr); gap: 6px; margin-top: 12px; }
+  .api-limits { font-size: 13px; margin-bottom: 20px; }
+}
+</style>

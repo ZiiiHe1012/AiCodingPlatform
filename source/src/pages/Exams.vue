@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from "../components/PageHeading.vue";
 import { ref, computed } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { state } from "../store";
@@ -7,6 +8,8 @@ import Icon from "../components/Icon.vue";
 const router = useRouter(),
   route = useRoute(),
   filter = ref("全部考试");
+const month = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", month: "numeric" });
+const day = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", day: "2-digit" });
 const staff = computed(() => state.role !== "student");
 const exams = computed(() => state.exams.filter(e => {
   if (route.query.room && e.classId !== route.query.room) return false;
@@ -18,7 +21,7 @@ const exams = computed(() => state.exams.filter(e => {
 }));
 </script>
 <template>
-  <div class="page-heading">
+  <PageHeading scene="calendar">
     <div>
       <h1>考试中心</h1>
       <RouterLink v-if="route.query.room" class="text-link" to="/exams">查看全部班级</RouterLink>
@@ -31,66 +34,99 @@ const exams = computed(() => state.exams.filter(e => {
     ><el-button v-else @click="router.push('/mock')"
       ><Icon name="plus" :size="16" />创建个人模拟</el-button
     >
-  </div>
-  <div class="tab-row">
+  </PageHeading>
+  <div class="tab-row exam-tabs">
     <button
       v-for="t in staff ? ['全部考试','草稿','已发布','进行中','已结束'] : ['全部考试','待参加','已结束','个人模拟']"
       :key="t"
       :class="{ active: filter === t }"
+      :aria-pressed="filter === t"
       @click="filter = t"
     >
       {{ t }}
     </button>
   </div>
-  <div class="exam-grid">
-    <section v-for="exam in exams" :key="exam.id" class="panel exam-card">
-      <div class="exam-card-top">
-        <span class="exam-icon"
-          ><Icon
-            :name="exam.personal ? 'code' : 'graduation'"
-            :size="25" /></span
-        ><span
-          class="tag"
-          :class="
-            exam.receipt ? 'gray' : exam.status === '进行中' ? 'green' : 'blue'
-          "
-          >{{ exam.receipt ? "已交卷" : exam.status }}</span
-        >
+  <div class="exam-schedule">
+    <section v-for="exam in exams" :key="exam.id" class="exam-entry">
+      <div class="exam-day" :class="{ live: exam.status === '进行中' && !exam.receipt }" aria-hidden="true">
+        <Icon v-if="exam.status === '草稿' && exam.durationMinutes" name="edit" :size="23" />
+        <template v-else>
+          <span>{{ month.format(new Date(exam.start)) }}</span>
+          <b>{{ day.format(new Date(exam.start)).replace("日", "") }}</b>
+        </template>
       </div>
-
-      <h2>{{ exam.title }}</h2>
-      <p>{{ exam.className }}</p>
-      <div class="exam-info">
-        <span
-          ><Icon name="calendar" :size="15" />
-          <template v-if="exam.status === '草稿' && exam.durationMinutes">发布后立即开始 · {{ exam.durationMinutes }} 分钟</template>
-          <template v-else>{{ formatTime(exam.start) }} — {{ formatTime(exam.end) }}</template></span
-        ><span
-          ><Icon name="file" :size="15" />{{ exam.problemCount ?? exam.problemIds.length }} 道题目
-          <template v-if="exam.canManage && !exam.personal && exam.participantIds?.length"><i /> 已交卷 {{ exam.submittedCount }} / {{ exam.participantIds.length }}</template></span
-        ><span
-          ><Icon name="sparkles" :size="15" />{{ exam.model === "course-coder-v1" ? "AI 助手" : exam.model }} ·
-          {{ formatAIQuota(exam.requests, exam.tokens) }}</span
-        >
+      <div class="exam-copy">
+        <div class="exam-name">
+          <h2>{{ exam.title }}</h2>
+          <span class="tag" :class="exam.receipt ? 'gray' : exam.status === '进行中' ? 'green' : 'blue'">
+            {{ exam.receipt ? "已交卷" : exam.status }}
+          </span>
+        </div>
+        <div class="exam-facts">
+          <span><Icon name="clock" :size="15" />
+            <template v-if="exam.status === '草稿' && exam.durationMinutes">发布后立即开始 · {{ exam.durationMinutes }} 分钟</template>
+            <template v-else>{{ formatTime(exam.start) }} — {{ formatTime(exam.end) }} · 北京时间</template>
+          </span>
+          <span><Icon :name="exam.personal ? 'lock' : 'users'" :size="15" />{{ exam.className }} · {{ exam.personal ? "仅自己可见" : "班级考试" }}</span>
+          <span><Icon name="file" :size="15" />{{ exam.problemCount ?? exam.problemIds.length }} 道题目</span>
+          <span v-if="exam.canManage && !exam.personal && exam.participantIds?.length">已交卷 {{ exam.submittedCount }} / {{ exam.participantIds.length }}</span>
+          <span class="exam-quota"><Icon name="sparkles" :size="15" />{{ exam.model === "course-coder-v1" ? "AI 助手" : exam.model }} · {{ formatAIQuota(exam.requests, exam.tokens) }}</span>
+        </div>
       </div>
-      <div class="exam-card-footer">
-        <span
-          ><Icon :name="exam.personal ? 'lock' : 'users'" :size="14" />{{
-            exam.personal ? "仅自己可见" : "班级考试"
-          }}
-          · 北京时间</span
-        ><el-button
-          :type="
-            exam.status === '进行中' && !exam.receipt ? 'primary' : 'default'
-          "
-          @click="router.push('/exams/' + exam.id)"
-          >{{ exam.receipt ? "查看回执" : "查看详情" }}
-          <Icon name="arrow" :size="14"
-        /></el-button>
-      </div>
+      <el-button
+        :type="exam.status === '进行中' && !exam.receipt ? 'primary' : 'default'"
+        @click="router.push('/exams/' + exam.id)"
+      >{{ exam.receipt ? "查看回执" : "查看详情" }} <Icon name="arrow" :size="15" /></el-button>
     </section>
   </div>
   <el-empty v-if="!exams.length" description="暂无考试安排">
     <el-button v-if="!staff && !state.exams.length" @click="router.push('/classes?new=1')">加入班级</el-button>
   </el-empty>
 </template>
+
+<style scoped>
+.exam-tabs { margin: 0; }
+.exam-entry {
+  display: grid;
+  grid-template-columns: 65px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 24px;
+  padding: 26px 0;
+  border-bottom: 1px solid var(--line);
+}
+.exam-day {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  min-height: 70px;
+  border-radius: 16px;
+  background: #eef3ff;
+  color: #395ecf;
+  font-size: 13px;
+}
+.exam-day.live { background: #dff8f1; color: #167a67; }
+.exam-day b { font-size: 25px; line-height: 1.1; }
+.exam-name, .exam-facts, .exam-facts > span { display: flex; align-items: center; gap: 8px; }
+.exam-name, .exam-facts { flex-wrap: wrap; gap: 10px 18px; }
+.exam-copy { min-width: 0; overflow-wrap: anywhere; }
+.exam-copy h2 { font-size: 18px; color: var(--ink); margin: 0; }
+.exam-facts { margin-top: 12px; color: var(--secondary); font-size: 13px; }
+.exam-facts svg { flex: none; color: #7086aa; }
+.exam-quota { flex-basis: 100%; }
+.exam-entry .el-button:hover svg { transform: translateX(3px); }
+@media (max-width: 900px) {
+  .exam-entry { grid-template-columns: 55px 1fr; gap: 15px; align-items: start; }
+  .exam-entry .el-button { grid-column: 2; justify-self: start; }
+  .exam-day { min-height: 60px; }
+  .exam-name { gap: 7px 12px; }
+  .exam-copy h2 { font-size: 16px; }
+}
+@media (max-width: 560px) {
+  .exam-entry { grid-template-columns: 1fr; padding: 20px 0; }
+  .exam-entry .el-button { grid-column: 1; }
+  .exam-day { display: none; }
+  .exam-facts { gap: 9px 14px; }
+  .exam-facts span:first-child { width: 100%; }
+}
+</style>

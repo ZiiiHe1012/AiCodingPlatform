@@ -9,7 +9,7 @@ import {
 } from "../activity";
 import { weightedScore, formatTime } from "../domain";
 import Icon from "../components/Icon.vue";
-import LineField from "../components/LineField.vue";
+import CodeScene from "../components/CodeScene.vue";
 import ProfileAvatar from "../components/ProfileAvatar.vue";
 import TeachingHome from "../components/TeachingHome.vue";
 import ContributionGrid from "../components/ContributionGrid.vue";
@@ -100,13 +100,12 @@ function selectYear(value: number) {
   <TeachingHome v-if="profile && profile.role !== 'student'" />
   <div v-else-if="profile" class="personal-home">
     <section class="panel personal-header">
-      <div class="personal-cover"><LineField /></div>
+      <CodeScene />
       <div class="personal-identity">
-        <ProfileAvatar
-          :name="profile.nickname"
-          :color="profile.avatar"
-          :size="92"
-        />
+        <RouterLink to="/settings" class="personal-edit" aria-label="编辑资料" title="编辑资料">
+          <ProfileAvatar :name="profile.nickname" :color="profile.avatar" :size="92" />
+          <span><Icon name="edit" :size="16" /></span>
+        </RouterLink>
         <div class="personal-name">
           <div>
             <h1>{{ profile.nickname }}</h1>
@@ -118,9 +117,6 @@ function selectYear(value: number) {
           </div>
           <span>@{{ profile.username }}</span>
         </div>
-        <RouterLink to="/settings" class="personal-edit"
-          ><Icon name="edit" :size="16" />编辑资料</RouterLink
-        >
       </div>
       <div class="personal-details">
         <p v-if="profile.bio">{{ profile.bio }}</p>
@@ -221,7 +217,7 @@ function selectYear(value: number) {
           /></a>
         </div>
         <div v-else class="personal-empty">
-          <Icon name="code" :size="27" />
+          <img src="/quiet-desk.svg" alt="" />
           <p>还没有练习记录</p>
           <RouterLink to="/problems" class="text-link"
             >选择第一个项目<Icon name="arrow" :size="15"
@@ -257,7 +253,18 @@ function selectYear(value: number) {
 </template>
 
 <style scoped>
-.resume-panel { padding:0 24px; }
+.resume-panel { border-bottom:1px solid var(--line); }
+.resume-panel a > svg:first-child {
+  width: 38px;
+  height: 38px;
+  padding: 9px;
+  color: var(--blue);
+  background: #edf3ff;
+  border-radius: 11px;
+}
+.resume-panel a:first-child:not([target]) > svg:first-child { color: #d86449; background: #ffede5; }
+.resume-panel a > svg:last-child { transition: transform .18s; }
+.resume-panel a:hover > svg:last-child { transform: translateX(3px); }
 .resume-panel a { display:flex; gap:12px; align-items:center; color:var(--blue); padding:17px 0; font-size:14px; }
 .resume-panel a + a { border-top:1px solid var(--line); }
 .resume-panel span { flex:1; display:grid; gap:4px; min-width:0; }

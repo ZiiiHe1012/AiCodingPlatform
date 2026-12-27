@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from "../components/PageHeading.vue";
 import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
@@ -17,6 +18,8 @@ import { api, isMock } from "../services/api";
 import type { AssessmentReport } from "../services/contracts";
 const route = useRoute(),
   router = useRouter();
+const historyList = ref<HTMLElement>();
+const history = computed(() => state.submissions.filter(s => s.userId === userId() || state.role !== "student"));
 const selected = computed(
   () =>
     state.submissions.find((s) => s.id === route.params.id) ||
@@ -129,6 +132,10 @@ function refreshVisible() {
   if (!document.hidden) void refresh();
 }
 onMounted(() => {
+  const list = historyList.value;
+  if (list && list.scrollWidth > list.clientWidth) {
+    list.querySelector(".active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
   window.addEventListener("focus", refreshVisible);
   poll = setInterval(() => {
     if (selected.value && (loadError.value || ["ACCEPTED","QUEUED","TESTING","AI_SCORING"].includes(selected.value.status))) refreshVisible();
@@ -140,46 +147,43 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <div class="page-heading">
+  <PageHeading scene="chart" compact>
     <div>
       <h1>成绩与学习报告</h1>
     </div>
     <el-button @click="router.push('/problems')"
       ><Icon name="book" :size="16" />继续练习</el-button
     >
-  </div>
+  </PageHeading>
   <div class="report-layout">
-    <aside class="panel report-history">
+    <aside v-if="history.length" class="panel report-history">
       <div class="panel-heading">
         <h2>提交记录</h2>
-        <span class="count-badge">{{
-          state.submissions.filter(
-            (s) => s.userId === userId() || state.role !== "student",
-          ).length
-        }}</span>
+        <span class="count-badge">{{ history.length }}</span>
       </div>
-      <button
-        v-for="s in state.submissions.filter(
-          (s) => s.userId === userId() || state.role !== 'student',
-        )"
-        :key="s.id"
-        class="history-row"
-        :class="{ active: s.id === selected?.id }"
-        @click="router.push('/reports/' + s.id)"
-      >
-        <b>{{
-          (
-            s.problemSnapshot ||
-            state.problems.find((p) => p.id === s.problemId)
-          )?.title
-        }}</b
-        ><span>{{ s.kind === "final" ? "答卷" : s.kind === "process" ? "过程" : "练习" }} · {{ formatTime(s.createdAt) }}</span
-        ><span
-          class="tag"
-          :class="s.status === 'COMPLETED' ? 'green' : 'orange'"
-          >{{ statusNames[s.status] }}</span
+      <div ref="historyList" class="history-list">
+        <button
+          v-for="s in history"
+          :aria-current="s.id === selected?.id ? 'page' : undefined"
+          :key="s.id"
+          class="history-row"
+          :class="{ active: s.id === selected?.id }"
+          @click="router.push('/reports/' + s.id)"
         >
-      </button>
+          <b>{{
+            (
+              s.problemSnapshot ||
+              state.problems.find((p) => p.id === s.problemId)
+            )?.title
+          }}</b
+          ><span>{{ s.kind === "final" ? "答卷" : s.kind === "process" ? "过程" : "练习" }} · {{ formatTime(s.createdAt) }}</span
+          ><span
+            class="tag"
+            :class="s.status === 'COMPLETED' ? 'green' : 'orange'"
+            >{{ statusNames[s.status] }}</span
+          >
+        </button>
+      </div>
     </aside>
     <div v-if="selected && allowed" class="report-content">
       <section class="panel report-overview">
@@ -235,17 +239,17 @@ onBeforeUnmount(() => {
               />
               <polygon
                 :points="radar"
-                fill="#3b82f6"
+                fill="#18b8ac"
                 fill-opacity=".15"
-                stroke="#3977df"
+                stroke="#0c9e94"
                 stroke-width="2"
               />
-              <text x="150" y="25" text-anchor="middle">需求达成</text>
-              <text x="248" y="85" text-anchor="middle">健壮性</text>
-              <text x="248" y="192" text-anchor="middle">代码质量</text>
-              <text x="150" y="252" text-anchor="middle">工程设计</text>
-              <text x="50" y="192" text-anchor="middle">验证与测试</text>
-              <text x="50" y="85" text-anchor="middle">分析与验证</text>
+              <text x="150" y="25" text-anchor="middle">{{ dimensionNames[0] }}</text>
+              <text x="248" y="85" text-anchor="middle">{{ dimensionNames[1] }}</text>
+              <text x="248" y="192" text-anchor="middle">{{ dimensionNames[2] }}</text>
+              <text x="150" y="252" text-anchor="middle">{{ dimensionNames[3] }}</text>
+              <text x="50" y="192" text-anchor="middle">{{ dimensionNames[4] }}</text>
+              <text x="50" y="85" text-anchor="middle">{{ dimensionNames[5] }}</text>
             </svg>
           </section>
           <section class="panel dimension-panel">
@@ -272,7 +276,7 @@ onBeforeUnmount(() => {
                 :percentage="selected.scores[i]"
                 :show-text="false"
                 :stroke-width="5"
-                :color="i < 2 ? '#3a79e0' : '#8ba7d7'"
+                :color="i < 2 ? '#2e65df' : '#20b6ab'"
               />
             </div>
             <div v-if="!report || report.grading_method === 'hybrid'" class="dimension-note">
@@ -405,3 +409,60 @@ onBeforeUnmount(() => {
     ></el-dialog
   >
 </template>
+
+<style scoped>
+.report-layout:not(:has(.report-history)) { display: block; }
+.report-history { min-width: 0; }
+.history-list { display: grid; gap: 6px; }
+.history-row {
+  display: block;
+  text-align: left;
+  padding: 16px;
+  border-radius: 13px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.history-row:hover { background: #f4f8fc; }
+.history-row.active { color: #1748b0; background: #edf4ff; }
+.history-row span:not(.tag) { display: block; font-size: 12px; margin: 5px 0 8px; color: var(--secondary); }
+.report-overview { padding: 12px 0 24px; border-bottom: 1px solid var(--line); }
+.report-overview h2, .evidence-item h3, .report-meta h3 { color: var(--ink); }
+.report-score b { color: var(--blue); font-weight: 600; font-variant-numeric: tabular-nums; }
+.report-score > span, .dimension-item small, .dimension-note, .report-meta p {
+  color: var(--secondary);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.radar text { font-size: 12px; }
+.dimension-item, .dimension-note, .evidence-item, .report-meta { padding-inline: 0; }
+.dimension-item > div:first-child, .dimension-item b { color: var(--ink); font-size: 14px; }
+.legend-dot { background: #2e65df; width: 7px; height: 7px; }
+.legend-dot.light { background: #20b6ab; }
+.evidence-item h3, .report-meta h3 { font-size: 15px; }
+.evidence-item > b { font-size: 16px; color: #2553ae; }
+.evidence-item :deep(p) { font-size: 14px; color: #495f7e; line-height: 1.7; }
+.evidence-item :deep(code) { padding: 6px 10px; background: #f4f7fc; display: block; border-radius: 6px; }
+.report-meta { flex-wrap: wrap; }
+.report-meta > div { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 1024px) {
+  .report-layout { grid-template-columns: minmax(0,1fr); }
+  .history-list { display: flex; overflow-x: auto; gap: 10px; scroll-snap-type: x proximity; }
+  .history-row { flex: 0 0 min(80%, 252px); scroll-snap-align: start; padding: 11px 14px; outline-offset: -2px; }
+  .history-row:not(.active) { background: #f7f9fc; }
+  .history-row b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .report-overview { padding-top: 0; }
+}
+@media (max-width: 760px) {
+  .report-score { text-align: left; }
+  .report-overview .tiny { font-size: 12px; }
+  .report-score-grid { gap: 6px; }
+  .evidence-item { gap: 8px; flex-wrap: wrap; }
+  .evidence-item > b { font-size: 14px; }
+  .evidence-icon { display: none; }
+  .report-meta .el-button { font-size: 13px; }
+}
+</style>

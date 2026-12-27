@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from "../components/PageHeading.vue";
 import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import { useRoute } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
@@ -165,7 +166,7 @@ async function exportCSV() {
 }
 </script>
 <template>
-  <div class="page-heading">
+  <PageHeading scene="chart" compact>
     <div>
       <h1>班级成绩与复核</h1>
     </div>
@@ -179,14 +180,14 @@ async function exportCSV() {
         >{{ exam?.published ? "成绩已发布" : "发布成绩" }}</el-button
       >
     </div>
-  </div>
+  </PageHeading>
   <el-empty v-if="!exams.length" description="暂无已发布的考试">
     <RouterLink to="/exams/new" class="text-link">创建班级考试</RouterLink>
   </el-empty>
   <template v-else>
   <section class="panel filter-panel">
     <div class="filter-row">
-      <el-select v-model="examId" style="width: 350px"
+      <el-select v-model="examId" aria-label="选择考试" style="width: 350px"
         ><el-option
           v-for="e in exams"
           :key="e.id"
@@ -225,16 +226,19 @@ async function exportCSV() {
   </div>
   <section class="panel">
     <div class="panel-heading">
-      <h2>学生成绩</h2><el-button :loading="refreshing" @click="refresh">刷新</el-button>
-      <el-select v-model="filter" style="width: 160px"
-        ><el-option
-          v-for="s in ['全部状态', '未交卷', '未作答', '已评分', '待评分', '待复核']"
-          :key="s"
-          :value="s"
-      /></el-select>
+      <h2>学生成绩</h2>
+      <div class="button-row">
+        <el-select v-model="filter" aria-label="成绩状态" style="width: 128px"
+          ><el-option
+            v-for="s in ['全部状态', '未交卷', '未作答', '已评分', '待评分', '待复核']"
+            :key="s"
+            :value="s"
+        /></el-select>
+        <el-button :loading="refreshing" @click="refresh"><Icon name="refresh" :size="15" />刷新</el-button>
+      </div>
     </div>
     <div class="table-scroll">
-      <table>
+      <table class="stacked-table">
         <thead>
           <tr>
             <th>学生</th>
@@ -253,14 +257,14 @@ async function exportCSV() {
                 >{{ r.nickname }}</span
               >
             </td>
-            <td class="mono">{{ r.user_id }}</td>
-            <td>{{ r.dimensions?.[0] ?? "—" }}</td>
-            <td>
+            <td data-label="用户编号" class="mono">{{ r.user_id }}</td>
+            <td data-label="需求达成">{{ r.dimensions?.[0] ?? "—" }}</td>
+            <td data-label="综合得分">
               <b class="score-text">{{
                 r.score == null ? "—" : r.score.toFixed(2)
               }}</b>
             </td>
-            <td>
+            <td data-label="成绩状态">
               <span
                 class="tag"
                 :class="
@@ -273,7 +277,7 @@ async function exportCSV() {
                 >{{ r.status }}</span
               >
             </td>
-            <td>
+            <td data-label="操作">
               <button class="text-link" @click="edit(r)">
                 {{ r.status === "待评分" ? "人工处理" : "查看与复核" }}
               </button>

@@ -4,7 +4,7 @@ import { useRouter } from "vue-router";
 import { state } from "../store";
 import { formatTime } from "../domain";
 import Icon from "./Icon.vue";
-import LineField from "./LineField.vue";
+import CodeScene from "./CodeScene.vue";
 
 const router = useRouter();
 const rooms = computed(() => state.classes.filter(room => room.code && !room.archived));
@@ -38,7 +38,7 @@ const schedule = computed(() => [
     <RouterLink :to="pending.length ? '/grades?exam=' + pending[0].id : '/grades'">
       <span>待发布成绩</span><strong>{{ pending.length }}</strong>
     </RouterLink>
-    <LineField />
+    <CodeScene />
   </section>
   <div class="teaching-columns">
     <section class="panel">
@@ -47,7 +47,7 @@ const schedule = computed(() => [
         <RouterLink to="/exams" class="text-link">全部考试<Icon name="arrow" :size="15" /></RouterLink>
       </div>
       <div v-if="!schedule.length" class="no-exams">
-        <Icon name="calendar" :size="32" />
+        <img src="/quiet-desk.svg" width="144" height="96" alt="" />
         <h3>还没有考试安排</h3>
         <RouterLink :to="rooms.length ? '/exams/new' : '/classes?new=1'" class="text-link">
           {{ rooms.length ? "创建第一场考试" : "创建班级并邀请学生" }}<Icon name="arrow" :size="15" />
@@ -94,23 +94,28 @@ const schedule = computed(() => [
   margin-bottom: 22px;
   padding: 0 2%;
   border-radius: 14px;
-  background: linear-gradient(109deg, #193d93, #2a56b9 65%, #214493);
   color: white;
   overflow: hidden;
 }
-.overview a { display: grid; gap: 9px; color: inherit; padding: 25px 0 25px 12%; }
+.overview a { display: grid; gap: 9px; color: inherit; padding: 25px 0 25px 12%; border-radius:10px; transition:background-color .16s; }
+.overview a:hover, .overview a:focus-visible { background:#ffffff18; outline-color:white; }
 .overview span { color: #dae6ff; font-size: 14px; }
 .overview strong { font-size: 32px; line-height: 1.12; font-variant-numeric: tabular-nums; }
-.overview a:hover span { text-decoration: underline; }
-.overview :deep(.line-field) { margin: 0; width: 100%; min-width:0; height:120px; }
-.overview :deep(canvas) { width:100%; height:100%; min-height:0; }
-.teaching-columns { display:grid; grid-template-columns:minmax(0,1.85fr) minmax(286px,1fr); gap:22px; align-items:start; }
-.teaching-columns .panel { padding: 0 22px; overflow:hidden; }
+.overview .code-scene { height:124px; margin:8px 0; }
+.teaching-columns { display:grid; grid-template-columns:minmax(0,1.85fr) minmax(286px,1fr); gap:clamp(28px,4vw,60px); align-items:start; }
+.teaching-columns .panel { min-width: 0; }
 .teaching-columns .panel-heading { margin:0; min-height:66px; padding:0; }
 .event { display:flex; align-items:center; gap:14px; border-top:1px solid var(--line); padding:18px 0; color:inherit; }
 .event div { flex:1; min-width:0; }
 .event b { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:15px; }
 .event:hover b, .shortcuts a:hover { color:var(--blue); }
+.event > svg:first-child { box-sizing: content-box; padding: 10px; background:#f0edff; color:#7760d8; border-radius:12px; }
+.event > svg:last-child { color:#8ba0bd; transition:transform .16s; }
+.event:hover > svg:last-child { color:var(--blue); transform:translateX(3px); }
+.shortcuts a svg { color:#ef9331; transition:transform .18s; }
+.shortcuts a:nth-child(2) svg { color:#178f84; }
+.shortcuts a:last-child svg { color:#8063e8; }
+.shortcuts a:hover svg { transform:translateY(-3px); }
 .event p, .empty { margin:6px 0 0; color:#687b96; font-size:13px; }
 .date { color:var(--blue); background:#f1f6ff; padding:10px; border-radius:8px; font-weight:600; }
 .no-exams, .empty { display:grid; justify-items:center; align-content:center; gap:12px; padding:36px 8px; border-top:1px solid var(--line); }
@@ -129,6 +134,6 @@ const schedule = computed(() => [
   .overview strong { font-size:25px; }
   .date { display:none; }
   .event { gap:8px; }
-  .teaching-columns .panel { padding:0 15px; }
+  .event b { white-space: normal; overflow-wrap: anywhere; }
 }
 </style>
