@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from "../components/PageHeading.vue";
 import { ref, computed, onMounted, onBeforeUnmount } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { formatTime } from "../domain";
@@ -24,6 +25,7 @@ const busy = ref(false);
 const selected = ref<ProcessRecord | null>(null);
 const detailOpen = ref(false);
 const labels = {grade: "提交评测", ai: "Agent 作答", run: "公开测试", full_check: "原仓完整验证"};
+const capacityLabels = { code: "代码执行", model: "模型调用" };
 const filtered = computed(() => tasks.value.filter(t => tab.value === "all" || t.kind === tab.value));
 const counts = computed(() => [
   {name:"当前排队",value:snapshot.value?.counts.queued,icon:"clock"},
@@ -67,10 +69,10 @@ onMounted(() => {
 onBeforeUnmount(() => clearInterval(interval));
 </script>
 <template>
-  <div class="page-heading">
+  <PageHeading scene="monitor" compact>
     <h1>运行监控</h1>
     <el-button :loading="busy" @click="refresh"><Icon name="refresh" :size="16"/>刷新</el-button>
-  </div>
+  </PageHeading>
   <div v-if="snapshot?.queued_over_60" class="monitor-notice"><Icon name="clock"/>
     <span>{{ snapshot.queued_over_60 }} 个任务已等待超过 60 秒<span v-if="snapshot.queued_over_180">，其中 {{ snapshot.queued_over_180 }} 个超过 180 秒</span></span>
   </div>
@@ -79,27 +81,32 @@ onBeforeUnmount(() => clearInterval(interval));
       <div class="stat-top"><span>{{ c.name }}</span><Icon :name="c.icon"/></div><div class="stat-number">{{ c.value ?? "—" }}</div>
     </div>
   </div>
-  <section v-if="snapshot" class="panel">
-    <div class="panel-heading"><div><h2>平台并发容量</h2>
-      <p>执行中 {{ snapshot.capacity.code.in_use }} / {{ snapshot.capacity.code.limit }} · 模型调用中 {{ snapshot.capacity.model.in_use }} / {{ snapshot.capacity.model.limit }}</p>
-    </div></div>
+  <section v-if="snapshot" class="capacity">
+    <h2>平台并发容量</h2>
+    <div v-for="(label, key) in capacityLabels" :key="key">
+      <div class="capacity-label">
+        <span>{{ label }}</span>
+        <b>{{ snapshot.capacity[key].in_use }} / {{ snapshot.capacity[key].limit }}</b>
+      </div>
+      <meter :aria-label="label" :value="snapshot.capacity[key].in_use" :max="snapshot.capacity[key].limit || 1" />
+    </div>
   </section>
   <section class="panel">
     <div class="panel-heading">
       <div><h2>最近任务</h2><p v-if="snapshot" class="muted">共 {{ snapshot.total }} 项 · {{ formatTime(snapshot.updated_at) }}</p></div>
-      <el-radio-group v-model="tab" size="small">
+      <el-radio-group v-model="tab" class="task-filters" aria-label="任务类型">
         <el-radio-button value="all">全部任务</el-radio-button>
         <el-radio-button v-for="(label, kind) in labels" :key="kind" :value="kind">{{ label }}</el-radio-button>
       </el-radio-group>
     </div>
-    <div class="table-scroll"><table>
+    <div class="table-scroll"><table class="stacked-table">
       <thead><tr><th>任务编号</th><th>类型</th><th>学生 / 题目</th><th>最近变更</th><th>状态</th><th>原因</th><th>操作</th></tr></thead>
       <tbody><tr v-for="t in filtered" :key="t.id">
-        <td class="mono">{{ t.id }}</td><td>{{ labels[t.kind] }}</td><td>{{ t.user_id }} / {{ t.problem_id }}</td>
-        <td>{{ formatTime(t.updated_at) }}</td><td>{{ t.status }}<small v-if="t.state === 'running' && t.stage" class="table-sub">{{ t.stage === 'AI_SCORING' ? '模型调用' : '执行测试' }}</small></td><td>{{ t.reason || '—' }}</td>
-        <td><button class="text-link" @click="detail(t)">过程记录</button>
+        <td data-label="任务编号" class="mono">{{ t.id }}</td><td data-label="类型">{{ labels[t.kind] }}</td><td data-label="学生 / 题目">{{ t.user_id }} / {{ t.problem_id }}</td>
+        <td data-label="最近变更">{{ formatTime(t.updated_at) }}</td><td data-label="状态">{{ t.status }}<small v-if="t.state === 'running' && t.stage" class="table-sub">{{ t.stage === 'AI_SCORING' ? '模型调用' : '执行测试' }}</small></td><td data-label="原因">{{ t.reason || '—' }}</td>
+        <td data-label="操作"><div class="task-actions"><button class="text-link" @click="detail(t)">过程记录</button>
           <button v-if="t.kind === 'grade' && (t.state === 'failed' || (t.state === 'review' && t.retries < 2))" class="text-link" @click="handle(t)">{{ t.retries >= 2 ? '转人工' : '重评' }}</button>
-          <router-link v-if="t.submission_id" :to="'/reports/' + t.submission_id">成绩报告</router-link></td>
+          <router-link class="text-link" v-if="t.submission_id" :to="'/reports/' + t.submission_id">成绩报告</router-link></div></td>
       </tr></tbody>
     </table><el-empty v-if="!filtered.length" description="暂无任务"/></div>
   </section>
@@ -112,3 +119,39 @@ onBeforeUnmount(() => clearInterval(interval));
     </template>
   </el-dialog>
 </template>
+
+<style scoped>
+.capacity {
+  display: grid;
+  grid-template-columns: auto 1fr 1fr;
+  gap: 24px 5%;
+  align-items: center;
+  padding: 22px 0;
+  margin-bottom: 20px;
+  border-block: 1px solid var(--line);
+}
+.capacity h2 { font-size: 18px; margin: 0; color: var(--ink); }
+.capacity-label { display: flex; align-items: center; justify-content: space-between; color: var(--secondary); font-size: 14px; }
+.capacity-label b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.capacity meter { display: block; width: 100%; height: 13px; margin-top: 5px; }
+.capacity meter::-webkit-meter-bar { background: #e9eef8; border: none; }
+.capacity meter::-webkit-meter-optimum-value { background: var(--blue); border-radius: 5px; transition: width .25s; }
+.capacity > div:last-child meter::-webkit-meter-optimum-value { background: #15ae9f; }
+.task-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.task-filters { gap: 5px; }
+.task-filters :deep(.el-radio-button__inner) {
+  border: 0;
+  border-radius: 8px;
+  padding: 9px 11px;
+  box-shadow: none;
+  font-size: 13px;
+}
+.task-filters :deep(.el-radio-button:not(.is-active) .el-radio-button__inner:hover) { background: #eff4ff; }
+@media (max-width: 760px) {
+  .capacity { grid-template-columns: 1fr 1fr; gap: 14px 24px; padding: 18px 0; }
+  .capacity h2 { grid-column: 1 / -1; font-size: 16px; }
+  .capacity-label { font-size: 13px; }
+  .task-filters { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); width: 100%; }
+  .task-filters :deep(.el-radio-button__inner) { padding: 10px 3px; width: 100%; font-size: 12px; }
+}
+</style>

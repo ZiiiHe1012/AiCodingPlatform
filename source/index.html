@@ -3,22 +3,49 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="theme-color" content="#1e40af" />
+    <meta name="theme-color" content="#2c54dc" />
     <meta
       name="description"
       content="在线完成工程练习与班级考试，查看项目反馈与六维评分。"
     />
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232955c9'/%3E%3Cpath d='M11 10L5 16L11 22M21 10L27 16L21 22M18 7L14 25' stroke='white' stroke-width='2.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E" />
+    <link rel="icon" type="image/svg+xml" href="/codelab.svg" />
     <title>CodeLab · AI Coding 考试平台</title>
+    <style>
+      body { margin: 0 }
+      .startup { display:grid; place-content:center; justify-items:center; gap:14px; min-height:100dvh; color:#172952; font:700 24px system-ui; letter-spacing:-1px }
+      .startup button { padding:10px 16px; border:none; border-radius:8px; background:#2c54dc; color:white; cursor:pointer }
+      #local-start { padding:0 20px; text-align:center; font:15px/2 system-ui; letter-spacing:normal }
+      #local-start code { display:block; margin:8px 0; padding:6px 12px; background:#f0f4fc; border-radius:8px }
+      @media (prefers-reduced-motion: no-preference) {
+        .startup:not(:has(button:not([hidden]))) img { animation: load-mark 1s ease-in-out infinite alternate }
+        @keyframes load-mark { to { opacity:.65; transform:translateY(-5px) } }
+      }
+    </style>
   </head>
   <body>
     <div id="app">
-      <div style="display:grid;place-content:center;min-height:90vh;text-align:center;color:#2955c9;font:600 24px system-ui">
+      <div class="startup" role="status">
+        <img src="/codelab.svg" width="52" height="52" alt="" />
         CodeLab
-        <button hidden id="retry" style="margin-top:20px;padding:10px 16px">加载失败，点击重试</button>
+        <button hidden id="retry">加载失败，点击重试</button>
+        <div hidden id="local-start">
+          请在项目根目录激活虚拟环境后运行
+          <code>python -m flask --app app serve</code>
+          <a href="http://127.0.0.1:4173/">打开 CodeLab</a>
+        </div>
         <noscript>请启用 JavaScript 后访问 CodeLab。</noscript>
       </div>
     </div>
+    <script>
+      if (location.protocol === "file:") {
+        const help = document.getElementById("local-start");
+        const home = help.querySelector("a").href;
+        document.querySelector(".startup img").hidden = true;
+        fetch(home + "api/v1/health", {
+          mode: "no-cors", credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(3000)
+        }).then(() => location.replace(home)).catch(() => { help.hidden = false; });
+      }
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

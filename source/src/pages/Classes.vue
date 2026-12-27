@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import PageHeading from "../components/PageHeading.vue";
 import { ref, computed } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { backend } from "../services/contracts";
 import { state } from "../store";
+import { formatTime } from "../domain";
 import Icon from "../components/Icon.vue";
 const router = useRouter(),
   route = useRoute(),
@@ -95,9 +97,12 @@ async function archiveClass() {
     await refreshClasses();
   } catch (error) { showError(error); }
 }
+const roomExams = computed(() => state.exams.filter(exam => exam.classId
+  ? exam.classId === selectedId.value
+  : exam.className === selected.value?.name));
 </script>
 <template>
-  <div class="page-heading">
+  <PageHeading scene="class">
     <div>
       <h1>{{ teacher ? "班级管理" : "我的班级" }}</h1>
     </div>
@@ -106,42 +111,29 @@ async function archiveClass() {
         teacher ? "创建班级" : "通过邀请码加入"
       }}</el-button
     >
-  </div>
-  <div class="class-cards">
-    <button
-      v-for="c in state.classes"
-      :key="c.id"
-      class="panel class-card"
-      :class="{ active: c.id === selectedId }"
-      @click="selectedId = c.id"
-    >
-      <div class="class-cover">
-        <span>SE</span><Icon name="graduation" :size="32" />
-      </div>
-      <div>
-        <span class="tag" :class="c.archived ? 'gray' : 'blue'">{{
-          c.archived ? "已归档" : "进行中"
-        }}</span>
-        <h2>{{ c.name }}</h2>
-        <p>{{ c.teacher }}</p>
-        <div class="class-counts">
-          <span
-            ><Icon name="users" :size="15" />{{ c.memberCount ?? c.members.length }} 位成员</span
-          ><span
-            ><Icon name="calendar" :size="15" />{{
-              state.exams.filter(e => e.classId ? e.classId === c.id : e.className === c.name).length
-            }}
-            场考试</span
-          >
-        </div>
-      </div>
+  </PageHeading>
+  <div v-if="state.classes.length > 1" class="tab-row room-switcher">
+    <button v-for="room in state.classes" :key="room.id" :class="{ active: room.id === selectedId }"
+      :aria-pressed="room.id === selectedId" @click="selectedId = room.id; memberSearch = ''">
+      {{ room.name }}{{ room.archived ? " · 已归档" : "" }}
     </button>
   </div>
-  <section v-if="selected" class="panel">
+  <section v-if="selected" class="panel class-details">
     <div class="panel-heading">
       <div>
-        <h2>{{ selected.name }}</h2>
+        <div class="room-title">
+          <h2>{{ selected.name }}</h2>
+          <span class="tag" :class="selected.archived ? 'gray' : 'green'">{{ selected.archived ? "已归档" : "进行中" }}</span>
+        </div>
+        <div class="room-summary">
+          <span><Icon name="graduation" :size="17" />任课教师 {{ selected.teacher }}</span>
+          <span><Icon name="users" :size="16" />{{ selected.memberCount ?? selected.members.length }} 位成员</span>
+          <span><Icon name="calendar" :size="16" />{{ roomExams.length }} 场考试</span>
+        </div>
       </div>
+      <el-button v-if="!teacher" @click="router.push('/exams?room=' + selected.id)">
+        查看本班考试安排 <Icon name="arrow" :size="16" />
+      </el-button>
       <div v-if="teacher" class="button-row">
         <el-button :disabled="selected.archived" @click="importDialog = true"
           ><Icon name="upload" :size="15" />导入成员</el-button
@@ -187,10 +179,9 @@ async function archiveClass() {
         重置邀请码
       </button>
     </div>
-    <div class="table-toolbar">
-      <h3>{{ teacher ? "班级成员" : "班级信息" }}</h3>
+    <div v-if="teacher" class="table-toolbar">
+      <h3>班级成员</h3>
       <el-input
-        v-if="teacher"
         v-model="memberSearch"
         placeholder="搜索成员编号或昵称"
         style="width: 240px"
@@ -199,7 +190,7 @@ async function archiveClass() {
       ></el-input>
     </div>
     <div v-if="teacher" class="table-scroll">
-      <table>
+      <table class="stacked-table">
         <thead>
           <tr>
             <th>成员</th>
@@ -217,14 +208,14 @@ async function archiveClass() {
                 >{{ m.name }}</span
               >
             </td>
-            <td class="mono">{{ m.id }}</td>
-            <td>{{ m.joined }}</td>
-            <td>
+            <td data-label="用户编号" class="mono">{{ m.id }}</td>
+            <td data-label="加入时间">{{ m.joined }}</td>
+            <td data-label="状态">
               <span class="status-label positive"
                 ><Icon name="success" :size="14" />正常</span
               >
             </td>
-            <td>
+            <td data-label="操作">
               <button class="text-link danger" @click="remove(m.id)">
                 移除
               </button>
@@ -234,12 +225,14 @@ async function archiveClass() {
       </table>
       <el-empty v-if="!members.length" description="暂无成员" />
     </div>
-    <div v-else class="form-panel">
-      <p>任课教师：{{ selected.teacher }}</p>
-      <p>成员数量：{{ selected.memberCount ?? selected.members.length }} 人</p>
-      <el-button @click="router.push('/exams?room=' + selected.id)"
-        >查看本班考试安排 <Icon name="arrow" :size="16"
-      /></el-button>
+    <div v-else-if="roomExams.length" class="room-exams">
+      <RouterLink v-for="exam in roomExams" :key="exam.id" :to="'/exams/' + exam.id">
+        <Icon name="calendar" />
+        <b>{{ exam.title }}</b>
+        <time>{{ formatTime(exam.start) }}</time>
+        <span class="tag" :class="exam.status === '进行中' ? 'green' : 'blue'">{{ exam.receipt ? '已交卷' : exam.status }}</span>
+        <Icon name="right" :size="16" />
+      </RouterLink>
     </div>
   </section>
   <el-empty v-else :description="teacher ? '尚未创建班级' : '尚未加入班级'" /><el-dialog
@@ -279,3 +272,43 @@ async function archiveClass() {
     ></el-dialog
   >
 </template>
+
+<style scoped>
+.room-switcher { flex-wrap: nowrap; }
+.room-switcher button { max-width: 28em; overflow: hidden; text-overflow: ellipsis; flex: none; }
+.room-title, .room-summary, .room-summary span { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.room-title h2 { font-size: 22px; overflow-wrap: anywhere; }
+.room-summary { margin: 13px 0; gap: 12px 24px; font-size: 14px; color: var(--secondary); }
+.room-summary svg { color: #7e72db; }
+.class-details .invite-strip {
+  margin: 0 0 16px;
+  color: #525185;
+  border: none;
+  background: #f5f4ff;
+  border-radius: 12px;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+.invite-strip b { color: #594dc3; font: 600 18px ui-monospace, monospace; letter-spacing: 1px; }
+.class-details .table-toolbar h3 { font-size: 17px; }
+.room-exams a {
+  display: flex;
+  align-items: center;
+  gap: 12px 18px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  padding: 20px 0;
+  color: var(--secondary);
+  transition: color .2s;
+}
+.room-exams b { flex: 1; color: var(--ink); overflow-wrap: anywhere; font-size: 16px; }
+.room-exams a:hover b { color: var(--blue); }
+@media (max-width: 620px) {
+  .room-switcher button { max-width: 76vw; }
+  .room-title h2 { font-size: 19px; }
+  .room-summary { font-size: 13px; gap: 10px 16px; }
+  .room-exams a { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; }
+  .room-exams a > svg:first-child { display: none; }
+  .room-exams time { grid-row: 2; font-size: 13px; }
+}
+</style>

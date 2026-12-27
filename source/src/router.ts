@@ -1,4 +1,5 @@
-import { createRouter, createWebHistory } from "vue-router";
+import { ref } from "vue";
+import { createRouter, createWebHistory, type RouteLocationNormalized } from "vue-router";
 import { state, applyAccount } from "./store";
 import { currentProfile } from "./services/accounts";
 import { platform } from "./services/platform";
@@ -17,7 +18,7 @@ const routes = [
   },
   {
     path: "/settings",
-    component: () => import("./pages/Account.vue"),
+    component: () => import("./pages/Settings.vue"),
     meta: { title: "个人设置" },
   },
   {
@@ -103,7 +104,21 @@ export const router = createRouter({
   routes,
   scrollBehavior: () => ({ top: 0 }),
 });
+export const loadingPage = ref(false);
+let pending: RouteLocationNormalized | undefined;
+let loadingTimer: number;
+function finishNavigation(to: RouteLocationNormalized) {
+  if (pending !== to) return;
+  clearTimeout(loadingTimer);
+  pending = undefined;
+  loadingPage.value = false;
+}
+router.afterEach(finishNavigation);
+router.onError((_, to) => finishNavigation(to));
 router.beforeEach(async (to) => {
+  pending = to;
+  clearTimeout(loadingTimer);
+  loadingTimer = window.setTimeout(() => { loadingPage.value = true; }, 160);
   applyAccount(platform ? await platform.route(to, null) : currentProfile());
   if (!state.loggedIn && to.path !== "/login")
     return { path: "/login", query: { redirect: to.fullPath } };

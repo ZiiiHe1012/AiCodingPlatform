@@ -100,7 +100,7 @@ function extension(path: string) {
 </template>
 <style scoped>
 .project-explorer {
-  background: #f8fafc;
+  background: #f7f9fe;
   border-right: 1px solid #e6ebf2;
   overflow: auto;
   min-width: 0;
@@ -153,7 +153,7 @@ function extension(path: string) {
     bold 10px/1.3 Consolas,
     monospace;
   text-align: center;
-  color: #8a97a9;
+  color: #657997;
 }
 .file-ts {
   color: #2874bc;
@@ -162,10 +162,10 @@ function extension(path: string) {
   color: #359675;
 }
 .file-py {
-  color: #be912c;
+  color: #a56d05;
 }
 .file-json {
-  color: #ba8644;
+  color: #9f5c1f;
 }
 .file-md {
   color: #607baf;
@@ -176,11 +176,14 @@ function extension(path: string) {
   color: #526178;
 }
 .project-explorer :deep(.el-tree-node__content) {
-  height: 30px;
+  height: 31px;
   padding-right: 6px;
+  border-radius: 0 7px 7px 0;
+  transition: background-color .14s ease;
 }
 .project-explorer :deep(.is-current > .el-tree-node__content) {
-  background: #e8effc;
+  background: #e2ebff;
+  font-weight: 600;
   color: #2454c6;
   box-shadow: inset 2px 0 #3976d9;
 }

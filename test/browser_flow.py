@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from threading import Thread
 from unittest.mock import patch
 
@@ -36,6 +37,38 @@ class BrowserTestCase(ApiTestCase):
 
 
 class StudentBrowserTests(BrowserTestCase):
+    def test_opening_local_html_recovers_to_the_served_login(self):
+        page = self.page
+        root = Path(__file__).resolve().parents[1]
+        local = "http://127.0.0.1:4173"
+        page.route(local + "/**", lambda route: route.fulfill(
+            status=302, headers={"Location": route.request.url.replace(local, self.origin, 1)}))
+        page.route(local + "/api/v1/health", lambda route: route.abort(), times=1)
+        page.goto((root / "source/index.html").as_uri())
+        expect(page.locator("#local-start")).to_contain_text("python -m flask --app app serve")
+        expect(page.get_by_role("link", name="打开 CodeLab")).to_have_attribute("href", local + "/")
+        expect(page.locator(".startup img")).to_be_hidden()
+        for folder in ("source", "dist"):
+            with self.subTest(folder=folder):
+                page.goto((root / folder / "index.html").as_uri(), wait_until="commit")
+                expect(page.get_by_placeholder("输入用户名")).to_be_visible()
+                expect(page.locator(".startup")).to_have_count(0)
+
+    def test_illustration_plays_without_extra_controls(self):
+        page = self.page
+        page.emulate_media(reduced_motion="no-preference")
+        page.goto(self.origin + "/login")
+        scene = page.locator(".code-scene")
+        expect(scene.locator(".chip").first).not_to_have_css("animation-name", "none")
+        expect(scene.locator(".chip").first).to_have_css("animation-play-state", "running")
+        expect(scene.locator("button")).to_have_count(0)
+        self.login()
+        expect(page.locator(".personal-home")).to_be_visible()
+        expect(scene.locator(".chip").first).not_to_have_css("animation-name", "none")
+        expect(scene.locator("button")).to_have_count(0)
+        page.emulate_media(reduced_motion="reduce")
+        expect(scene.locator(".chip").first).to_have_css("animation-name", "none")
+
     def test_login_and_refresh_problem_catalog(self):
         self.login()
         page = self.page
@@ -305,3 +338,161 @@ class StudentBrowserTests(BrowserTestCase):
         expect(grades.get_by_text("学生独立研判与验证证据", exact=True)).to_be_visible()
         for value in answers.values():
             expect(grades.locator("dialog pre, .el-dialog pre").first).to_contain_text(value)
+
+
+class PhoneLayoutTests(BrowserTestCase):
+    def setUp(self):
+        super().setUp()
+        self.page.set_viewport_size({"width": 390, "height": 844})
+
+    def assert_fits(self):
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"))
+
+    def test_catalog_filters_and_problem_editor_tabs(self):
+        page = self.page
+        self.login()
+        expect(page.locator(".personal-home")).to_be_visible()
+        page.goto(self.origin + "/problems")
+        repo = page.get_by_role("button", name="xarray")
+        repo.click()
+        expect(repo).to_have_attribute("aria-pressed", "true")
+        expect(page.get_by_role("table").get_by_role("link")).to_have_count(1)
+        self.assert_fits()
+        page.get_by_role("button", name="重置筛选").click()
+        expect(repo).to_have_attribute("aria-pressed", "false")
+        page.get_by_role("button", name="管理我的题库").click()
+        page.get_by_role("button", name="新建工程任务").click()
+        for tab in ("任务与需求", "项目仓库", "验收与评分", "环境与发布"):
+            with self.subTest(tab=tab):
+                button = page.get_by_role("button", name=tab, exact=True)
+                expect(button).to_be_in_viewport(ratio=1)
+                button.click()
+                expect(button).to_have_attribute("aria-pressed", "true")
+                expect(page.get_by_role("heading", name="创建工程任务")).to_be_in_viewport(ratio=1)
+                self.assert_fits()
+
+    def test_admin_row_actions_and_monitor_filters(self):
+        from backend.auth import BUILTIN_ACCOUNTS
+
+        page = self.page
+        username, password = BUILTIN_ACCOUNTS["builtin-admin"][:2]
+        self.assertTrue(page.request.post(self.origin + "/api/v1/auth/login",
+                                         data={"username": username, "password": password}).ok)
+        page.goto(self.origin + "/admin")
+        page.get_by_placeholder("搜索账号、用户编号或昵称").fill(self.username)
+        row = page.get_by_role("row").filter(has_text=self.username)
+        expect(row.get_by_role("button", name="授予教师")).to_be_in_viewport(ratio=1)
+        expect(row.get_by_role("button", name="禁用")).to_be_in_viewport(ratio=1)
+        self.assert_fits()
+        page.goto(self.origin + "/monitor")
+        expect(page.get_by_role("meter", name="代码执行")).to_be_visible()
+        page.get_by_text("原仓完整验证", exact=True).click()
+        expect(page.get_by_role("radio", name="原仓完整验证")).to_be_checked()
+        self.assert_fits()
+        page.goto(self.origin + "/settings/ai")
+        expect(page.get_by_role("button", name="保存辅助强度")).to_be_visible()
+        self.assert_fits()
+
+
+class SettingsBrowserTests(BrowserTestCase):
+    def test_profile_preview_tabs_save_and_logout(self):
+        self.login()
+        page = self.page
+        page.get_by_role("link", name=self.username).click()
+        nickname = page.get_by_role("textbox", name="昵称")
+        expect(nickname).to_have_value(self.username)
+        nickname.fill("林晓")
+        page.get_by_role("textbox", name="所属班级").fill("软件工程 1 班")
+        page.get_by_role("textbox", name="个人简介").fill("在做编程练习")
+        page.get_by_role("button", name="薄荷头像").click()
+        expect(page.locator(".settings-identity .avatar-mint")).to_have_text("林")
+        expect(page.get_by_role("heading", name="林晓")).to_be_visible()
+        expect(page.locator(".profile-link")).to_contain_text(self.username)
+        page.get_by_text("选择或输入技术标签").click()
+        page.get_by_role("option", name="Python").click()
+        page.keyboard.press("Escape")
+        page.get_by_role("tab", name="个人资料").press("ArrowRight")
+        expect(page.get_by_role("tab", name="账户安全")).to_be_focused()
+        expect(nickname).to_be_hidden()
+        page.get_by_role("tab", name="个人资料").click()
+        expect(nickname).to_have_value("林晓")
+        page.get_by_role("button", name="保存资料").click()
+        expect(page.locator(".profile-link")).to_contain_text("林晓")
+        page.reload()
+        expect(nickname).to_have_value("林晓")
+        expect(page.get_by_role("button", name="薄荷头像")).to_have_attribute("aria-pressed", "true")
+        expect(page.get_by_role("tabpanel")).to_contain_text("Python")
+        expect(page.get_by_role("textbox", name="所属班级")).to_have_value("软件工程 1 班")
+        expect(page.get_by_role("textbox", name="个人简介")).to_have_value("在做编程练习")
+        page.get_by_role("tab", name="账户安全").click()
+        page.get_by_placeholder("8–64 位密码").fill("new-password")
+        page.get_by_role("button", name="修改并重新登录").click()
+        expect(page.get_by_role("alert")).to_have_text("两次输入的新密码不一致")
+        page.get_by_role("button", name="退出登录").click()
+        expect(page.get_by_placeholder("输入用户名")).to_be_visible()
+
+    def test_logout_failure_and_already_expired_session(self):
+        self.login()
+        page = self.page
+        page.get_by_role("link", name="编辑资料").click()
+        page.get_by_role("tab", name="账户安全").click()
+        logout = page.get_by_role("button", name="退出登录")
+        page.route("**/api/v1/auth/logout", lambda route: route.fulfill(
+            status=403, json={"message": "写入请求必须来自当前站点"}), times=1)
+        logout.click()
+        expect(page.get_by_text("写入请求必须来自当前站点")).to_be_visible()
+        expect(logout).to_be_enabled()
+        page.context.clear_cookies()
+        logout.click()
+        expect(page.get_by_placeholder("输入用户名")).to_be_visible()
+
+    def test_settings_and_drawer_at_phone_width(self):
+        page = self.page
+        page.set_viewport_size({"width": 390, "height": 844})
+        self.login()
+        page.get_by_role("link", name="个人设置").click()
+        expect(page.get_by_role("button", name="保存资料")).to_be_in_viewport(ratio=1)
+        page.get_by_role("textbox", name="昵称").fill("长昵称" * 8)
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        toggle = page.get_by_role("button", name="展开左侧导航")
+        toggle.click()
+        nav = page.get_by_role("navigation", name="主导航")
+        expect(nav.get_by_role("link")).to_have_count(9)
+        expect(page.get_by_role("button", name="关闭导航")).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(toggle).to_be_focused()
+        toggle.click()
+        nav.get_by_role("link", name="探索题库").click()
+        expect(page).to_have_url(self.origin + "/problems")
+        expect(toggle).to_have_attribute("aria-expanded", "false")
+        page.set_viewport_size({"width": 1366, "height": 768})
+        expect(nav.get_by_role("link", name="探索题库")).to_have_attribute("aria-current", "page")
+        page.get_by_role("button", name="收起左侧导航").click()
+        page.reload()
+        expect(toggle).to_have_attribute("aria-expanded", "false")
+        toggle.click()
+        expect(nav.get_by_role("link", name="探索题库")).to_be_in_viewport()
+
+    def test_management_shortcuts_by_role(self):
+        from backend.auth import BUILTIN_ACCOUNTS
+
+        page = self.page
+        for role in ("teacher", "admin"):
+            with self.subTest(role=role):
+                username, password = BUILTIN_ACCOUNTS["builtin-" + role][:2]
+                self.assertTrue(page.request.post(self.origin + "/api/v1/auth/login",
+                                                 data={"username": username, "password": password}).ok)
+                page.set_viewport_size({"width": 1280, "height": 720})
+                page.goto(self.origin + "/settings")
+                nav = page.get_by_role("navigation", name="主导航")
+                expect(nav.get_by_role("link", name="成绩与复核")).to_be_visible()
+                expect(nav.get_by_role("link", name="用户与权限")).to_have_count(int(role == "admin"))
+                ai = nav.get_by_role("link", name="AI 服务设置")
+                expect(ai).to_have_attribute("href", "/settings/ai")
+                expect(ai).to_be_in_viewport(ratio=1)
+                expect(page.get_by_role("button", name="保存资料")).to_be_in_viewport(ratio=1)
+                page.set_viewport_size({"width": 320, "height": 650})
+                page.get_by_role("button", name="展开左侧导航").click()
+                expect(ai).to_be_in_viewport(ratio=1)
+                nav.get_by_role("link", name="运行监控").click()
+                expect(page).to_have_url(self.origin + "/monitor")

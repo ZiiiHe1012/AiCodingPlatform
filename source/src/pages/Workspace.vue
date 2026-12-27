@@ -3,6 +3,7 @@ import {
   ref,
   computed,
   watch,
+  h,
   nextTick,
   onMounted,
   onBeforeUnmount,
@@ -25,9 +26,11 @@ import { api, isMock, ApiError, request } from "../services/api";
 import { aiStrengthLabels, canUseAI, formatTime, validatePackagePath } from "../domain";
 import { downloadProject, sameFiles, upgradeDraft } from "../project";
 import type { Draft, ProjectFiles } from "../types";
-const CodeEditor = defineAsyncComponent(
-  () => import("../components/CodeEditor.vue"),
-);
+const CodeEditor = defineAsyncComponent({
+  loader: () => import("../components/CodeEditor.vue"),
+  delay: 0,
+  loadingComponent: () => h("div", { class: "editor-loading", role: "status" }, "正在加载编辑器…"),
+});
 const route = useRoute(),
   router = useRouter();
 const exam = computed(() => state.exams.find((e) => e.id === route.query.exam));
@@ -81,12 +84,17 @@ const suggestions = ref<{ path: string; content: string; original: string }[]>([
 const suggestionDiffs = computed(() => suggestions.value.flatMap(
   ({ path, original, content }) => computeHunkDiffs(path, original, content),
 ));
+const unsaved = { icon: "circle", text: "有未保存修改" };
+const synchronized = { icon: "success", text: "已同步到服务器" };
+const saveState = ref(pendingDraft ? { icon: "clock", text: "已恢复本地修改" }
+  : initial ? synchronized : { icon: "circle", text: "尚未保存" });
+const statement = ref<HTMLElement>();
+const results = ref<HTMLElement>();
 const explanation = ref(initial?.explanation || ""),
   version = ref(confirmed?.version || 0),
   file = ref(initial?.activeFile || problem.value?.entryFile || "README.md"),
   leftTab = ref("项目任务"),
   bottomTab = ref("项目检查"),
-  saveState = ref(pendingDraft ? "已恢复本地修改" : initial ? "已同步到服务器" : "尚未保存"),
   readOnly = ref(false),
   offline = ref(!navigator.onLine),
   conflict = ref(!!diverged),
@@ -100,6 +108,8 @@ const explanation = ref(initial?.explanation || ""),
   showSuggestion = ref(false),
   chat = ref<ChatMessage[]>([...(initial?.aiHistory || [])]),
   receipt = ref(exam.value?.receipt || "");
+watch(leftTab, () => statement.value?.scrollTo(0, 0));
+watch(bottomTab, () => results.value?.scrollTo(0, 0));
 const waitingForReply = computed(() => aiBusy.value && chat.value.at(-1)?.role === "user");
 const visibleChat = computed<ChatMessage[]>(() => {
   if (!waitingForReply.value) return chat.value;
@@ -263,29 +273,29 @@ function keepLocal() {
   if (frozen.value || revision === synced || conflict.value) return;
   try {
     draftStore.setItem(unsyncedKey, JSON.stringify(snapshot()));
-    if (offline.value) saveState.value = "已保存到本地";
+    if (offline.value) saveState.value = { icon: "save", text: "已保存到本地" };
   } catch {
-    saveState.value = "本地空间不足，请下载草稿";
+    saveState.value = { icon: "warning", text: "本地空间不足，请下载草稿" };
   }
 }
 async function saveDraft(): Promise<boolean> {
   const sent = revision;
   const outgoing = snapshot();
-  saveState.value = "保存中…";
+  saveState.value = { icon: "refresh", text: "保存中…" };
   try {
     const result = await api.saveDraft(key, outgoing);
     version.value = result.version;
     synced = sent;
     if (revision === sent) {
       draftStore.removeItem(unsyncedKey);
-      saveState.value = isMock ? "已保存" : "已同步到服务器";
+      saveState.value = isMock ? { icon: "success", text: "已保存" } : synchronized;
     } else {
       keepLocal();
-      saveState.value = "有未保存修改";
+      saveState.value = unsaved;
     }
     return true;
   } catch (e) {
-    saveState.value = (e as Error).message;
+    saveState.value = { icon: "warning", text: (e as Error).message };
     keepLocal();
     if (e instanceof ApiError && e.status === 409 && e.message.includes("草稿")) conflict.value = true;
     return false;
@@ -309,7 +319,7 @@ watch([files, explanation, chat, file], () => {
   if (frozen.value || conflict.value) return;
   resumeVisible.value = false;
   revision++;
-  saveState.value = "有未保存修改";
+  saveState.value = unsaved;
   clearTimeout(saveTimer);
   clearTimeout(localTimer);
   if (offline.value) keepLocal();
@@ -363,7 +373,7 @@ function loadDraft(draft: Draft, status: string) {
   clearTimeout(localTimer);
   synced = revision;
   draftStore.removeItem(unsyncedKey);
-  saveState.value = status;
+  saveState.value = { icon: "success", text: status };
 }
 function openRestart() {
   wholeExam.value = false;
@@ -584,7 +594,7 @@ async function handIn(auto = false) {
     ElMessage.success(auto ? "考试已结束，已自动交卷" : "交卷成功");
   } catch (e) {
     if (!auto) ElMessage.error((e as Error).message);
-    else saveState.value = "正在确认交卷结果";
+    else saveState.value = { icon: "clock", text: "正在确认交卷结果" };
   } finally {
     confirming.value = false;
     busy.value = false;
@@ -668,7 +678,7 @@ onMounted(() => {
     conflict.value = false;
     synced = revision;
     draftStore.removeItem(unsyncedKey);
-    saveState.value = "已同步到服务器";
+    saveState.value = synchronized;
   }
   if (problem.value && !frozen.value && !conflict.value) void save();
 });
@@ -719,7 +729,7 @@ onBeforeUnmount(() => {
       <div>
         <span v-if="exam" class="countdown"
           ><Icon name="clock" :size="16" />{{ timeText }} </span
-        ><el-button v-if="platform?.live" @click="studentSandbox?.openTerminal()">个人沙箱</el-button><el-button :loading="running" :disabled="frozen" @click="run()"
+        ><el-button v-if="platform?.live" @click="studentSandbox?.openTerminal()"><Icon name="terminal" :size="15" />个人沙箱</el-button><el-button :loading="running" :disabled="frozen" @click="run()"
           ><Icon name="play" :size="15" />{{ upstream ? "完整验证" : "检查项目" }}</el-button
         ><el-button
           type="primary"
@@ -764,12 +774,13 @@ onBeforeUnmount(() => {
 
     <ResizableWorkspace
       ><template #statement>
-        <section class="work-statement">
+        <section ref="statement" class="work-statement">
           <div class="work-tabs">
             <button
               v-for="t in ['项目任务', '验收标准', '评分量规']"
               :key="t"
               :class="{ active: leftTab === t }"
+              :aria-pressed="leftTab === t"
               @click="leftTab = t"
             >
               {{ t }}
@@ -913,11 +924,8 @@ onBeforeUnmount(() => {
                 :read-only="frozen"
               />
               <div class="editor-status">
-                <span
-                  ><Icon
-                    :name="conflict || offline ? 'warning' : 'success'"
-                    :size="12"
-                  />{{ saveState }}</span
+                <span role="status" :class="'save-' + saveState.icon"
+                  ><Icon :key="saveState.icon" :name="saveState.icon" :size="14" />{{ saveState.text }}</span
                 ><span
                   >UTF-8 · v{{ version }}
                   <button class="text-link tiny" :disabled="frozen" @click="saveCurrent">
@@ -925,12 +933,13 @@ onBeforeUnmount(() => {
                   </button></span
                 >
               </div>
-              <div class="results-panel">
+              <div ref="results" class="results-panel">
                 <div class="work-tabs">
                   <button
                     v-for="t in platform?.live ? ['项目检查', '验证说明', '草稿历史'] : ['项目检查', '验证说明']"
                     :key="t"
                     :class="{ active: bottomTab === t }"
+                    :aria-pressed="bottomTab === t"
                     @click="t === '草稿历史' ? refreshHistory() : bottomTab = t"
                   >
                     {{ t }}
@@ -998,7 +1007,24 @@ onBeforeUnmount(() => {
           </div>
           <div ref="chatBody" class="chat-body">
             <div class="ai-intro" v-if="!chat.length">
-              <span class="ai-spark"><Icon name="sparkles" :size="26" /></span>
+              <svg class="assistant-art" viewBox="0 0 176 92" fill="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id="spark-light" x2=".8" y2="1">
+                    <stop stop-color="#b9afff" />
+                    <stop offset=".5" stop-color="#8570ff" />
+                    <stop offset="1" stop-color="#435de8" />
+                  </linearGradient>
+                </defs>
+                <ellipse cx="88" cy="77" rx="38" ry="5" fill="#e9ecff" />
+                <ellipse cx="89" cy="46" rx="72" ry="16" transform="rotate(-13 89 46)" stroke="#b7c9ff" stroke-dasharray="3 5" />
+                <path d="M87 5c-6 24-12 30-36 36 24 6 30 12 36 36 6-24 12-30 36-36C99 35 93 29 87 5Z" fill="url(#spark-light)" />
+                <path d="M87 5v36H51c24-6 30-12 36-36Z" fill="white" opacity=".3" />
+                <path d="M87 77V41h36c-24 6-30 12-36 36Z" fill="#4838cc" opacity=".3" />
+                <path d="M124 8c-2 8-5 11-13 13 8 2 11 5 13 13 2-8 5-11 13-13-8-2-11-5-13-13Z" fill="#37c6bf" />
+                <path d="M49 49c-2 7-3 8-10 10 7 2 8 3 10 10 2-7 3-8 10-10-7-2-8-3-10-10Z" fill="#ffa835" />
+                <circle cx="32" cy="32" r="3" fill="#a5b5ff" />
+                <circle cx="140" cy="55" r="4" fill="#dbd2ff" />
+              </svg>
 
               <button
                 v-for="q in [
@@ -1008,7 +1034,7 @@ onBeforeUnmount(() => {
                 ]"
                 :key="q"
                 class="suggestion-prompt"
-                :disabled="frozen"
+                :disabled="frozen || !aiAllowed || aiBusy"
                 @click="
                   message = q;
                   ask(true);
@@ -1046,6 +1072,7 @@ onBeforeUnmount(() => {
           <div class="chat-input">
             <el-input
               v-model="message"
+              aria-label="向 AI 助手提问"
               type="textarea"
               :rows="3"
               :disabled="!aiAllowed || frozen"
