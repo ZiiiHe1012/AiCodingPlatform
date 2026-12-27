@@ -1,42 +1,32 @@
-[
-  {
-    "dimension": "D1",
-    "module": "subprocess",
-    "function": "call",
-    "args": [
-      [
-        "python",
-        "-m",
-        "pytest",
-        "-q",
-        "--tb=short",
-        "--disable-warnings",
-        "sympy/matrices/expressions/tests/test_blockmatrix.py::test_issue_17624",
-        "sympy/matrices/expressions/tests/test_matadd.py::test_zero_matrix_add"
-      ]
-    ],
-    "expected": 0
-  },
-  {
-    "dimension": "D2",
-    "module": "subprocess",
-    "function": "call",
-    "args": [
-      [
-        "python",
-        "-m",
-        "pytest",
-        "-q",
-        "--tb=short",
-        "--disable-warnings",
-        "sympy/matrices/expressions/tests/test_blockmatrix.py::test_bc_matadd",
-        "sympy/matrices/expressions/tests/test_blockmatrix.py::test_bc_transpose",
-        "sympy/matrices/expressions/tests/test_blockmatrix.py::test_bc_dist_diag",
-        "sympy/matrices/expressions/tests/test_blockmatrix.py::test_block_plus_ident",
-        "sympy/matrices/expressions/tests/test_blockmatrix.py::test_BlockMatrix",
-        "sympy/matrices/expressions/tests/test_blockmatrix.py::test_block_collapse_explicit_matrices"
-      ]
-    ],
-    "expected": 0
-  }
-]
+{
+  "runner": "sympy",
+  "files": [
+    "sympy/matrices/expressions/tests/test_blockmatrix.py",
+    "sympy/matrices/expressions/tests/test_matadd.py"
+  ],
+  "FAIL_TO_PASS": [
+    "test_issue_17624",
+    "test_zero_matrix_add"
+  ],
+  "PASS_TO_PASS": [
+    "test_bc_matmul",
+    "test_bc_matadd",
+    "test_bc_transpose",
+    "test_bc_dist_diag",
+    "test_block_plus_ident",
+    "test_BlockMatrix",
+    "test_block_collapse_explicit_matrices",
+    "test_BlockMatrix_trace",
+    "test_BlockMatrix_Determinant",
+    "test_squareBlockMatrix",
+    "test_BlockDiagMatrix",
+    "test_blockcut",
+    "test_reblock_2x2",
+    "test_deblock",
+    "test_sort_key",
+    "test_matadd_sympify",
+    "test_matadd_of_matrices",
+    "test_doit_args",
+    "test_generic_identity"
+  ]
+}

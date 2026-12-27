@@ -13,7 +13,7 @@ from .student_runner import RunnerUnavailable
 
 bp = Blueprint("local_runner", __name__)
 DEVICE_ENDPOINTS = {"local_runner.connect", "local_runner.poll", "local_runner.result"}
-DEFAULT_IMAGE = "ghcr.io/ziiihe1012/aicodingplatform/runner:5"
+DEFAULT_IMAGE = "ghcr.io/ziiihe1012/aicodingplatform/runner:6"
 OFFLINE = "本机运行器未连接，请在个人沙箱中配对并启动运行器。"
 HEARTBEAT = 20
 

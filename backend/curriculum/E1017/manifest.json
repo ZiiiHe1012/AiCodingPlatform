@@ -1,4 +1,5 @@
 {
+  "version": "v1.2",
   "title": "Django · 联合查询的排序与列投影",
   "repository": "django/django",
   "entryFile": "django/db/models/sql/compiler.py",

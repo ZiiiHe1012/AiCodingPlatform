@@ -462,7 +462,7 @@ def _finished_activity(activity):
         if not isinstance(step, dict):
             continue
         kind = step.get("kind")
-        if kind not in ("accepted", "started", "resumed", "received", "read", "edited", "needsRevision",
+        if kind not in ("accepted", "started", "resumed", "received", "read", "searched", "edited", "needsRevision",
                         "tested", "testUnavailable", "done", "failed", "cancelled"):
             continue
         item = {"kind": kind}

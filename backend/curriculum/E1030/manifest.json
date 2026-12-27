@@ -1,4 +1,5 @@
 {
+  "version": "v1.2",
   "title": "SymPy · 连续分布的累积分布函数",
   "repository": "sympy/sympy",
   "entryFile": "sympy/stats/crv_types.py",

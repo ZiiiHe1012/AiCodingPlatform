@@ -1,4 +1,5 @@
 {
+  "version": "v1.2",
   "title": "Django · 按父对象预取前几条关联记录",
   "repository": "django/django",
   "entryFile": "django/db/models/fields/related_descriptors.py",

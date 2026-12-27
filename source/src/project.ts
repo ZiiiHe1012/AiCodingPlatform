@@ -1,55 +1,5 @@
 import { zipSync, strToU8 } from "fflate";
 import type { Problem, ProjectFiles, Draft } from "./types";
-import { validatePackagePath, weightedScore } from "./domain";
-
-export function validateProject(p: Problem): string[] {
-  const errors: string[] = [];
-  for (const key of [
-    "title",
-    "description",
-    "stack",
-    "repository",
-    "entryFile",
-    "source",
-  ] as const)
-    if (!p[key]?.trim()) errors.push(`${key} 不能为空`);
-  if (!Number.isFinite(p.duration) || p.duration < 15)
-    errors.push("建议时长至少 15 分钟");
-  if (!p.files || !Object.hasOwn(p.files, p.entryFile))
-    errors.push("入口文件不存在");
-  else if (!p.files[p.entryFile].trim()) errors.push("入口文件内容不能为空");
-  if (
-    !Object.entries(p.files || {}).some(
-      ([path, text]) =>
-        /(^tests?\/|[./]test[./]|test_)/.test(path) && text.trim(),
-    )
-  )
-    errors.push("请提供至少一个非空测试文件");
-  for (const path of Object.keys(p.files || {}))
-    if (!validatePackagePath(path) || path.endsWith("/"))
-      errors.push("文件路径无效：" + path);
-  if (!p.requirements?.length || p.requirements.some((r) => !r.trim()))
-    errors.push("请填写需求清单");
-  if (
-    !p.acceptance?.length ||
-    p.acceptance.some(
-      (a) => !a.id?.trim() || !a.scenario?.trim() || !a.expected?.trim(),
-    )
-  )
-    errors.push("请填写验收场景及预期行为");
-  if (new Set(p.acceptance?.map((a) => a.id)).size !== p.acceptance?.length)
-    errors.push("验收编号不能重复");
-  if (!p.deliverables?.length) errors.push("请选择交付物");
-  if (!p.commands?.test?.trim()) errors.push("请填写测试命令");
-  if (!p.evaluation || p.evaluation.timeout < 1 || p.evaluation.memory < 128)
-    errors.push("运行资源配置无效");
-  try {
-    weightedScore([0, 0, 0, 0, 0, 0], p.weights);
-  } catch (e) {
-    errors.push((e as Error).message);
-  }
-  return errors;
-}
 
 export function downloadProject(
   name: string,

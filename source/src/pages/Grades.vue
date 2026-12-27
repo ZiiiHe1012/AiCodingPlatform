@@ -4,6 +4,7 @@ import { useRoute } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { state } from "../store";
 import { dimensionNames, formatTime, weightedScore } from "../domain";
+import GradeEvidence from "../components/GradeEvidence.vue";
 import Icon from "../components/Icon.vue";
 import { request } from "../services/api";
 import { allPages, showError, type FinalSubmission, type GradeRow, type ProcessRecord } from "../services/management";
@@ -301,6 +302,13 @@ async function exportCSV() {
         </details>
       </details>
       <p v-if="report.grading_note">{{ report.grading_note }}</p>
+      <details v-if="report.dimensions.length">
+        <summary>逐项评分依据</summary>
+        <section v-for="dimension in report.dimensions" :key="dimension.id">
+          <b>{{ dimension.id }} · {{ dimensionNames[Number(dimension.id.slice(1)) - 1] }} · {{ dimension.score }} 分</b>
+          <GradeEvidence :dimension="dimension" />
+        </section>
+      </details>
       <div v-if="canAdjust" class="grade-adjustments">
         <label v-for="(d, i) in dimensionNames" :key="d">{{ d }}<el-input-number v-model="scores[i]" :min="0" :max="100" :precision="2"/></label>
       </div>

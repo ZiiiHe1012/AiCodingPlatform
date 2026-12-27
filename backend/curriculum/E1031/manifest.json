@@ -1,4 +1,5 @@
 {
+  "version": "v1.2",
   "title": "SymPy · 矩阵差在多种输出中的符号一致性",
   "repository": "sympy/sympy",
   "entryFile": "sympy/printing/latex.py",

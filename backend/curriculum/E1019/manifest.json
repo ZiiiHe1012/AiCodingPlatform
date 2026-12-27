@@ -1,4 +1,5 @@
 {
+  "version": "v1.2",
   "title": "Django · 合并级联删除中的重复查询",
   "repository": "django/django",
   "entryFile": "django/db/models/deletion.py",

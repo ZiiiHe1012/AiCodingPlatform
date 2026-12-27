@@ -41,50 +41,131 @@ class ObjectiveScoreTests(unittest.TestCase):
                          [("D1", 50, 40), ("D2", 0, 15)])
 
 
+    def test_each_group_counts_once_and_timeout_cannot_pass(self):
+        cases = [{"dimension": dim, "module": "main", "function": "check", "expected": True}
+                 for dim in ("D1", "D1", "D1", "D2")]
+        runs = [{"code": 0, "output": "true", "timed_out": expired} for expired in [False, False, True, True]]
+        with patch.object(grading, "sandbox", side_effect=runs):
+            rows = grading.objective_scores({}, {"weights": [40, 15, 15, 10, 10, 10]},
+                                            {"cases.json": json.dumps(cases)}, lambda: None)
+        self.assertEqual([row["score"] for row in rows], [66.67, 0])
+
+
 class RubricTests(unittest.TestCase):
     def setUp(self):
-        self.project = {"main.py": "def double(n):\n    return 2 * n\n"}
         self.weights = [40, 15, 15, 10, 10, 10]
-        self.rows = [{
-            "id": dim, "score": 100, "criteria": {first: 75, second: 50},
-            "suggestion": "增加零值用例。",
-            "evidence": [{"file": "main.py", "line": 2, "quote": "return 2 * n",
-                          "description": "返回输入的两倍。"}],
-        } for dim, first, second in [
-            ("D3", "clarity", "structure"), ("D4", "design", "efficiency"),
-            ("D5", "coverage", "assertions"), ("D6", "rationale", "verification"),
-        ]]
+        self.files = {"main.py": "def double(n):\n    return 2 * n\n",
+                      "tests/test_more.py": "assert double(0) == 0"}
+        self.snapshot = {"problemSnapshot": {"id": "E1002", "weights": self.weights,
+                         "files": {"main.py": "def double(n):\n    return n\n"}},
+                         "files": self.files, "explanation": "用零值复测，预期与实测均为零。"}
+        self.rows = []
+        for dim, criteria in (
+            ("D3", ("clarity", "structure", "maintenance")),
+            ("D4", ("interfaces", "state", "efficiency")),
+            ("D5", ("behavior", "boundaries", "assertions")),
+            ("D6", ("diagnosis", "tradeoffs", "verification")),
+        ):
+            ref = {"file": "main.py", "line": 2, "quote": "return 2 * n"}
+            if dim == "D5":
+                ref = {"file": "tests/test_more.py", "line": 1, "quote": "assert double(0)"}
+            if dim == "D6":
+                ref = {"line": 1, "quote": "用零值复测"}
+            self.rows.append({"id": dim, "score": 100, "suggestion": "增加负数用例。",
+                              "criteria": {key: {**ref, "score": score, "reason": f"尚需验证 {key}。"}
+                                           for key, score in zip(criteria, (75, 50, 25))}})
+
+    def review(self):
+        with patch.object(grading.model_client, "chat", return_value=({"dimensions": self.rows}, 100)) as chat:
+            self.chat = chat
+            return grading.review_project(self.snapshot, [], [], lambda: None, "test", "grade")
 
     def test_server_scores_criteria_even_if_the_model_claims_full_marks(self):
-        result = grading.validate_rubric({"dimensions": self.rows}, self.project, self.weights,
-                                         require_criteria=True)
-        self.assertEqual([(r["id"], r["score"]) for r in result],
-                         [("D3", 62.5), ("D4", 65), ("D5", 65), ("D6", 62.5)])
+        result = self.review()
+        self.assertEqual([r["score"] for r in result], [50, 53.75, 47.5, 50])
+        self.assertEqual(result[3]["evidence"][0]["source"], "explanation")
+        self.assertEqual(result[2]["evidence"][2]["criterion"], "assertions")
+        self.assertEqual([sum(c["weight"] for c in row["criteria"]) for row in result], [100] * 4)
+
+    def test_invalid_or_missing_criterion_does_not_fall_back_to_dimension_score(self):
+        row = self.rows[0]
+        marks = row["criteria"]
+        for invalid in (None, {}, {"clarity": 100}, dict.fromkeys(marks, 100),
+                        {**marks, "clarity": {**marks["clarity"], "score": 85}},
+                        {**marks, "clarity": {**marks["clarity"], "reason": " "}}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                row["criteria"] = invalid
+                self.review()
+            self.assertEqual(self.chat.call_count, 3)
 
     def test_evidence_must_quote_the_referenced_line(self):
-        self.rows[0]["evidence"][0]["line"] = 1
-        with self.assertRaises(ValueError):
-            grading.validate_rubric({"dimensions": self.rows}, self.project, self.weights,
-                                    require_criteria=True)
+        self.rows[0]["criteria"]["clarity"]["quote"] = "return 42"
+        with self.assertRaisesRegex(ValueError, "clarity"):
+            self.review()
+
+    def test_rejects_template_lines_and_cross_dimension_evidence(self):
+        for index, key, invalid in [
+                (0, "clarity", {"line": 1, "quote": "def double(n):"}),
+                (1, "state", {"line": True}),
+                (2, "assertions", {"file": "main.py", "line": 2, "quote": "return 2 * n"}),
+                (3, "tradeoffs", {"file": "main.py", "line": 2, "quote": "return 2 * n"}),
+                (3, "verification", {"quote": "pytest passed"})]:
+            with self.subTest(dim=index, key=key), patch.dict(self.rows[index]["criteria"][key], invalid):
+                with self.assertRaisesRegex(ValueError, key):
+                    self.review()
+
+    def test_one_generic_comment_cannot_justify_every_criterion(self):
+        self.rows[1]["criteria"]["interfaces"] = self.rows[0]["criteria"]["clarity"]
+        with self.assertRaisesRegex(ValueError, "D4.interfaces"):
+            self.review()
+
+    def test_template_tests_and_absent_notes_cannot_earn_points(self):
+        self.snapshot["problemSnapshot"]["files"]["tests/test_more.py"] = self.files["tests/test_more.py"]
+        self.snapshot["explanation"] = ""
+        for row in self.rows[2:]:
+            with self.assertRaisesRegex(ValueError, row["id"]):
+                self.review()
+            row["criteria"] = {key: {"score": 0, "reason": "未提供相应作答"} for key in row["criteria"]}
+        result = self.review()
+        self.assertEqual([r["score"] for r in result[2:]], [0, 0])
+        self.assertEqual(json.loads(self.chat.call_args.args[0][1]["content"])["test_files"], [])
+
+    def test_analysis_deliverable_counts_as_reasoning_not_implementation(self):
+        self.files["ANALYSIS.md"] = "用零值复测，预期与实测均为零。"
+        self.snapshot["explanation"] = ""
+        for mark in self.rows[3]["criteria"].values():
+            mark["file"] = "ANALYSIS.md"
+        self.assertEqual(self.review()[3]["evidence"][0]["file"], "ANALYSIS.md")
+        self.rows[0]["criteria"]["clarity"].update(file="ANALYSIS.md", line=1, quote="用零值复测")
+        with self.assertRaisesRegex(ValueError, "clarity"):
+            self.review()
+
+    def test_repeated_unverifiable_claim_is_sent_to_review_not_auto_scored(self):
+        invalid = {"score": 100, "reason": "声称已有完整的回归验证", "file": "main.py",
+                   "line": 2, "quote": "return 2 * n"}
+        self.rows[2]["criteria"]["assertions"] = invalid
+        with self.assertRaisesRegex(ValueError, "D5.assertions"):
+            self.review()
+        self.assertEqual(self.chat.call_count, 3)
 
     def test_large_upstream_review_preserves_line_numbers_and_deleted_lines(self):
         prefix = "".join(f"item_{i} = {i}\n" for i in range(14000))
-        before = prefix + "return 1\nobsolete = 3\n"
-        after = prefix + "return 2 * n\n"
-        initial = {"main.py": before, "other.py": prefix}
-        final = {"main.py": after, "other.py": prefix, "tests/test_more.py": "assert double(0) == 0"}
-        snapshot = {"problemSnapshot": {"id": "E1026", "files": initial, "weights": self.weights}, "files": final}
-        for row in self.rows:
-            row["evidence"][0]["line"] = 14001
-        with patch.object(grading.model_client, "chat", return_value=({"dimensions": self.rows}, 100)) as chat:
-            scored = grading.review_project(snapshot, [], [], lambda: None, "test", "grade")
-        self.assertEqual(len(scored), 4)
-        prompt = json.loads(chat.call_args.args[0][1]["content"])
+        initial = {"main.py": prefix + "return 1\nobsolete = 3\n", "other.py": prefix}
+        self.snapshot["problemSnapshot"].update(id="E1026", files=initial)
+        self.files.update({"main.py": prefix + "return 2 * n\n", "other.py": prefix})
+        for row in self.rows[:2]:
+            for mark in row["criteria"].values():
+                mark["line"] = 14001
+        self.review()
+        prompt = json.loads(self.chat.call_args.args[0][1]["content"])
         self.assertNotIn("other.py", prompt["files"])
         self.assertIn("14001 | return 2 * n", prompt["files"]["main.py"])
         self.assertIn("obsolete = 3", prompt["baseline_for_changed_or_deleted_files"]["main.py"])
         self.assertIn("assert double(0)", prompt["files"]["tests/test_more.py"])
         self.assertLess(len(prompt["files"]["main.py"]), 1000)
+        self.rows[0]["criteria"]["clarity"].update(line=1, quote="item_0")
+        with self.assertRaisesRegex(ValueError, "clarity"):
+            self.review()
 
     def test_large_rewrites_are_not_silently_truncated(self):
         snapshot = {"problemSnapshot": {"id": "E1026", "files": {}, "weights": self.weights},

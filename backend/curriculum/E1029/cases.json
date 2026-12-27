@@ -1,41 +1,19 @@
-[
-  {
-    "dimension": "D1",
-    "module": "subprocess",
-    "function": "call",
-    "args": [
-      [
-        "python",
-        "-m",
-        "pytest",
-        "-q",
-        "--tb=short",
-        "--disable-warnings",
-        "sympy/combinatorics/tests/test_permutations.py::test_Permutation_subclassing"
-      ]
-    ],
-    "expected": 0
-  },
-  {
-    "dimension": "D2",
-    "module": "subprocess",
-    "function": "call",
-    "args": [
-      [
-        "python",
-        "-m",
-        "pytest",
-        "-q",
-        "--tb=short",
-        "--disable-warnings",
-        "sympy/combinatorics/tests/test_permutations.py::test_josephus",
-        "sympy/combinatorics/tests/test_permutations.py::test_ranking",
-        "sympy/combinatorics/tests/test_permutations.py::test_mul",
-        "sympy/combinatorics/tests/test_permutations.py::test_args",
-        "sympy/combinatorics/tests/test_permutations.py::test_Cycle",
-        "sympy/combinatorics/tests/test_permutations.py::test_from_sequence"
-      ]
-    ],
-    "expected": 0
-  }
-]
+{
+  "runner": "sympy",
+  "files": [
+    "sympy/combinatorics/tests/test_permutations.py"
+  ],
+  "FAIL_TO_PASS": [
+    "test_Permutation_subclassing"
+  ],
+  "PASS_TO_PASS": [
+    "test_Permutation",
+    "test_josephus",
+    "test_ranking",
+    "test_mul",
+    "test_args",
+    "test_Cycle",
+    "test_from_sequence",
+    "test_printing_cyclic"
+  ]
+}

@@ -49,15 +49,15 @@ def init_db(conn):
     conn.execute("INSERT OR IGNORE INTO banks(id,name) VALUES(?,?)", (BUILTIN, "内置题库"))
     for p, private, reference in curriculum.builtin_projects():
         conn.execute("INSERT OR IGNORE INTO projects VALUES(?,?)", (p["id"], BUILTIN))
-        seq = 2 if p["version"] in ("v1.1", "v2.0") else 1
+        seq = {"v1.1": 2, "v1.2": 3, "v2.0": 2}.get(p["version"], 1)
         if p["id"] not in curriculum.UPSTREAM_IDS:
             # Restore only the retired classroom version, never a teacher's unpublished edit.
             conn.execute("""UPDATE problem_versions SET status='已发布'
                 WHERE problem_id=? AND version=? AND status='已退役' AND json_extract(metadata,'$.status')='已发布'
                   AND problem_id IN (SELECT id FROM projects WHERE bank_id='builtin')""", (p["id"], p["version"]))
-        elif seq == 2:
+        else:
             conn.execute("""UPDATE problem_versions SET status='已下架'
-                WHERE problem_id=? AND version='v1.0' AND status='已发布'""", (p["id"],))
+                WHERE problem_id=? AND seq<? AND status='已发布'""", (p["id"], seq))
         conn.execute("""INSERT OR IGNORE INTO problem_versions
             (problem_id,seq,version,status,metadata,private_tests,reference_files) VALUES(?,?,?,?,?,?,?)""",
                      (p["id"], seq, p["version"], p["status"], obj(p), obj(private), obj(reference)))
