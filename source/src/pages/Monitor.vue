@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import LoadState from "../components/LoadState.vue";
 import PageHeading from "../components/PageHeading.vue";
 import { ref, computed, onMounted, onBeforeUnmount } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { formatTime } from "../domain";
 import { request } from "../services/api";
-import { showError, type ProcessRecord } from "../services/management";
+import { errorText, showError, type ProcessRecord } from "../services/management";
 import Icon from "../components/Icon.vue";
 
 interface Task {
@@ -18,6 +19,7 @@ interface MonitorSnapshot {
   queued_over_60:number; queued_over_180:number; queued_by_kind:Record<Task["kind"],number>;
   capacity: {code:Pool; model:Pool};
 }
+const loadError = ref("");
 const snapshot = ref<MonitorSnapshot>();
 const tasks = ref<Task[]>([]);
 const tab = ref("all");
@@ -36,11 +38,12 @@ const counts = computed(() => [
 async function refresh() {
   if (busy.value) return;
   busy.value = true;
+  loadError.value = "";
   try {
     const data = await request<MonitorSnapshot>("GET", "/admin/tasks");
     tasks.value = data.items;
     snapshot.value = data;
-  } catch (e) { showError(e); } finally { busy.value = false; }
+  } catch (e) { loadError.value = errorText(e); } finally { busy.value = false; }
 }
 async function handle(task:Task) {
   const manual = task.retries >= 2;
@@ -99,11 +102,12 @@ onBeforeUnmount(() => clearInterval(interval));
         <el-radio-button v-for="(label, kind) in labels" :key="kind" :value="kind">{{ label }}</el-radio-button>
       </el-radio-group>
     </div>
-    <div class="table-scroll"><table class="stacked-table">
+    <LoadState v-if="!snapshot || loadError" :error="loadError" @retry="refresh" />
+    <div v-else class="table-scroll"><table class="stacked-table">
       <thead><tr><th>任务编号</th><th>类型</th><th>学生 / 题目</th><th>最近变更</th><th>状态</th><th>原因</th><th>操作</th></tr></thead>
       <tbody><tr v-for="t in filtered" :key="t.id">
         <td data-label="任务编号" class="mono">{{ t.id }}</td><td data-label="类型">{{ labels[t.kind] }}</td><td data-label="学生 / 题目">{{ t.user_id }} / {{ t.problem_id }}</td>
-        <td data-label="最近变更">{{ formatTime(t.updated_at) }}</td><td data-label="状态">{{ t.status }}<small v-if="t.state === 'running' && t.stage" class="table-sub">{{ t.stage === 'AI_SCORING' ? '模型调用' : '执行测试' }}</small></td><td data-label="原因">{{ t.reason || '—' }}</td>
+        <td data-label="最近变更">{{ formatTime(t.updated_at) }}</td><td data-label="状态"><span class="task-status" :class="t.state">{{ t.status }}</span><small v-if="t.state === 'running' && t.stage" class="table-sub">{{ t.stage === 'AI_SCORING' ? '模型调用' : '执行测试' }}</small></td><td data-label="原因">{{ t.reason || '—' }}</td>
         <td data-label="操作"><div class="task-actions"><button class="text-link" @click="detail(t)">过程记录</button>
           <button v-if="t.kind === 'grade' && (t.state === 'failed' || (t.state === 'review' && t.retries < 2))" class="text-link" @click="handle(t)">{{ t.retries >= 2 ? '转人工' : '重评' }}</button>
           <router-link class="text-link" v-if="t.submission_id" :to="'/reports/' + t.submission_id">成绩报告</router-link></div></td>
@@ -121,6 +125,14 @@ onBeforeUnmount(() => clearInterval(interval));
 </template>
 
 <style scoped>
+.stats-grid .stat-card:nth-child(3) { --accent: var(--coral); }
+.stats-grid .stat-card:nth-child(4) { --accent: var(--amber); }
+.task-status { display: inline-flex; align-items: center; gap: 6px; }
+.task-status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #90a3be; }
+.task-status.done::before { background: var(--mint); }
+.task-status.running::before { background: var(--blue); }
+.task-status.failed::before { background: var(--coral); }
+.task-status.review::before { background: var(--amber); }
 .capacity {
   display: grid;
   grid-template-columns: auto 1fr 1fr;
@@ -136,15 +148,22 @@ onBeforeUnmount(() => clearInterval(interval));
 .capacity meter { display: block; width: 100%; height: 13px; margin-top: 5px; }
 .capacity meter::-webkit-meter-bar { background: #e9eef8; border: none; }
 .capacity meter::-webkit-meter-optimum-value { background: var(--blue); border-radius: 5px; transition: width .25s; }
-.capacity > div:last-child meter::-webkit-meter-optimum-value { background: #15ae9f; }
+.capacity > div:last-child meter::-webkit-meter-optimum-value { background: var(--mint); }
 .task-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; }
-.task-filters { gap: 5px; }
+.task-filters { gap: 4px; padding: 3px; background: var(--ice); border-radius: 10px; }
 .task-filters :deep(.el-radio-button__inner) {
   border: 0;
+  color: var(--secondary);
+  background: transparent;
   border-radius: 8px;
   padding: 9px 11px;
   box-shadow: none;
   font-size: 13px;
+}
+.task-filters :deep(.el-radio-button.is-active .el-radio-button__inner) {
+  color: var(--blue);
+  background: white;
+  box-shadow: 0 1px 5px #1a408e1c;
 }
 .task-filters :deep(.el-radio-button:not(.is-active) .el-radio-button__inner:hover) { background: #eff4ff; }
 @media (max-width: 760px) {

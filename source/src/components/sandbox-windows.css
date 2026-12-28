@@ -6,10 +6,10 @@
 .exam-tool {
   --bar: #182643; --border: #37496c; --fg: #eff6ff; --subtle: #b8c9e5;
   box-sizing: border-box; display: flex; flex-direction: column; width: 100%; height: 100dvh;
-  overflow: hidden; background: #0e192e; color: var(--fg);
+  overflow: hidden; background: #101e39; color: var(--fg);
   font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
-.exam-tool.preview { --bar: #f4f7ff; --border: #cdd7e3; --fg: #202e40; --subtle: #53657b; background: white }
+.exam-tool.preview { --bar: #f4f7ff; --border: #cdd7e3; --fg: #132850; --subtle: #53657b; background: white }
 .exam-tool-bar, .exam-terminal-input {
   box-sizing: border-box; flex: none; display: flex; align-items: center; gap: .8rem;
   padding: .9rem clamp(.8rem, 2.3vw, 2.2rem); background: var(--bar);
@@ -19,16 +19,16 @@
 .exam-tool-bar p, .exam-terminal-meta { margin: .15rem 0 0; color: var(--subtle); font-size: .82rem }
 .exam-tool nav { display: flex; flex-wrap: wrap; gap: .45rem }
 .exam-tool button {
-  border: 1px solid var(--border); border-radius: 9px; transition: background-color .16s, border-color .16s; background: var(--bar); color: var(--fg);
+  border: 1px solid var(--border); border-radius: 9px; transition: background-color .12s, border-color .12s; background: var(--bar); color: var(--fg);
   font: inherit; font-size: .83rem; padding: .37rem .7rem; cursor: pointer;
 }
 .exam-tool button:hover:enabled { border-color: currentColor; background: #789eff1a }
 .exam-tool-bar > div { min-width: 0; overflow-wrap: anywhere }
 .exam-tool-bar h1 { display: flex; gap: 10px; align-items: center }
-.exam-tool-bar h1::before { content: ""; width: 9px; height: 9px; background: #45d4b2; border-radius: 50% }
-.preview .exam-tool-bar h1::before { background: #426cef }
+.exam-tool-bar h1::before { content: ""; width: 9px; height: 9px; background: #16c4aa; border-radius: 50% }
+.preview .exam-tool-bar h1::before { background: #2856e8 }
 .exam-terminal-input:focus-within { border-top-color: #628bf5 }
-.exam-terminal-input button[type=submit] { background: #3769e8; border-color: transparent; color: white }
+.exam-terminal-input button[type=submit] { background: #2856e8; border-color: transparent; color: white }
 .exam-terminal-input button[type=submit]:hover:enabled { background: #2857cc }
 @media (max-width: 520px) {
   .exam-tool-bar, .exam-terminal-input { padding: .7rem; gap: .5rem }

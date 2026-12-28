@@ -1,18 +1,26 @@
 <script setup lang="ts">
+import LoadState from "../components/LoadState.vue";
 import PageHeading from "../components/PageHeading.vue";
 import { openWorkspaceWindow } from "../workspaceWindow";
-import { ref, computed, onMounted } from "vue";
+import { ref, computed, onMounted, toRefs } from "vue";
+import { useListView } from "../listView";
 import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { state } from "../store";
 import { baseURL, request } from "../services/api";
-import { allPages, showError } from "../services/management";
+import { errorText, allPages, showError } from "../services/management";
 import { canManageBank, issueText, type Bank, type BankProblem, type CheckResult } from "../services/banks";
 import NavIcon from "../components/NavIcon.vue";
 import Icon from "../components/Icon.vue";
 
+const loadError = ref("");
 const router = useRouter();
-const tab = ref("个人题库"), query = ref(""), banks = ref<Bank[]>([]);
+const ready = ref(false);
+const tabs = ["个人题库", "授权班级题库", "内置题库"];
+const { view, table } = useListView("banks", { tab: tabs[0], query: "", folder: "" }, ready);
+const { tab, query, folder } = toRefs(view);
+if (!tabs.includes(tab.value)) tab.value = tabs[0];
+const banks = ref<Bank[]>([]);
 const projects = ref<BankProblem[]>([]), busy = ref(false);
 const bankDialog = ref(false), bankName = ref(""), classroom = ref("");
 const rooms = computed(() => state.classes.filter(c => !!c.code && !c.archived));
@@ -23,21 +31,32 @@ const ownBanks = computed(() => banks.value.filter(canManageBank));
 const visibility = (p: BankProblem) => banks.value.find(b => b.id === p.bank_id)?.visibility;
 const list = computed(() => projects.value.filter(p => visibility(p) ===
   ({"内置题库":"public","授权班级题库":"class","个人题库":"private"} as Record<string,string>)[tab.value]
-  && p.title.includes(query.value)));
+  && (!folder.value || folder.value === p.bank_id) && p.title.includes(query.value)));
+function browse(bank: Bank) {
+  tab.value = bank.visibility === "class" ? "授权班级题库" : "个人题库";
+  folder.value = folder.value === bank.id ? "" : bank.id;
+}
 const canEdit = (p: BankProblem) => canManageBank(banks.value.find(b => b.id === p.bank_id));
 async function refresh() {
   const [b, p] = await Promise.all([request<Bank[]>("GET","/banks"), allPages<BankProblem>("/problems?manage=1&view=summary")]);
   banks.value = b;
   projects.value = p;
+  if (!b.some(bank => bank.id === folder.value)) folder.value = "";
   if (!selectedBank.value) selectedBank.value = ownBanks.value[0]?.id || "";
 }
-onMounted(() => refresh().catch(showError));
+async function load() {
+  loadError.value = "";
+  try { await refresh(); ready.value = true; }
+  catch (error) { loadError.value = errorText(error); }
+}
+onMounted(load);
 async function createBank() {
   if (!bankName.value.trim() || busy.value) return;
   busy.value = true;
   try {
     const bank = await request<Bank>("POST","/banks",{name:bankName.value.trim(), visibility:classroom.value ? "class":"private", class_id:classroom.value || null});
     await refresh(); selectedBank.value = bank.id; tab.value = bank.class_id ? "授权班级题库":"个人题库";
+    folder.value = bank.id;
     bankDialog.value = false; ElMessage.success("题库已创建");
   } catch (e) { showError(e); } finally { busy.value = false; }
 }
@@ -68,6 +87,7 @@ async function confirmImport() {
     await request("POST","/banks/"+encodeURIComponent(selectedBank.value)+"/imports",{validation_id:result.value.validation_id});
     const b = banks.value.find(b => b.id === selectedBank.value);
     tab.value = b?.visibility === "class" ? "授权班级题库" : b?.visibility === "public" ? "内置题库" : "个人题库";
+    folder.value = b?.id === "builtin" ? "" : selectedBank.value;
     await refresh(); dialog.value = false; ElMessage.success("题目已导入为草稿");
   } catch (e) { showError(e); } finally { busy.value = false; }
 }
@@ -98,7 +118,7 @@ async function down(p: BankProblem) {
     <div class="button-row">
       <el-button @click="bankName = ''; classroom = ''; bankDialog = true"
         ><Icon name="folder" :size="16" />新建题库</el-button
-      ><el-button @click="openImport"
+      ><el-button :disabled="!ready" @click="openImport"
         ><Icon name="upload" :size="16" />导入题包</el-button
       ><el-button type="primary" @click="router.push('/problem-edit')"
         ><Icon name="plus" :size="16" />新建工程任务</el-button
@@ -112,7 +132,8 @@ async function down(p: BankProblem) {
     </div>
   </PageHeading>
   <div class="bank-summary">
-    <div v-for="b in banks.filter(b => b.id !== 'builtin')" :key="b.id" class="bank-folder">
+    <button v-for="b in banks.filter(b => b.id !== 'builtin')" :key="b.id" class="bank-folder"
+      :aria-pressed="folder === b.id" @click="browse(b)">
       <NavIcon name="folder" />
       <div>
         <h3>{{ b.name }}</h3>
@@ -121,7 +142,7 @@ async function down(p: BankProblem) {
           {{ b.visibility === "class" ? "班级共享" : "仅自己" }}
         </p>
       </div>
-    </div>
+    </button>
     <button class="text-link" @click="router.push('/mock')">
       <Icon name="code" />创建个人模拟<Icon name="arrow" :size="15" />
     </button>
@@ -130,11 +151,11 @@ async function down(p: BankProblem) {
     <div class="panel-heading">
       <div class="tab-row flush">
         <button
-          v-for="t in ['个人题库', '授权班级题库', '内置题库']"
+          v-for="t in tabs"
           :key="t"
           :class="{ active: tab === t }"
           :aria-pressed="tab === t"
-          @click="tab = t"
+          @click="tab = t; folder = ''"
         >
           {{ t }}
         </button>
@@ -147,7 +168,8 @@ async function down(p: BankProblem) {
         ><template #prefix><Icon name="search" :size="15" /></template
       ></el-input>
     </div>
-    <div class="table-scroll">
+    <LoadState v-if="!ready" :error="loadError" @retry="load" />
+    <div v-else ref="table" class="table-scroll">
       <table v-if="list.length" class="stacked-table">
         <thead>
           <tr>
@@ -163,7 +185,7 @@ async function down(p: BankProblem) {
           <tr v-for="p in list" :key="p.id">
             <td>
               <b>{{ p.title }}</b
-              ><small class="table-sub">{{ p.id }} · {{ p.bank }} · {{ p.tags.join(" / ") }}</small>
+              ><small class="table-sub"><span class="mono">{{ p.id }}</span> · {{ p.bank }} · {{ p.tags.join(" / ") }}</small>
             </td>
             <td data-label="题型">{{ p.type }}</td>
             <td data-label="版本" class="mono">{{ p.version }}</td>
@@ -260,10 +282,15 @@ async function down(p: BankProblem) {
   margin-bottom: 18px;
   border-bottom: 1px solid var(--line);
 }
-.bank-folder { min-width: 0; overflow-wrap: anywhere; }
+.bank-folder { min-width: 0; overflow-wrap: anywhere; background: none; border: 0; padding: 0; text-align: left; }
+.bank-folder:is(:hover, [aria-pressed="true"]) h3 { color: var(--blue); }
+.bank-folder[aria-pressed="true"] h3 { text-decoration: underline; text-underline-offset: 3px; }
 .bank-folder .nav-symbol { width: 35px; height: 35px; flex: none; }
 .bank-folder h3 { color: var(--ink); font-size: 15px; margin: 0; }
 .bank-folder p { color: var(--secondary); font-size: 13px; margin: 0; }
 .bank-folder ~ .text-link { margin-left: auto; }
 .bank-summary .text-link { font-size: 14px; min-height: 34px; }
+@media (min-width: 961px) {
+  td[data-label="题型"], td[data-label="版本"] { white-space: nowrap; }
+}
 </style>

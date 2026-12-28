@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   ref,
+  shallowRef,
   computed,
   watch,
   h,
@@ -15,11 +16,13 @@ import RubricPanel from "../components/RubricPanel.vue";
 import EvidenceFields from "../components/EvidenceFields.vue";
 import Icon from "../components/Icon.vue";
 import { computeHunkDiffs } from "../components/suggestionDiff";
+import AssistantMark from "../components/AssistantMark.vue";
 import ChatMarkdown from "../components/ChatMarkdown.vue";
 import AgentActivity, { summarizeAgentActivity, type AgentActivityRecord } from "../components/AgentActivity.vue";
 import ResizableWorkspace from "../components/ResizableWorkspace.vue";
 import ProjectExplorer from "../components/ProjectFiles.vue";
 import { state, userId } from "../store";
+import { examNow, formatCountdown, secondsLeft } from "../examClock";
 import StudentSandbox from "../components/StudentSandbox.vue";
 import { platform, type JobProgress, type WorkspaceInfo } from "../services/platform";
 import { api, isMock, ApiError, request } from "../services/api";
@@ -64,6 +67,8 @@ function workspaceFiles(draft?: Draft | null) {
   return { ...(draft?.files || problem.value?.files || {}) };
 }
 const files = ref<ProjectFiles>(workspaceFiles(initial));
+const savedFiles = shallowRef(workspaceFiles(confirmed));
+const filePaths = computed(() => Object.keys(files.value));
 const resumeVisible = ref(!!(platform?.live && initial && problem.value &&
   (initial.explanation?.trim() || initial.aiHistory?.length || !sameFiles(files.value, problem.value.files))));
 const restartDialog = ref(false), wholeExam = ref(false), restarting = ref(false);
@@ -95,21 +100,34 @@ const explanation = ref(initial?.explanation || ""),
   file = ref(initial?.activeFile || problem.value?.entryFile || "README.md"),
   leftTab = ref("项目任务"),
   bottomTab = ref("项目检查"),
+  panelOpen = ref(false),
   readOnly = ref(false),
   offline = ref(!navigator.onLine),
   conflict = ref(!!diverged),
   confirming = ref(false),
-  busy = ref(false),
+  operation = ref<"submit" | "handIn" | null>(null),
+  busy = computed(() => operation.value !== null),
   running = ref(false),
   output = ref(""),
   runShown = ref(false),
+  runFailed = ref(false),
   message = ref(""),
   aiBusy = ref(false),
   showSuggestion = ref(false),
   chat = ref<ChatMessage[]>([...(initial?.aiHistory || [])]),
   receipt = ref(exam.value?.receipt || "");
-watch(leftTab, () => statement.value?.scrollTo(0, 0));
-watch(bottomTab, () => results.value?.scrollTo(0, 0));
+const mobileView = ref("代码");
+const statementScroll = new Map<string, number>();
+watch(leftTab, (tab, previous) => {
+  statementScroll.set(previous, statement.value?.scrollTop || 0);
+  nextTick(() => statement.value?.scrollTo(0, statementScroll.get(tab) || 0));
+});
+function openPanel(tab: string) {
+  bottomTab.value = tab;
+  panelOpen.value = true;
+  results.value?.scrollTo(0, 0);
+  if (tab === "草稿历史") void refreshHistory();
+}
 const waitingForReply = computed(() => aiBusy.value && chat.value.at(-1)?.role === "user");
 const visibleChat = computed<ChatMessage[]>(() => {
   if (!waitingForReply.value) return chat.value;
@@ -136,11 +154,25 @@ function finishReply(text: string, status: "done" | "failed" | "cancelled") {
   });
 }
 const sendShortcut = navigator.platform.includes("Mac") ? "⌘ + Enter" : "Ctrl + Enter";
-const explorerOpen = ref(window.innerWidth >= 1180);
+const narrow = window.matchMedia("(max-width: 1179px)");
+const explorerOpen = ref(!narrow.matches);
 const openedFiles = ref([file.value]);
+const tabs = ref<HTMLElement>();
 watch(file, (path) => {
   if (!openedFiles.value.includes(path)) openedFiles.value.push(path);
+  nextTick(() => {
+    const list = tabs.value;
+    const active = list?.querySelector<HTMLElement>(".active");
+    if (!list || !active) return;
+    const { left, right } = active.getBoundingClientRect();
+    const rect = list.getBoundingClientRect();
+    if (left < rect.left) list.scrollLeft += left - rect.left;
+    else if (right > rect.right) list.scrollLeft += right - rect.right;
+  });
 });
+function closeMobileExplorer() {
+  if (narrow.matches) explorerOpen.value = false;
+}
 function closeFile(path: string) {
   if (openedFiles.value.length === 1) return;
   const index = openedFiles.value.indexOf(path);
@@ -161,36 +193,10 @@ let tick: ReturnType<typeof setInterval>;
 let heartbeat: ReturnType<typeof setInterval>;
 let periodicSave: ReturnType<typeof setInterval>;
 let savePromise: Promise<boolean> | null = null;
-const baseNow = () => {
-  if (isMock && exam.value?.id === "exam-1") {
-    const k = "codelab-demo-clock";
-    let origin = Number(sessionStorage.getItem(k));
-    if (!origin) {
-      origin = Date.now();
-      sessionStorage.setItem(k, String(origin));
-    }
-    return Date.parse("2026-10-31T14:29:00+08:00") + Date.now() - origin;
-  }
-  return platform?.serverNow ?? Date.now();
-};
+const baseNow = () => examNow(exam.value?.id);
 const now = ref(baseNow());
-const remaining = computed(() =>
-  exam.value
-    ? Math.max(
-        0,
-        Math.ceil((Date.parse(exam.value.end) - now.value) / 1000),
-      )
-    : 0,
-);
-const timeText = computed(() =>
-  [
-    Math.floor(remaining.value / 3600),
-    Math.floor(remaining.value / 60) % 60,
-    remaining.value % 60,
-  ]
-    .map((v) => String(v).padStart(2, "0"))
-    .join(":"),
-);
+const remaining = computed(() => exam.value ? secondsLeft(exam.value.end, now.value) : 0);
+const timeText = computed(() => formatCountdown(remaining.value));
 const frozen = computed(
   () =>
     confirming.value || restarting.value || conflict.value || readOnly.value || !!receipt.value || (!!exam.value && remaining.value <= 0),
@@ -219,6 +225,7 @@ async function addFile() {
     );
     files.value[value] = "";
     file.value = value;
+    closeMobileExplorer();
   } catch {}
 }
 function exportProject() {
@@ -286,6 +293,7 @@ async function saveDraft(): Promise<boolean> {
     const result = await api.saveDraft(key, outgoing);
     version.value = result.version;
     synced = sent;
+    savedFiles.value = outgoing.files;
     if (revision === sent) {
       draftStore.removeItem(unsyncedKey);
       saveState.value = isMock ? { icon: "success", text: "已保存" } : synchronized;
@@ -352,13 +360,13 @@ async function restore() {
   } catch { return; }
 }
 async function refreshHistory() {
-  bottomTab.value = "草稿历史";
   if (!platform?.live) return;
   try { historyRows.value = await platform.versions(key); }
   catch (e) { ElMessage.error((e as Error).message); }
 }
 function loadDraft(draft: Draft, status: string) {
   files.value = workspaceFiles(draft);
+  savedFiles.value = draft.files;
   file.value = draft.activeFile;
   openedFiles.value = [file.value];
   explanation.value = draft.explanation;
@@ -396,6 +404,7 @@ async function restart() {
     loadDraft({ files: p.files, activeFile: p.entryFile, explanation: "", aiHistory: [],
       version: result.versions[p.id], updatedAt: "" }, "已恢复初始项目");
     bottomTab.value = "项目检查";
+    panelOpen.value = false;
     restartDialog.value = false;
     ElMessage.success("已从头开始，原作答可在草稿历史中恢复");
     if (all && p.id !== paper.problemIds[0])
@@ -430,8 +439,12 @@ async function stopJob(task: JobProgress | null) {
 async function run(command = "", inSandbox = false, signal?: AbortSignal) {
   if (!problem.value || frozen.value || running.value) return;
   running.value = true;
-  if (!inSandbox) bottomTab.value = "项目检查";
+  if (!inSandbox) {
+    mobileView.value = "代码";
+    openPanel("项目检查");
+  }
   runTask.value = null;
+  runFailed.value = false;
   let cancelled = false;
   const cancel = () => {
     if (!cancelled && runTask.value) {
@@ -444,6 +457,7 @@ async function run(command = "", inSandbox = false, signal?: AbortSignal) {
     let r;
     const update = (task: JobProgress) => {
       runTask.value = task;
+      runFailed.value = task.status === "code_error";
       if (signal?.aborted) cancel();
     };
     if (platform?.live && upstream.value) r = await platform.fullCheck(problem.value.id, files.value, update);
@@ -452,6 +466,7 @@ async function run(command = "", inSandbox = false, signal?: AbortSignal) {
     output.value = r.message;
     runShown.value = true;
   } catch (e) {
+    runFailed.value = true;
     output.value = (e as Error).message;
     runShown.value = true;
   } finally {
@@ -464,7 +479,7 @@ async function submit() {
   if (!problem.value || frozen.value || busy.value) return;
   if (!Object.values(files.value).some((text) => text.trim()))
     return ElMessage.warning("请先编写项目文件");
-  busy.value = true;
+  operation.value = "submit";
   try {
     if (!await saveCurrent()) return ElMessage.warning("草稿尚未同步，暂不能提交项目。");
     const frozenFiles = { ...files.value };
@@ -486,10 +501,13 @@ async function submit() {
       ElMessage.success("项目已提交，完成全部题目后请交卷");
     } else router.push("/reports/" + s.id);
   } catch (e) {
-    if (problem.value.requiresHumanReview && (e as Error).message.includes("验证说明")) bottomTab.value = "验证说明";
+    if (problem.value.requiresHumanReview && (e as Error).message.includes("验证说明")) {
+      mobileView.value = "代码";
+      openPanel("验证说明");
+    }
     ElMessage.error((e as Error).message);
   } finally {
-    busy.value = false;
+    operation.value = null;
   }
 }
 async function ask(analysisOnly = false) {
@@ -555,7 +573,7 @@ async function handIn(auto = false) {
   if (!paper || receipt.value || busy.value || readOnly.value || offline.value) return;
   if (auto && baseNow() < nextAutoAttempt) return;
   if (auto) nextAutoAttempt = baseNow() + 10000;
-  busy.value = true;
+  operation.value = "handIn";
   try {
     let versions: Record<string, number> | undefined;
     if (!auto) {
@@ -566,7 +584,8 @@ async function handIn(auto = false) {
         const summary = await platform.answerSummary(paper.id);
         const missing = summary.items.filter(item => item.missing.length);
         if (missing.length) {
-          bottomTab.value = "验证说明";
+          mobileView.value = "代码";
+          openPanel("验证说明");
           await ElMessageBox.alert(missing.map(item => item.title + " · " + item.missing.join("、")).join("\n"),
             "请补全验证说明", { confirmButtonText: "继续作答" }).catch(() => {});
           return;
@@ -597,7 +616,7 @@ async function handIn(auto = false) {
     else saveState.value = { icon: "clock", text: "正在确认交卷结果" };
   } finally {
     confirming.value = false;
-    busy.value = false;
+    operation.value = null;
   }
 }
 async function beforeChange() {
@@ -655,6 +674,7 @@ function leave(e: BeforeUnloadEvent) {
 }
 onMounted(() => {
   acquire();
+  narrow.addEventListener("change", closeMobileExplorer);
   window.addEventListener("pagehide", releasePracticeLock);
   if (platform?.live && problem.value) {
     platform.workspace(scope, problem.value.id).then(info => { workspaceInfo.value = info; })
@@ -683,6 +703,7 @@ onMounted(() => {
   if (problem.value && !frozen.value && !conflict.value) void save();
 });
 onBeforeUnmount(() => {
+  narrow.removeEventListener("change", closeMobileExplorer);
   clearTimeout(localTimer);
   clearInterval(periodicSave);
   clearInterval(tick);
@@ -709,7 +730,7 @@ onBeforeUnmount(() => {
           @click="returnToCourse"
         >
           <Icon name="back" /></button
-        ><b>{{ problem.title }}</b
+        ><b :title="problem.title">{{ problem.title }}</b
         ><span class="tag blue">{{ exam ? "考试模式" : "自由练习" }}</span
         ><el-select
           v-if="exam"
@@ -726,29 +747,32 @@ onBeforeUnmount(() => {
             :value="id"
         /></el-select>
       </div>
-      <div>
-        <span v-if="exam" class="countdown"
-          ><Icon name="clock" :size="16" />{{ timeText }} </span
-        ><el-button v-if="platform?.live" @click="studentSandbox?.openTerminal()"><Icon name="terminal" :size="15" />个人沙箱</el-button><el-button :loading="running" :disabled="frozen" @click="run()"
+      <div class="project-actions">
+        <el-button v-if="platform?.live" @click="studentSandbox?.openTerminal()"><Icon name="terminal" :size="15" />个人沙箱</el-button><el-button :loading="running" :disabled="frozen" @click="run()"
           ><Icon name="play" :size="15" />{{ upstream ? "完整验证" : "检查项目" }}</el-button
         ><el-button
           type="primary"
-          :loading="busy"
-          :disabled="frozen"
+          :loading="operation === 'submit'"
+          :disabled="frozen || busy"
           @click="submit"
-          ><Icon name="send" :size="15" />提交项目</el-button
-        ><el-button
-          v-if="exam"
+          ><Icon name="send" :size="15" />提交项目</el-button>
+      </div>
+      <div v-if="exam" class="exam-controls">
+        <span class="countdown" role="timer" :class="{ urgent: remaining <= 300 && !receipt }">
+          <Icon name="clock" :size="16" />{{ timeText }}
+        </span>
+        <el-button
           type="primary"
           plain
           :disabled="frozen || busy || conflict || offline"
+          :loading="operation === 'handIn' && !confirming"
           @click="handIn(false)"
           >交卷</el-button
         >
       </div>
     </div>
-    <div v-if="offline || conflict || readOnly || receipt" class="work-notice">
-      <Icon name="warning" :size="16" />{{
+    <div v-if="offline || conflict || readOnly || receipt" class="work-notice" role="status" :class="{ complete: receipt }">
+      <Icon :name="receipt ? 'success' : 'warning'" :size="16" />{{
         receipt
           ? "交卷完成 · " + receipt
           : readOnly
@@ -772,9 +796,13 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <ResizableWorkspace
+    <div class="mobile-panes" role="group" aria-label="工作区视图">
+      <button v-for="view in ['题目', '代码', 'AI']" :key="view"
+        :aria-pressed="mobileView === view" @click="mobileView = view">{{ view }}</button>
+    </div>
+    <ResizableWorkspace :data-view="mobileView"
       ><template #statement>
-        <section ref="statement" class="work-statement">
+        <section class="statement-pane">
           <div class="work-tabs">
             <button
               v-for="t in ['项目任务', '验收标准', '评分量规']"
@@ -786,81 +814,108 @@ onBeforeUnmount(() => {
               {{ t }}
             </button>
           </div>
-          <div v-if="leftTab === '项目任务'" class="statement-body">
-            <div class="inline-tags">
-              <span class="tag blue">{{ problem.type }}</span
-              ><span class="tag gray">{{ problem.difficulty }}</span
-              ><span v-for="label in projectTags" :key="label" class="tag gray">{{ label }}</span
-              ><span class="muted tiny"
-                >{{ problem.id }} · {{ problem.version }}</span
+          <div ref="statement" class="work-statement">
+            <div v-if="leftTab === '项目任务'" class="statement-body">
+              <div class="inline-tags">
+                <span class="tag blue">{{ problem.type }}</span
+                ><span class="difficulty" :data-level="problem.difficulty">{{ problem.difficulty }}</span
+                ><span v-for="label in projectTags" :key="label" class="tag gray">{{ label }}</span
+                ><span class="muted tiny mono"
+                  >{{ problem.id }} · {{ problem.version }}</span
+                >
+              </div>
+              <h2>{{ problem.title }}</h2>
+              <p>{{ problem.description }}</p>
+              <h3>需求清单</h3>
+              <ol class="project-requirements">
+                <li v-for="r in problem.requirements" :key="r">{{ r }}</li>
+              </ol>
+              <h3>交付物</h3>
+              <ul class="constraint-list">
+                <li v-for="d in problem.deliverables" :key="d">{{ d }}</li>
+              </ul>
+              <h3>工程约束</h3>
+              <ul class="constraint-list">
+                <li v-for="c in problem.constraints" :key="c">{{ c }}</li>
+              </ul>
+              <h3>开发环境</h3>
+              <p>{{ problem.stack }}<template v-if="problem.codeLines"> · {{ problem.codeLines.toLocaleString() }}行源码</template> · 建议{{ problem.duration }}分钟</p>
+              <div v-if="!upstream" class="code-sample">
+                <code>{{
+                  [
+                    problem.commands.setup,
+                    problem.commands.test,
+                    problem.commands.start,
+                  ]
+                    .filter(Boolean)
+                    .join("\n")
+                }}</code>
+              </div>
+              <details class="source-details">
+                <summary>题目来源</summary>
+                <p>{{ problem.source }}</p>
+                <template v-if="problem.benchmark">
+                  <p>{{ problem.benchmark.instanceId }} · 上游人工估时 {{ problem.benchmark.difficulty }} · {{ problem.benchmark.license }}</p>
+                  <ul>
+                    <li v-if="problem.benchmark.issue && !exam"><a :href="'https://github.com/' + problem.benchmark.repo + '/issues/' + problem.benchmark.issue" target="_blank" rel="noopener noreferrer">完整原题 #{{ problem.benchmark.issue }}</a></li>
+                    <li><a :href="'https://codeload.github.com/' + problem.benchmark.repo + '/zip/' + problem.benchmark.baseCommit" target="_blank" rel="noopener noreferrer">下载完整原仓基线 {{ problem.benchmark.baseCommit.slice(0, 12) }}</a></li>
+                  </ul>
+                </template>
+              </details>
+            </div>
+            <div v-else-if="leftTab === '验收标准'" class="statement-body">
+              <h2>验收场景</h2>
+              <article
+                v-for="a in problem.acceptance"
+                :key="a.id"
+                class="acceptance-card"
               >
+                <span class="tag blue">{{ a.id }}</span>
+                <h3>{{ a.scenario }}</h3>
+                <p>{{ a.expected }}</p>
+              </article>
             </div>
-            <h2>{{ problem.title }}</h2>
-            <p>{{ problem.description }}</p>
-            <h3>需求清单</h3>
-            <ol class="project-requirements">
-              <li v-for="r in problem.requirements" :key="r">{{ r }}</li>
-            </ol>
-            <h3>交付物</h3>
-            <ul class="constraint-list">
-              <li v-for="d in problem.deliverables" :key="d">{{ d }}</li>
-            </ul>
-            <h3>工程约束</h3>
-            <ul class="constraint-list">
-              <li v-for="c in problem.constraints" :key="c">{{ c }}</li>
-            </ul>
-            <h3>开发环境</h3>
-            <p>{{ problem.stack }}<template v-if="problem.codeLines"> · {{ problem.codeLines.toLocaleString() }}行源码</template> · 建议{{ problem.duration }}分钟</p>
-            <div v-if="!upstream" class="code-sample">
-              <code>{{
-                [
-                  problem.commands.setup,
-                  problem.commands.test,
-                  problem.commands.start,
-                ]
-                  .filter(Boolean)
-                  .join("\n")
-              }}</code>
-            </div>
-            <details class="source-details">
-              <summary>题目来源</summary>
-              <p>{{ problem.source }}</p>
-              <template v-if="problem.benchmark">
-                <p>{{ problem.benchmark.instanceId }} · 上游人工估时 {{ problem.benchmark.difficulty }} · {{ problem.benchmark.license }}</p>
-                <ul>
-                  <li v-if="problem.benchmark.issue && !exam"><a :href="'https://github.com/' + problem.benchmark.repo + '/issues/' + problem.benchmark.issue" target="_blank" rel="noopener noreferrer">完整原题 #{{ problem.benchmark.issue }}</a></li>
-                  <li><a :href="'https://codeload.github.com/' + problem.benchmark.repo + '/zip/' + problem.benchmark.baseCommit" target="_blank" rel="noopener noreferrer">下载完整原仓基线 {{ problem.benchmark.baseCommit.slice(0, 12) }}</a></li>
-                </ul>
-              </template>
-            </details>
+            <RubricPanel v-else :weights="problem.weights" :verified="problem.verifiedTests" />
           </div>
-          <div v-else-if="leftTab === '验收标准'" class="statement-body">
-            <h2>验收场景</h2>
-            <article
-              v-for="a in problem.acceptance"
-              :key="a.id"
-              class="acceptance-card"
-            >
-              <span class="tag blue">{{ a.id }}</span>
-              <h3>{{ a.scenario }}</h3>
-              <p>{{ a.expected }}</p>
-            </article>
-          </div>
-          <RubricPanel v-else :weights="problem.weights" :verified="problem.verifiedTests" />
         </section></template
       ><template #editor>
         <section class="work-code">
           <div class="editor-top">
-            <span
-              ><button
-                class="icon-btn"
-                aria-label="切换文件资源管理器"
-                :aria-pressed="explorerOpen"
-                @click="explorerOpen = !explorerOpen"
+            <button class="icon-btn" aria-label="切换文件资源管理器"
+              :aria-pressed="explorerOpen" @click="explorerOpen = !explorerOpen">
+              <Icon name="folder" :size="16" />
+            </button>
+            <div
+              ref="tabs"
+              class="editor-open-tabs"
+              role="tablist"
+              aria-label="已打开文件"
+            >
+              <div
+                v-for="path in openedFiles"
+                :key="path"
+                class="editor-file-tab"
+                :class="{ active: file === path, changed: files[path] !== problem.files[path], pending: files[path] !== savedFiles[path] }"
               >
-                <Icon name="folder" :size="16" /></button
-              >工作区</span
-            ><button class="text-link" @click="exportProject">
+                <button
+                  role="tab"
+                  :aria-selected="file === path"
+                  :title="path + (files[path] !== savedFiles[path] ? ' · 未保存' : files[path] !== problem.files[path] ? ' · 已修改' : '')"
+                  @click="file = path"
+                >
+                  <Icon name="file" :size="13" />{{
+                    path.split("/").pop()
+                  }}</button
+                ><button
+                  :aria-label="'关闭 ' + path"
+                  :disabled="openedFiles.length === 1"
+                  @click="closeFile(path)"
+                >
+                  <Icon name="close" :size="12" />
+                </button>
+              </div>
+            </div>
+            <button class="text-link" @click="exportProject">
               <Icon name="download" :size="14" />导出项目
             </button>
           </div>
@@ -870,42 +925,14 @@ onBeforeUnmount(() => {
           >
             <ProjectExplorer
               v-if="explorerOpen"
-              :paths="Object.keys(files)"
+              :paths="filePaths"
               v-model="file"
+              @update:model-value="closeMobileExplorer"
               :repository="problem.repository"
               :read-only="frozen"
               @create="addFile"
             />
             <div class="project-editor-main">
-              <div
-                class="editor-open-tabs"
-                role="tablist"
-                aria-label="已打开文件"
-              >
-                <div
-                  v-for="path in openedFiles"
-                  :key="path"
-                  class="editor-file-tab"
-                  :class="{ active: file === path }"
-                >
-                  <button
-                    role="tab"
-                    :aria-selected="file === path"
-                    :title="path"
-                    @click="file = path"
-                  >
-                    <Icon name="file" :size="13" />{{
-                      path.split("/").pop()
-                    }}</button
-                  ><button
-                    :aria-label="'关闭 ' + path"
-                    :disabled="openedFiles.length === 1"
-                    @click="closeFile(path)"
-                  >
-                    <Icon name="close" :size="12" />
-                  </button>
-                </div>
-              </div>
               <div class="editor-breadcrumb">
                 <span>{{ file }}</span
                 ><button
@@ -933,16 +960,21 @@ onBeforeUnmount(() => {
                   </button></span
                 >
               </div>
-              <div ref="results" class="results-panel">
+              <div ref="results" class="results-panel" :class="{ collapsed: !panelOpen }">
                 <div class="work-tabs">
                   <button
                     v-for="t in platform?.live ? ['项目检查', '验证说明', '草稿历史'] : ['项目检查', '验证说明']"
                     :key="t"
-                    :class="{ active: bottomTab === t }"
-                    :aria-pressed="bottomTab === t"
-                    @click="t === '草稿历史' ? refreshHistory() : bottomTab = t"
+                    :class="{ active: panelOpen && bottomTab === t }"
+                    :aria-pressed="panelOpen && bottomTab === t"
+                    @click="openPanel(t)"
                   >
                     {{ t }}
+                  </button>
+                  <button class="panel-toggle" :aria-expanded="panelOpen"
+                    :aria-label="panelOpen ? '收起底部面板' : '展开底部面板'"
+                    @click="panelOpen ? panelOpen = false : openPanel(bottomTab)">
+                    <Icon name="down" :size="16" />
                   </button>
                 </div>
                 <div v-if="bottomTab === '项目检查'" class="run-output">
@@ -951,10 +983,15 @@ onBeforeUnmount(() => {
                       >检查项目文件，查看测试命令</span
                     >
                   </div>
-                  <p v-else-if="running">正在请求运行服务…
+                  <p v-else-if="running" class="run-state" role="status">
+                    <Icon name="refresh" :size="14" />{{ runTask?.status === "queued" ? "排队中…" : runTask ? "正在运行…" : "正在请求运行服务…" }}
                     <button v-if="runTask" class="text-link" @click="stopJob(runTask)">停止运行</button>
                   </p>
                   <template v-else>
+                    <div class="run-state" role="status" :class="{ failed: runFailed }">
+                      <Icon :name="runFailed ? 'warning' : 'success'" :size="15" />
+                      {{ runTask?.status === "cancelled" ? "已停止" : runFailed ? "检查未通过" : "检查完成" }}
+                    </div>
                     <pre>{{ output }}</pre>
                   </template>
                 </div>
@@ -962,7 +999,7 @@ onBeforeUnmount(() => {
                   <button v-if="!frozen && !resumeVisible" class="text-link" :disabled="changingDraft"
                     @click="openRestart"><Icon name="refresh" :size="13" />从头开始</button>
                   <p v-if="!historyRows.length">暂无已保存的版本</p>
-                  <p v-for="row in historyRows" :key="row.version">v{{ row.version }} · {{ new Date(row.updatedAt).toLocaleTimeString() }}
+                  <p v-for="row in historyRows" :key="row.version"><span class="mono">v{{ row.version }}</span> · {{ new Date(row.updatedAt).toLocaleTimeString() }}
                     <button class="text-link" v-if="row.version !== version" :disabled="changingDraft" @click="restoreVersion(row.version)">恢复此版本</button>
                   </p>
                 </div>
@@ -982,7 +1019,7 @@ onBeforeUnmount(() => {
       ><template #assistant>
         <aside class="work-ai">
           <div class="ai-header">
-            <span class="icon-tile"><Icon name="sparkles" :size="19" /></span>
+            <AssistantMark :activity="visibleChat.at(-1)?.activity" />
             <div>
               <b>AI 编程助手</b>
               <small>{{ modelLabel }}</small>
@@ -1007,25 +1044,7 @@ onBeforeUnmount(() => {
           </div>
           <div ref="chatBody" class="chat-body">
             <div class="ai-intro" v-if="!chat.length">
-              <svg class="assistant-art" viewBox="0 0 176 92" fill="none" aria-hidden="true">
-                <defs>
-                  <linearGradient id="spark-light" x2=".8" y2="1">
-                    <stop stop-color="#b9afff" />
-                    <stop offset=".5" stop-color="#8570ff" />
-                    <stop offset="1" stop-color="#435de8" />
-                  </linearGradient>
-                </defs>
-                <ellipse cx="88" cy="77" rx="38" ry="5" fill="#e9ecff" />
-                <ellipse cx="89" cy="46" rx="72" ry="16" transform="rotate(-13 89 46)" stroke="#b7c9ff" stroke-dasharray="3 5" />
-                <path d="M87 5c-6 24-12 30-36 36 24 6 30 12 36 36 6-24 12-30 36-36C99 35 93 29 87 5Z" fill="url(#spark-light)" />
-                <path d="M87 5v36H51c24-6 30-12 36-36Z" fill="white" opacity=".3" />
-                <path d="M87 77V41h36c-24 6-30 12-36 36Z" fill="#4838cc" opacity=".3" />
-                <path d="M124 8c-2 8-5 11-13 13 8 2 11 5 13 13 2-8 5-11 13-13-8-2-11-5-13-13Z" fill="#37c6bf" />
-                <path d="M49 49c-2 7-3 8-10 10 7 2 8 3 10 10 2-7 3-8 10-10-7-2-8-3-10-10Z" fill="#ffa835" />
-                <circle cx="32" cy="32" r="3" fill="#a5b5ff" />
-                <circle cx="140" cy="55" r="4" fill="#dbd2ff" />
-              </svg>
-
+              <AssistantMark class="assistant-art" />
               <button
                 v-for="q in [
                   '阅读项目，梳理调用链与改动范围',
@@ -1124,13 +1143,9 @@ onBeforeUnmount(() => {
       <section v-for="(diff, index) in suggestionDiffs" :key="index" class="suggestion-diff">
         <strong>{{ diff.path }}</strong>
         <div class="diff-pair">
-          <div>
-            <span>修改前 · 第 {{ diff.oldStart }} 行</span>
-            <pre>{{ diff.oldText ?? "（空文件）" }}</pre>
-          </div>
-          <div>
-            <span>修改后 · 第 {{ diff.newStart }} 行</span>
-            <pre>{{ diff.newText || "（空文件）" }}</pre>
+          <div v-for="(lines, side) in [diff.oldLines, diff.newLines]" :key="side">
+            <strong>{{ side ? "修改后" : "修改前" }}</strong>
+            <pre><span v-for="(line, row) in lines" :key="row" :class="{ changed: line?.changed, blank: !line }"><i aria-hidden="true">{{ line?.number }} {{ line?.changed ? (side ? '+' : '−') : ' ' }}</i>{{ line?.text }}</span></pre>
           </div>
         </div>
       </section>
@@ -1147,13 +1162,116 @@ onBeforeUnmount(() => {
   </template>
 </template>
 <style scoped>
+.mobile-panes { display: none; }
+.work-toolbar > div:first-child { flex: 1; }
+.work-toolbar > div > b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.work-toolbar .exam-controls { border-left: 1px solid var(--line); padding-left: 16px; }
+.work-toolbar .el-select, .work-toolbar .icon-btn { flex-shrink: 0; }
+.work-code .editor-top { padding: 0 10px 0 4px; gap: 6px; background: var(--ice); }
+.work-code .editor-top .icon-btn { width: 36px; height: 100%; flex: none; }
+.editor-top .text-link { flex: none; font-size: 13px; height: 100%; }
+.editor-top .editor-open-tabs { flex: 1; height: 100%; border: none; border-left: 1px solid var(--line); scrollbar-width: thin; }
+.project-editor-main .results-panel.collapsed { height: auto; overflow: hidden; }
+.results-panel.collapsed > :not(.work-tabs) { display: none; }
+.results-panel .panel-toggle { width: 36px; display: grid; place-items: center; margin-left: auto; padding: 0; }
+.collapsed .panel-toggle svg { transform: rotate(180deg); }
+.countdown.urgent { color: #ac351a; background: #fff0e9; }
+.work-notice.complete { color: #137354; background: #e8faf4; }
+.work-statement, .chat-body, .results-panel { overflow-anchor: none; overscroll-behavior: contain; }
+.statement-body { line-height: 1.85; overflow-wrap: anywhere; }
+.statement-body h2 { line-height: 1.45; color: var(--ink); text-wrap: balance; }
+.statement-body li + li { margin-top: 7px; }
+.statement-body li::marker { color: var(--blue); font-weight: 600; }
+.editor-file-tab:is(.changed, .pending) [role="tab"]::after {
+  content: ""; width: 6px; height: 6px; border-radius: 50%; background: #2a72cf;
+}
+.editor-file-tab.pending [role="tab"]::after { background: var(--amber); }
+.run-state { display: flex; align-items: center; gap: 7px; color: #117556; font-weight: 600; }
+.run-state.failed { color: #b03740; }
+div.run-state > svg { animation: reveal .2s var(--ease-out); }
+p.run-state { margin: 0; color: var(--blue); }
+p.run-state > svg { animation: spin 1.2s linear infinite; }
+.run-state button { margin-left: auto; }
+@media (max-width: 1179px) {
+  .project-editor-layout {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .project-editor-layout .project-explorer {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: min(275px, 80%);
+    z-index: 6;
+    box-shadow: 6px 0 20px #193f9924;
+  }
+  .work-toolbar:has(.countdown) .tag { display: none; }
+}
+@media (max-width: 960px) {
+  .statement-pane, .work-code, .work-ai {
+    position: absolute;
+    inset: 0;
+    border: 0;
+    visibility: hidden;
+  }
+  [data-view="题目"] .statement-pane,
+  [data-view="代码"] .work-code,
+  [data-view="AI"] .work-ai { visibility: visible; }
+  .project-editor-main .results-panel { height: clamp(100px, 24dvh, 185px); }
+  .project-editor-main { overflow: auto; }
+  .mobile-panes {
+    display: flex; background: #eff4fb; padding: 4px; flex: none;
+    border-bottom: 1px solid var(--line);
+  }
+  .mobile-panes button {
+    flex: 1; height: 36px; background: transparent; color: var(--secondary);
+    font-size: 14px; border: none; border-radius: 8px; transition: background .15s, color .15s;
+  }
+  .mobile-panes button[aria-pressed="true"] {
+    color: var(--blue); background: white; box-shadow: 0 2px 6px #1d3e7114; font-weight: 600;
+  }
+  .work-toolbar { padding: 6px 10px; gap: 5px; }
+  .work-toolbar .el-select { width: 144px !important; }
+  .work-toolbar > div { gap: 5px; }
+  .work-toolbar > div > b { flex: 1; }
+  .work-toolbar :deep(.el-button) { padding-inline: 7px; margin: 0; flex: auto; }
+  .work-toolbar .countdown { font-size: 13px; padding: 5px; margin: 0; }
+  .work-toolbar .exam-controls { padding-left: 5px; }
+  .work-tabs { justify-content: space-around; min-height: 39px; padding: 0 10px; }
+  .results-panel .work-tabs > :not(.panel-toggle) { flex: 1; }
+  .chat-body { padding: 14px; }
+  .work-ai { overflow-y: auto; }
+  .work-ai .chat-body { min-height: 100px; }
+}
+@media (max-width: 820px) {
+  .work-toolbar .project-actions { order: 1; flex-basis: 100%; }
+  .work-toolbar .exam-controls { border: none; padding-left: 0; }
+}
+@media (max-width: 480px) {
+  .work-toolbar:has(.countdown) b { display: none; }
+  .work-toolbar .el-select { width: 0 !important; flex: 1; margin: 0; }
+}
+@media (max-width: 380px) {
+  .work-toolbar :deep(.el-button:not(.is-loading) svg) { display: none; }
+}
+@media (max-width: 960px) and (max-height: 580px) {
+  .workbench-grid { min-height: 300px; }
+  .project-editor-main .monaco-host { min-height: 125px; }
+}
 .suggestion-diff { margin-bottom: 14px; overflow-wrap: anywhere; }
-.diff-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 8px; margin-top: 6px; }
-.diff-pair > div { min-width: 0; padding: 10px; border-radius: 6px; background: #fff1f0; color: #892623; }
-.diff-pair > div + div { background: #eaf8ef; color: #185c38; }
-.diff-pair span { font-size: 12px; }
-.diff-pair pre { margin: 6px 0 0; max-height: 50vh; overflow: auto; white-space: pre-wrap; tab-size: 4; line-height: 1.5; }
-
+.suggestion-diff > strong { font: 600 13px var(--mono); color: var(--ink); }
+.diff-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+.diff-pair > div { --tint: #ffeaed; --tone: #a03246; background: var(--ice); border-radius: 9px; overflow: hidden; }
+.diff-pair > div + div { --tint: #dcfaf1; --tone: #096551; }
+.diff-pair strong { display: block; padding: 8px 12px; color: var(--tone); font-size: 13px; background: var(--tint); }
+.diff-pair pre { margin: 0; padding-block: 8px; white-space: pre-wrap; tab-size: 4; line-height: 1.65; font-size: 12px; }
+.diff-pair span { display: block; padding: 0 8px 0 8ch; min-height: 1.65em; }
+.diff-pair i { display: inline-block; width: 7ch; margin: 0 1ch 0 -8ch; text-align: right; color: #64758d; font-style: normal; user-select: none; }
+.diff-pair .changed { background: var(--tint); color: var(--tone); }
+.diff-pair .changed i { color: inherit; font-weight: 600; }
+@media (max-width: 760px) {
+  .diff-pair { grid-template-columns: minmax(0, 1fr); }
+  .diff-pair .blank { display: none; }
+}
 .resume-strip {
   flex: none;
   display: flex;
@@ -1184,7 +1302,7 @@ onBeforeUnmount(() => {
   display: block;
   margin-bottom: 4px;
 }
-.chat-message .request-details { margin-top: 10px; font-size: 11px; }
+.chat-message .request-details { margin-top: 10px; font-size: 12px; }
 .chat-input .stop-reply {
   display: inline-grid;
   place-items: center;

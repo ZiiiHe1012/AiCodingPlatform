@@ -38,7 +38,7 @@ const schedule = computed(() => [
     <RouterLink :to="pending.length ? '/grades?exam=' + pending[0].id : '/grades'">
       <span>待发布成绩</span><strong>{{ pending.length }}</strong>
     </RouterLink>
-    <CodeScene />
+    <CodeScene studio />
   </section>
   <div class="teaching-columns">
     <section class="panel">
@@ -47,7 +47,7 @@ const schedule = computed(() => [
         <RouterLink to="/exams" class="text-link">全部考试<Icon name="arrow" :size="15" /></RouterLink>
       </div>
       <div v-if="!schedule.length" class="no-exams">
-        <img src="/quiet-desk.svg" width="144" height="96" alt="" />
+        <img src="/empty-calendar.svg" width="144" height="96" alt="" />
         <h3>还没有考试安排</h3>
         <RouterLink :to="rooms.length ? '/exams/new' : '/classes?new=1'" class="text-link">
           {{ rooms.length ? "创建第一场考试" : "创建班级并邀请学生" }}<Icon name="arrow" :size="15" />
@@ -109,15 +109,15 @@ const schedule = computed(() => [
 .event div { flex:1; min-width:0; }
 .event b { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:15px; }
 .event:hover b, .shortcuts a:hover { color:var(--blue); }
-.event > svg:first-child { box-sizing: content-box; padding: 10px; background:#f0edff; color:#7760d8; border-radius:12px; }
+.event > svg:first-child { box-sizing: content-box; padding: 10px; background:#ebf1ff; color:var(--blue); border-radius:12px; }
 .event > svg:last-child { color:#8ba0bd; transition:transform .16s; }
 .event:hover > svg:last-child { color:var(--blue); transform:translateX(3px); }
-.shortcuts a svg { color:#ef9331; transition:transform .18s; }
+.shortcuts a svg { color:var(--blue); transition:transform .18s; }
 .shortcuts a:nth-child(2) svg { color:#178f84; }
-.shortcuts a:last-child svg { color:#8063e8; }
+.shortcuts a:last-child svg { color:var(--blue); }
 .shortcuts a:hover svg { transform:translateY(-3px); }
-.event p, .empty { margin:6px 0 0; color:#687b96; font-size:13px; }
-.date { color:var(--blue); background:#f1f6ff; padding:10px; border-radius:8px; font-weight:600; }
+.event p, .empty { margin:6px 0 0; color:var(--muted); font-size:13px; }
+.date { font-variant-numeric:tabular-nums; color:var(--blue); background:#f1f6ff; padding:10px; border-radius:8px; font-weight:600; }
 .no-exams, .empty { display:grid; justify-items:center; align-content:center; gap:12px; padding:36px 8px; border-top:1px solid var(--line); }
 .no-exams { min-height:239px; color:#7891ba; }
 .no-exams h3 { color:#41526b; font-size:16px; }

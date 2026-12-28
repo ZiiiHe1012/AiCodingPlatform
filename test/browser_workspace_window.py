@@ -40,9 +40,25 @@ class WorkspaceWindowTests(BrowserTestCase):
         page.evaluate("window.open = () => null")
         page.locator('a[href="/workspace/E1001"]').first.click()
         expect(page).to_have_url(self.origin + "/workspace/E1001")
-        page.set_viewport_size({"width": 390, "height": 844})
-        expect(page.get_by_label("项目文件编辑器")).to_be_visible()
-        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"))
+        expect(page.get_by_label("项目文件资源管理器")).to_be_visible()
+        page.set_viewport_size({"width": 1024, "height": 844})
+        tree = page.get_by_label("项目文件资源管理器")
+        expect(tree).to_be_hidden()
+        editor = page.get_by_label("项目文件编辑器")
+        editor_width = editor.bounding_box()["width"]
+        page.get_by_role("button", name="切换文件资源管理器").click()
+        expect(tree).to_be_visible()
+        self.assertEqual(editor.bounding_box()["width"], editor_width)
+        tree.get_by_text("README.md", exact=True).click()
+        expect(tree).to_be_hidden()
+        for width in (768, 390):
+            page.set_viewport_size({"width": width, "height": 844})
+            expect(page.get_by_role("button", name="代码", exact=True)).to_have_attribute("aria-pressed", "true")
+            expect(page.get_by_label("项目文件资源管理器")).to_be_hidden()
+            editor = page.get_by_label("项目文件编辑器")
+            expect(editor).to_be_in_viewport(ratio=1)
+            self.assertGreater(editor.bounding_box()["width"], width * .95)
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"))
         page.get_by_role("button", name="返回题库").click()
         expect(page.get_by_role("heading", name="探索题库")).to_be_visible()
 
@@ -60,6 +76,7 @@ class WorkspaceWindowTests(BrowserTestCase):
         page = self.page
         expect(page.get_by_role("link", name=self.username)).to_be_visible()
         page.goto(self.origin+path)
+        expect(page.get_by_role("timer")).to_contain_text("剩余")
         page.get_by_text("我已阅读并理解上述考试规则",exact=True).click()
         enter = page.get_by_role("button",name="进入考试")
         with page.expect_popup() as first:
@@ -75,6 +92,7 @@ class WorkspaceWindowTests(BrowserTestCase):
         expect(editor.locator(".view-lines")).to_contain_text("answer")
         editor.close()
         page.bring_to_front()
+        expect(page.locator(".answer-position")).to_contain_text("上次作答 · 第 1 题")
         with page.expect_popup() as again:
             page.get_by_role("button", name="继续作答", exact=True).click()
         reopened = again.value

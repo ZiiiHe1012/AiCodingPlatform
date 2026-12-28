@@ -1,24 +1,50 @@
 <script setup lang="ts">
 import PageHeading from "../components/PageHeading.vue";
-import { ref, computed } from "vue";
+import { computed, toRefs } from "vue";
+import { useListView } from "../listView";
 import { useRouter, useRoute } from "vue-router";
+import type { Exam } from "../types";
 import { state } from "../store";
 import { formatAIQuota, formatTime } from "../domain";
 import Icon from "../components/Icon.vue";
 const router = useRouter(),
-  route = useRoute(),
-  filter = ref("全部考试");
+  route = useRoute();
+const { view } = useListView("exams", { filter: "全部考试" }, undefined, String(route.query.room || ""));
+const { filter } = toRefs(view);
 const month = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", month: "numeric" });
 const day = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", day: "2-digit" });
 const staff = computed(() => state.role !== "student");
-const exams = computed(() => state.exams.filter(e => {
-  if (route.query.room && e.classId !== route.query.room) return false;
-  if (filter.value === "全部考试") return true;
-  if (filter.value === "个人模拟") return e.personal;
-  if (filter.value === "待参加") return !e.receipt && ["进行中","已发布"].includes(e.status);
-  if (filter.value === "已结束") return !!e.receipt || ["成绩已发布","已结束"].includes(e.status);
-  return e.status === filter.value;
-}));
+const tabs = staff.value ? ["全部考试","草稿","已发布","进行中","已结束"] : ["全部考试","待参加","已结束","个人模拟"];
+if (!tabs.includes(filter.value)) filter.value = tabs[0];
+function detail(id: string) {
+  return { path: "/exams/" + id, query: { room: route.query.room } };
+}
+function priority(e: Exam) {
+  if (!e.receipt && e.status === "进行中") return 0;
+  if (!e.receipt && e.status === "已发布") return 1;
+  return e.receipt && !e.published ? 2 : 3;
+}
+function action(e: Exam) {
+  if (e.canManage && !e.personal) return "查看详情";
+  if (e.receipt) return e.published ? "查看成绩" : "查看回执";
+  if (e.status === "进行中") return e.resumeProblemId ? "继续作答" : "进入考试";
+  return e.status === "已发布" ? "查看安排" : "查看详情";
+}
+const exams = computed(() => {
+  const list = state.exams.filter(e => {
+    if (route.query.room && e.classId !== route.query.room) return false;
+    if (filter.value === "全部考试") return true;
+    if (filter.value === "个人模拟") return e.personal;
+    if (filter.value === "待参加") return !e.receipt && ["进行中","已发布"].includes(e.status);
+    if (filter.value === "已结束") return !!e.receipt || ["成绩已发布","已结束"].includes(e.status);
+    return e.status === filter.value;
+  });
+  if (staff.value) return list;
+  return list.sort((a, b) => priority(a) - priority(b) ||
+    (priority(a) === 0 ? Date.parse(a.end) - Date.parse(b.end) :
+     priority(a) === 1 ? Date.parse(a.start) - Date.parse(b.start) :
+     Date.parse(b.end) - Date.parse(a.end)));
+});
 </script>
 <template>
   <PageHeading scene="calendar">
@@ -37,7 +63,7 @@ const exams = computed(() => state.exams.filter(e => {
   </PageHeading>
   <div class="tab-row exam-tabs">
     <button
-      v-for="t in staff ? ['全部考试','草稿','已发布','进行中','已结束'] : ['全部考试','待参加','已结束','个人模拟']"
+      v-for="t in tabs"
       :key="t"
       :class="{ active: filter === t }"
       :aria-pressed="filter === t"
@@ -57,7 +83,7 @@ const exams = computed(() => state.exams.filter(e => {
       </div>
       <div class="exam-copy">
         <div class="exam-name">
-          <h2>{{ exam.title }}</h2>
+          <h2><RouterLink :to="detail(exam.id)">{{ exam.title }}</RouterLink></h2>
           <span class="tag" :class="exam.receipt ? 'gray' : exam.status === '进行中' ? 'green' : 'blue'">
             {{ exam.receipt ? "已交卷" : exam.status }}
           </span>
@@ -75,8 +101,9 @@ const exams = computed(() => state.exams.filter(e => {
       </div>
       <el-button
         :type="exam.status === '进行中' && !exam.receipt ? 'primary' : 'default'"
-        @click="router.push('/exams/' + exam.id)"
-      >{{ exam.receipt ? "查看回执" : "查看详情" }} <Icon name="arrow" :size="15" /></el-button>
+        @click="router.push(exam.receipt && exam.published && (!exam.canManage || exam.personal)
+          ? { path: '/reports', query: { exam: exam.id } } : detail(exam.id))"
+      >{{ action(exam) }} <Icon name="arrow" :size="15" /></el-button>
     </section>
   </div>
   <el-empty v-if="!exams.length" description="暂无考试安排">
@@ -91,7 +118,7 @@ const exams = computed(() => state.exams.filter(e => {
   grid-template-columns: 65px minmax(0, 1fr) auto;
   align-items: center;
   gap: 24px;
-  padding: 26px 0;
+  padding: 21px 0;
   border-bottom: 1px solid var(--line);
 }
 .exam-day {
@@ -111,9 +138,12 @@ const exams = computed(() => state.exams.filter(e => {
 .exam-name, .exam-facts { flex-wrap: wrap; gap: 10px 18px; }
 .exam-copy { min-width: 0; overflow-wrap: anywhere; }
 .exam-copy h2 { font-size: 18px; color: var(--ink); margin: 0; }
-.exam-facts { margin-top: 12px; color: var(--secondary); font-size: 13px; }
+.exam-copy h2 a { color: inherit; text-decoration: none; }
+.exam-copy h2 a:hover { color: var(--blue); }
+.exam-facts { margin-top: 10px; color: var(--secondary); font-size: 13px; }
 .exam-facts svg { flex: none; color: #7086aa; }
 .exam-quota { flex-basis: 100%; }
+.exam-entry .el-button svg { transition: transform .18s; }
 .exam-entry .el-button:hover svg { transform: translateX(3px); }
 @media (max-width: 900px) {
   .exam-entry { grid-template-columns: 55px 1fr; gap: 15px; align-items: start; }

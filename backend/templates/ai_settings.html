@@ -7,45 +7,46 @@
   <link rel="icon" href="/codelab.svg" type="image/svg+xml">
   <style>
     * { box-sizing: border-box }
-    :root { color-scheme: light; font: 14px/1.6 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; color: #162b51; background: #fff }
+    :root { color-scheme: light; font: 14px/1.6 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; color: #132850; background: #fff }
     body { margin: 0 }
     [hidden] { display: none !important }
     header { background: #fff }
     header div { max-width: 930px; display: flex; align-items: center; justify-content: space-between; margin: auto; padding: 17px 24px }
-    header strong { display: flex; align-items: center; gap: 10px; color: #162b51; font-size: 21px; letter-spacing: -.04em }
+    header strong { display: flex; align-items: center; gap: 10px; color: #132850; font-size: 21px; letter-spacing: -.04em }
     a { color: #234cb6; text-decoration: none }
     a:hover { text-decoration: underline }
     main { max-width: 930px; padding: 0 24px 48px; margin: auto }
-    .masthead { background: linear-gradient(110deg, #f6faff 10%, #e6e5ff 90%) }
+    .masthead { background: linear-gradient(101deg, #fcfdff, #f4f8ff 41%, #e8f1ff) }
+    h1 span::after { content: ""; display: inline-block; width: .54em; height: .16em; margin-left: .18em; border-radius: 1px; background: #16c4aa }
     h1 { margin: auto; padding: 0 24px; max-width: 930px; min-height: 106px; font-size: clamp(23px, 3vw, 30px); letter-spacing: -.035em; display: flex; justify-content: space-between; align-items: center }
     h1 svg { width: min(44%, 285px) }
-    .spark { animation: drift 4s ease-in-out infinite alternate }
-    @keyframes drift { to { transform: translateY(-5px) } }
-    @media (prefers-reduced-motion: reduce) { .spark { animation: none } }
+    .core { animation: drift 3s ease-in-out infinite alternate }
+    @keyframes drift { to { translate: 0 -5px } }
+    @media (prefers-reduced-motion: reduce) { .core { animation: none } }
     .panel { padding: 29px 0; border-bottom: 1px solid #e3eaf5 }
     .panel:last-of-type { border: 0 }
     #astra h2 { display:flex; align-items:center; gap:10px; margin-bottom:6px }
-    #astraState { color:#53657c; background:#f1f5f9; border-radius:12px; padding:2px 10px; font-weight:500; font-size:13px; line-height:1.5 }
+    #astraState { color:#536787; background:#f1f5f9; border-radius:12px; padding:2px 10px; font-weight:500; font-size:13px; line-height:1.5 }
     #astraState.enabled { background:#ecfdf5; color:#047857 }
-    #astra .scope { color:#53657c; margin:0 0 16px }
-    #disableAstra { color:#a32836; background:white; border-color:#e5d1d3; margin-left:8px }
+    #astra .scope { color:#536787; margin:0 0 16px }
+    #disableAstra { color:#ba3142; background:white; border-color:#e5d1d3; margin-left:8px }
     h2 { margin: 0 0 18px; font-size: 19px }
     fieldset { border: 0; padding: 0; margin: 0 0 16px }
     legend { padding: 0; font-weight: 600 }
     .option { display: inline-flex; gap: 6px; align-items: center; margin: 6px 16px 0 0 }
     .option input { margin: 0 }
-    input { accent-color: #3159d8 }
+    input { accent-color: #2856e8 }
     input:is([type=radio], [type=checkbox]) { width: 16px; height: 16px; flex-shrink: 0; cursor: pointer }
     #strengthSettings fieldset { display: grid; gap: 12px; grid-template-columns: repeat(3,minmax(0,1fr)) }
     .strength-option { display: flex; align-items: center; gap: 10px; padding: 8px 0 14px; cursor: pointer; border-bottom: 2px solid #eaf0fa; transition: border-color .18s }
-    .strength-option:hover, .strength-option:has(:checked) { border-color: #395ffa; color: #214fc4 }
+    .strength-option:hover, .strength-option:has(:checked) { border-color: #2856e8; color: #214fc4 }
     .strength-option input { margin: 0 }
     .strength-option span { display: grid; gap: 3px }
-    .strength-option em { color: #53657c; font-size: 13px; font-style: normal }
+    .strength-option em { color: #536787; font-size: 13px; font-style: normal }
     .option, .check { cursor: pointer }
     #workflow fieldset, #workflow .field { display: inline-block; margin: 0 12px 12px 0; vertical-align: bottom }
     #workflow button { display: block }
-    #modelState { font-size: 14px; color: #53657c; font-weight: 500; margin-left: 12px; overflow-wrap: anywhere }
+    #modelState { font-size: 14px; color: #536787; font-weight: 500; margin-left: 12px; overflow-wrap: anywhere }
     @media(max-width:740px) {
       #strengthSettings fieldset { grid-template-columns: 1fr; gap: 8px }
       .strength-option { padding: 8px 0 }
@@ -57,13 +58,13 @@
       .strength-option span { display:flex; align-items:baseline; flex-wrap:wrap; gap:8px }
     }
     .field { display: block; font-weight: 500; margin-bottom: 20px; color: #465a78 }
-    .field input { display: block; width: 100%; max-width: 100%; padding: 10px 2px; font: inherit; color: #162b51; font-weight: 400; background: #fff; border: 0; border-bottom: 1px solid #d3dfed; border-radius: 0; transition: border-color .16s }
-    .field input:focus { outline: 0; border-color: #3666eb; box-shadow: 0 1px #3666eb }
+    .field input { display: block; width: 100%; max-width: 100%; padding: 10px 2px; font: inherit; color: #132850; font-weight: 400; background: #fff; border: 0; border-bottom: 1px solid #d3dfed; border-radius: 0; transition: border-color .16s }
+    .field input:focus { outline: 0; border-color: #2856e8; box-shadow: 0 1px #2856e8 }
     #stepField input, #dailyLimitField input { width: 14rem }
     input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid #93b5ff; outline-offset: 2px }
     small { display: block; color: #57667a; font-weight: 400; margin: 6px 0 0 }
     .check { display: flex; align-items: center; gap: 8px; margin: -4px 0 22px; font-size: 14px }
-    button { cursor: pointer; font: inherit; font-weight: 500; border-radius: 9px; padding: 8px 17px; border: 1px solid transparent; color: #fff; background: #2f56dc; transition: background-color .16s, box-shadow .16s }
+    button { cursor: pointer; font: inherit; font-weight: 500; border-radius: 9px; padding: 8px 17px; border: 1px solid transparent; color: #fff; background: #2856e8; transition: background-color .12s, box-shadow .12s }
     button:hover:enabled { background: #2145bf; box-shadow: 0 4px 12px #2b54d62b }
     #disableAstra:hover:enabled { background: #fff3f4; box-shadow: none }
     @media (max-width: 380px) {
@@ -73,29 +74,36 @@
     button:disabled { opacity: .6; cursor: wait }
     [role=status] { margin: 12px 0 0; font-size: 14px; white-space: pre-wrap }
     [role=status]:empty { margin: 0 }
-    .error { color: #a32836 }
+    .error { color: #ba3142 }
   </style>
 </head>
 <body>
 <header><div><strong><img src="/codelab.svg" alt="" width="34" height="34">CodeLab</strong><a href="/">返回平台</a></div></header>
 <div class="masthead">
-  <h1>AI 服务设置
-    <svg viewBox="0 0 288 114" fill="none" aria-hidden="true">
+  <h1><span>AI 服务设置</span>
+    <svg viewBox="0 0 288 114" fill="none" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round">
       <defs>
-        <linearGradient id="light" x2=".85" y2="1">
-          <stop stop-color="#aba3ff"/><stop offset="1" stop-color="#5446db"/>
+        <pattern id="dots" width="14" height="14" patternUnits="userSpaceOnUse">
+          <circle cx="5" cy="5" r="1" fill="#90afea" opacity=".48"/>
+        </pattern>
+        <linearGradient id="edge" x2=".6" y2="1">
+          <stop stop-color="#638ffe"/><stop offset="1" stop-color="#234bd3"/>
         </linearGradient>
       </defs>
-      <ellipse cx="180" cy="100" rx="69" ry="6" fill="#7963e2" opacity=".12"/>
-      <path d="M5 81c28-6 61-55 71-30 8 18-32 16-7-2 31-22 35 64 146 18q32-16 68-3" stroke="#9593f6" stroke-dasharray="4 6" stroke-linecap="round"/>
-      <g class="spark">
-        <path d="M176 11c-7 28-14 35-42 42 28 7 35 14 42 42 7-28 14-35 42-42-28-7-35-14-42-42Z" fill="url(#light)"/>
-        <path d="M176 11v42h-42c28-7 35-14 42-42Z" fill="white" opacity=".32"/>
-        <path d="M176 95V53h42c-28 7-35 14-42 42Z" fill="#3733b8" opacity=".36"/>
-        <path d="M224 12c-3 12-6 15-18 18 12 3 15 6 18 18 3-12 6-15 18-18-12-3-15-6-18-18Z" fill="#38c7c4"/>
-        <path d="M121 59c-2 9-4 11-13 13 9 2 11 4 13 13 2-9 4-11 13-13-9-2-11-4-13-13Z" fill="#ffad45"/>
+      <rect width="288" height="114" fill="url(#dots)"/>
+      <path d="M10 69h94l81-49h95M34 24h64l108 63h77M94 100l127-68h62" stroke="#95b2f6" stroke-dasharray="4 4"/>
+      <ellipse cx="174" cy="100" rx="54" ry="6" fill="#5885ec" opacity=".14"/>
+      <ellipse cx="174" cy="59" rx="86" ry="21" transform="rotate(-14 174 59)" stroke="#79a6ec"/>
+      <circle cx="102" cy="87" r="4" fill="#16c4aa"/>
+      <circle cx="250" cy="30" r="4" fill="#5887f6"/>
+      <g class="core" transform="translate(129 12) scale(1.4)">
+        <path d="M32 7 54 20v25L32 58 10 45V20Z" fill="url(#edge)"/>
+        <path d="M10 20 32 7l22 13-22 13Z" fill="white" opacity=".2"/>
+        <path d="M54 20v25L32 58V33Z" fill="#071e80" opacity=".2"/>
+        <path d="M56 17 32 3 6 18v29l26 14 24-14" stroke="#2856e8" stroke-width="3"/>
+        <path d="M22 23l10 9-10 9" stroke="white" stroke-width="4.5"/>
+        <path d="M36 41h10" stroke="#82ffe3" stroke-width="4.5"/>
       </g>
-      <path d="M125 19v14m-7-7h14m101 46v14m-7-7h14" stroke="white" stroke-linecap="round" stroke-width="3"/>
     </svg>
   </h1>
 </div>

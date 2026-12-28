@@ -73,11 +73,18 @@ class StudentBrowserTests(BrowserTestCase):
         self.login()
         page = self.page
         page.get_by_role("navigation").get_by_role("link", name="探索题库").click()
+        page.set_viewport_size({"width": 1440, "height": 860})
         heading = page.get_by_role("heading", name="探索题库", exact=True)
         expect(heading).to_be_visible()
         task = page.get_by_role("table").get_by_role("link").first
         expect(task).to_be_visible()
         title = task.inner_text()
+        expect(page.locator(".problem-list tbody tr").nth(6)).to_be_in_viewport(ratio=1)
+        sheet = page.locator(".heading-art .file-sheet").first
+        page.emulate_media(reduced_motion="no-preference")
+        expect(sheet).not_to_have_css("animation-name", "none")
+        page.emulate_media(reduced_motion="reduce")
+        expect(sheet).to_have_css("animation-name", "none")
 
         page.reload()
         expect(page).to_have_url(self.origin + "/problems")
@@ -94,6 +101,7 @@ class StudentBrowserTests(BrowserTestCase):
         original = self.request(self.student_client, "GET", "/problems/E1001")["files"]["src/tickets.ts"]
         page.get_by_role("button", name="检查项目").click()
         expect(page.locator(".run-output pre")).to_contain_text("退出码 1", timeout=90000)
+        expect(page.locator(".run-state")).to_contain_text("检查未通过")
         fixed = original.replace("  return { ...ticket", "  if (changes.status === 'active' && !ticket.assignee) throw Error('未指派');\n  return { ...ticket")
         fixed += "\nseedTickets.push({ ...seedTickets[0], id: 'T-BROWSER', title: '浏览器测试工单' });"
         editor = page.get_by_label("项目文件编辑器")
@@ -152,7 +160,7 @@ class StudentBrowserTests(BrowserTestCase):
         self.login()
         page = self.page
         page.get_by_role("navigation").get_by_role("link", name="考试中心").click()
-        page.get_by_role("button", name="查看详情").click()
+        page.get_by_role("button", name="进入考试").click()
         page.get_by_text("我已阅读并理解上述考试规则", exact=True).click()
         with page.expect_popup() as work:
             page.get_by_role("button", name="进入考试").click()
@@ -171,10 +179,14 @@ class StudentBrowserTests(BrowserTestCase):
         page.reload()
         expect(editor.locator(".view-lines")).to_contain_text("browser_total")
 
+        mark = page.locator(".ai-header .assistant-mark")
+        expect(mark).to_have_attribute("data-state", "idle")
+        expect(editor.locator(".monaco-editor-background").first).to_have_css("background-color", "rgb(252, 253, 255)")
         page.get_by_placeholder("描述你的问题…").fill("请改为汇总输入金额。")
         with page.expect_response(lambda r: r.url.endswith("/ai/messages") and r.request.method == "POST") as posted:
             page.get_by_role("button", name="发送 AI 消息").click()
         self.assertEqual(posted.value.status, 202)
+        expect(mark).to_have_attribute("data-state", "queued")
         answer = code.replace("return 0", "return sum(items)")
         model_actions = [
             ({"action": "search", "find": "browser_total"}, 5),
@@ -185,10 +197,12 @@ class StudentBrowserTests(BrowserTestCase):
         with self.app.app_context(), patch.object(model_client, "chat", side_effect=model_actions) as model:
             self.assertTrue(evaluation.work_once(posted.value.json()["data"]["job_id"]))
         self.assertIn("ImportError", model.call_args.args[0][-1]["content"])
+        expect(mark).to_have_attribute("data-state", "done")
         page.get_by_role("button", name="展开处理记录").click()
         expect(page.get_by_role("list", name="处理记录")).to_contain_text("已搜索项目")
         page.get_by_role("button", name="预览文件建议").click()
         dialog = page.get_by_role("dialog", name="确认应用 AI 建议")
+        expect(dialog.locator(".diff-pair .changed")).to_have_count(2)
         expect(dialog.locator(".diff-pair pre").first).to_contain_text("return 0")
         expect(dialog.locator(".diff-pair pre").last).to_contain_text("return sum(items)")
         dialog.get_by_role("button", name="应用到 " + source).click()
@@ -212,6 +226,29 @@ class StudentBrowserTests(BrowserTestCase):
         self.assertNotEqual(sheet["submissions"]["E1002"], submit.value.json()["data"]["id"])
         expect(page.locator(".work-notice")).to_contain_text(sheet["receipt"])
         expect(page.get_by_role("button", name="交卷", exact=True)).to_be_disabled()
+
+    def test_assistant_mark_follows_the_last_step_and_stops_after_failure(self):
+        self.request(self.login_builtin("builtin-admin"), "PUT", "/settings/ai",
+                     data={"name": "offline", "url": "https://model.invalid"})
+        self.login()
+        page = self.page
+        expect(page.locator(".personal-home")).to_be_visible()
+        page.goto(self.origin + "/workspace/E1002")
+        page.emulate_media(reduced_motion="no-preference")
+        task = {"id": "preview", "status": "running", "events": []}
+        page.route("**/ai/messages", lambda route: route.fulfill(status=202, json={"data": {"id": task["id"]}}))
+        page.route("**/jobs/preview", lambda route: route.fulfill(json={"data": task}))
+        page.get_by_placeholder("描述你的问题…").fill("检查当前文件")
+        page.get_by_role("button", name="发送 AI 消息").click()
+        mark = page.locator(".ai-header .assistant-mark")
+        expect(mark).to_have_attribute("data-state", "running")
+        for event, step in [("读取文件", "read"), ("搜索项目", "searched"), ("修改工作副本", "edited")]:
+            task["events"].append({"event": event, "detail": "app/payments.py"})
+            expect(mark).to_have_attribute("data-step", step)
+        task.update(status="failed", error="服务暂不可用")
+        expect(mark).to_have_attribute("data-state", "failed")
+        expect(page.locator(".activity-summary")).to_have_text("请求失败")
+        self.assertEqual(mark.evaluate("el => el.getAnimations({subtree: true}).length"), 0)
 
     def test_teacher_sets_strength_and_student_sees_it_in_workspace(self):
         from backend.auth import BUILTIN_ACCOUNTS
@@ -248,6 +285,9 @@ class StudentBrowserTests(BrowserTestCase):
                      headers={"Idempotency-Key": "pending"}, data=data)
         self.login()
         expect(self.page.locator(".personal-project-list a")).to_have_count(1)
+        expect(self.page.locator(".personal-project-list a")).to_be_in_viewport(ratio=1)
+        self.assertLess(self.page.locator(".personal-recent").bounding_box()["y"],
+                        self.page.locator(".contribution-panel").bounding_box()["y"])
         expect(self.page.locator(".personal-project-score")).to_have_count(0)
         expect(self.page.locator(".personal-overview dl div").filter(has_text="最高成绩").locator("dd")).to_have_text("0分")
 
@@ -274,6 +314,9 @@ class StudentBrowserTests(BrowserTestCase):
         self.login()
         expect(self.page.get_by_role("link", name=self.username)).to_be_visible()
         self.page.goto(self.origin + "/reports/" + receipt["id"])
+        dimension = self.page.locator(".dimension-item").nth(2)
+        dimension.focus()
+        expect(self.page.locator(".radar circle").nth(2)).to_have_attribute("r", "6")
         for name, source in [("断言与回归", "tests/test_total.py:1"), ("验证证据", "验证说明:1")]:
             summary = self.page.locator("summary").filter(has_text=name)
             expect(summary).to_contain_text("50 分")
@@ -348,16 +391,92 @@ class PhoneLayoutTests(BrowserTestCase):
     def assert_fits(self):
         self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"))
 
+    def test_workspace_switches_views_without_losing_work(self):
+        page = self.page
+        self.login()
+        expect(page.locator(".personal-home")).to_be_visible()
+        page.goto(self.origin + "/workspace/E1001")
+        editor = page.get_by_label("项目文件编辑器")
+        expect(editor).to_be_in_viewport(ratio=1)
+        self.assertGreater(editor.bounding_box()["height"], 540)
+        expect(page.locator(".empty-console")).to_be_hidden()
+        page.get_by_role("button", name="验证说明", exact=True).click()
+        evidence = page.locator(".explanation-editor textarea").first
+        evidence.fill("保留验证步骤")
+        page.get_by_role("button", name="收起底部面板").click()
+        expect(evidence).to_be_hidden()
+        page.get_by_role("button", name="展开底部面板").click()
+        expect(evidence).to_have_value("保留验证步骤")
+        page.get_by_role("button", name="收起底部面板").click()
+        editor.locator(".view-lines").click()
+        page.keyboard.press("ControlOrMeta+a")
+        page.keyboard.insert_text("const example = 1")
+        tab = page.get_by_role("tab", name="tickets.ts")
+        expect(tab).to_have_attribute("title", "src/tickets.ts · 未保存")
+        page.get_by_role("button", name="保存", exact=True).click()
+        expect(tab).to_have_attribute("title", "src/tickets.ts · 已修改")
+        page.get_by_role("button", name="切换文件资源管理器").click()
+        tree = page.get_by_label("项目文件资源管理器")
+        tree.get_by_text("README.md", exact=True).click()
+        expect(tree).to_be_hidden()
+        tab.click()
+        page.get_by_role("button", name="题目", exact=True).click()
+        statement = page.locator(".work-statement")
+        statement.evaluate("el => el.scrollTop = 160")
+        page.get_by_role("button", name="验收标准").click()
+        page.get_by_role("button", name="项目任务").click()
+        self.assertEqual(statement.evaluate("el => el.scrollTop"), 160)
+        page.get_by_role("button", name="AI", exact=True).click()
+        expect(page.get_by_label("向 AI 助手提问")).to_be_in_viewport(ratio=1)
+        page.get_by_role("button", name="代码", exact=True).click()
+        expect(editor).to_contain_text("example")
+        self.assertEqual(statement.evaluate("el => el.scrollTop"), 160)
+        self.assert_fits()
+
+    def test_catalog_remembers_page_scroll_and_filters(self):
+        page = self.page
+        self.login()
+        expect(page.locator(".personal-home")).to_be_visible()
+        page.goto(self.origin + "/problems")
+        self.assertFalse(page.evaluate("performance.getEntriesByType('resource').some(r => /monaco-base|CodeEditor-/.test(r.name))"))
+        page.locator(".el-pager li").get_by_text("2", exact=True).click()
+        first = page.get_by_role("table").get_by_role("link").first.inner_text()
+        page.evaluate("scrollTo(0, 420)")
+        page.reload()
+        expect(page.get_by_role("table").get_by_role("link").first).to_have_text(first)
+        page.wait_for_function("Math.abs(scrollY - 420) < 2", timeout=3000)
+        page.get_by_role("button", name="xarray").click()
+        page.get_by_role("button", name="管理我的题库").click()
+        expect(page.get_by_role("heading", name="题库管理")).to_be_visible()
+        page.go_back()
+        expect(page.locator(".repo-shortcuts").get_by_role("button", name="xarray")).to_have_attribute("aria-pressed", "true")
+        page.reload()
+        expect(page.get_by_role("table").get_by_role("link")).to_have_count(1)
+        page.get_by_role("button", name="筛选", exact=True).click()
+        page.get_by_role("button", name="重置筛选").click()
+        expect(page.get_by_role("table").get_by_role("link")).to_have_count(20)
+
     def test_catalog_filters_and_problem_editor_tabs(self):
         page = self.page
         self.login()
         expect(page.locator(".personal-home")).to_be_visible()
         page.goto(self.origin + "/problems")
-        repo = page.get_by_role("button", name="xarray")
+        expect(page.locator(".problem-list tbody tr").nth(3)).to_be_in_viewport(ratio=1)
+        expect(page.get_by_role("button", name="重置筛选")).to_be_hidden()
+        first = page.locator(".problem-list tbody tr").first
+        expect(first.get_by_text("需求实现", exact=True)).to_have_count(1)
+        type_filter = first.get_by_role("button", name="筛选标签 需求实现")
+        type_filter.click()
+        expect(type_filter).to_have_attribute("aria-pressed", "true")
+        page.get_by_role("button", name="取消筛选 需求实现").click()
+        expect(type_filter).to_have_attribute("aria-pressed", "false")
+        repo = page.locator(".repo-shortcuts").get_by_role("button", name="xarray")
         repo.click()
         expect(repo).to_have_attribute("aria-pressed", "true")
         expect(page.get_by_role("table").get_by_role("link")).to_have_count(1)
         self.assert_fits()
+        page.get_by_role("button", name="筛选", exact=True).click()
+        expect(page.get_by_role("combobox", name="题目难度")).to_be_visible()
         page.get_by_role("button", name="重置筛选").click()
         expect(repo).to_have_attribute("aria-pressed", "false")
         page.get_by_role("button", name="管理我的题库").click()
@@ -371,6 +490,43 @@ class PhoneLayoutTests(BrowserTestCase):
                 expect(page.get_by_role("heading", name="创建工程任务")).to_be_in_viewport(ratio=1)
                 self.assert_fits()
 
+        page.get_by_role("button", name="保存草稿").click()
+        expect(page.locator(".problem-title input")).to_be_focused()
+
+    def test_bank_folder_and_search_survive_edit_navigation(self):
+        self.request(self.student_client, "POST", "/banks", status=201,
+                     data={"name": "练习目录", "visibility": "private"})
+        page = self.page
+        self.login()
+        expect(page.locator(".personal-home")).to_be_visible()
+        page.goto(self.origin + "/banks")
+        folder = page.get_by_role("button", name="练习目录")
+        folder.click()
+        query = page.get_by_placeholder("搜索题目名称")
+        query.fill("订单")
+        page.get_by_role("button", name="新建工程任务").click()
+        expect(page).to_have_url(self.origin + "/problem-edit")
+        page.go_back()
+        expect(folder).to_have_attribute("aria-pressed", "true")
+        expect(query).to_have_value("订单")
+        page.get_by_role("button", name="内置题库", exact=True).click()
+        expect(folder).to_have_attribute("aria-pressed", "false")
+        expect(page.locator(".stacked-table tbody tr").first).to_contain_text("订单")
+        page.reload()
+        expect(page.get_by_role("button", name="内置题库", exact=True)).to_have_attribute("aria-pressed", "true")
+        self.assert_fits()
+
+    def test_list_error_does_not_look_like_an_empty_result(self):
+        page = self.page
+        self.login()
+        expect(page.locator(".personal-home")).to_be_visible()
+        page.route("**/api/v1/api-keys", lambda route: route.fulfill(
+            status=503, json={"message": "服务暂不可用"}), times=1)
+        page.goto(self.origin + "/developer")
+        expect(page.get_by_text("还没有 API 凭证")).to_have_count(0)
+        page.get_by_role("button", name="重新加载").click()
+        expect(page.get_by_text("还没有 API 凭证")).to_be_visible()
+
     def test_admin_row_actions_and_monitor_filters(self):
         from backend.auth import BUILTIN_ACCOUNTS
 
@@ -382,7 +538,15 @@ class PhoneLayoutTests(BrowserTestCase):
         page.get_by_placeholder("搜索账号、用户编号或昵称").fill(self.username)
         row = page.get_by_role("row").filter(has_text=self.username)
         expect(row.get_by_role("button", name="授予教师")).to_be_in_viewport(ratio=1)
-        expect(row.get_by_role("button", name="禁用")).to_be_in_viewport(ratio=1)
+        disable = row.get_by_role("button", name="禁用")
+        expect(disable).to_be_in_viewport(ratio=1)
+        disable.click()
+        confirm = page.get_by_role("dialog")
+        expect(confirm).to_contain_text(self.username)
+        expect(confirm).to_contain_text("禁用")
+        confirm.get_by_role("button", name="取消").click()
+        page.get_by_placeholder("搜索账号、用户编号或昵称").fill("unmatched-account")
+        expect(page.get_by_text("没有匹配的用户")).to_be_visible()
         self.assert_fits()
         page.goto(self.origin + "/monitor")
         expect(page.get_by_role("meter", name="代码执行")).to_be_visible()

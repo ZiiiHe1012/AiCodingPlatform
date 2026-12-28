@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoadState from "../components/LoadState.vue";
 import PageHeading from "../components/PageHeading.vue";
 import { ref, computed, onMounted, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
@@ -6,10 +7,11 @@ import { useRouter } from "vue-router";
 import { state } from "../store";
 import { formatTime } from "../domain";
 import { request } from "../services/api";
-import { allPages, showError } from "../services/management";
+import { errorText, allPages, showError } from "../services/management";
 import type { Audit, Role } from "../types";
 import Icon from "../components/Icon.vue";
 type AdminUser = { id:string; username:string; name:string; role:Role; enabled:boolean };
+const loadError = ref("");
 const router = useRouter();
 const tab = ref("用户管理");
 const search = ref("");
@@ -19,28 +21,37 @@ const users = computed(() => {
   const q = search.value.trim().toLowerCase();
   return accounts.value.filter(u => (u.username + " " + u.name + " " + u.id).toLowerCase().includes(q));
 });
-async function loadUsers() {
-  try { accounts.value = await allPages<AdminUser>("/admin/users"); } catch (e) { showError(e); }
-}
-async function loadAudits() {
-  try { audits.value = await allPages<Audit>("/admin/audits"); } catch (e) { showError(e); }
+const loading = ref(true);
+async function load() {
+  const current = tab.value;
+  loadError.value = "";
+  loading.value = true;
+  try {
+    if (current === "用户管理") accounts.value = await allPages<AdminUser>("/admin/users");
+    if (current === "操作审计") audits.value = await allPages<Audit>("/admin/audits");
+  } catch (e) {
+    if (current === tab.value) loadError.value = errorText(e);
+  } finally {
+    if (current === tab.value) loading.value = false;
+  }
 }
 async function change(id: string, mode: "role" | "status") {
   const u = accounts.value.find(a => a.id === id);
   if (!u) return;
   try {
     const { value } = await ElMessageBox.prompt(
-      mode === "role" ? "请输入角色变更原因" : "请输入账户状态变更原因", "操作原因",
-      { inputValidator: (v) => !!v.trim() || "必须填写原因" },
+      u.name + "（" + u.username + "）",
+      mode === "role" ? (u.role === "teacher" ? "撤销教师权限" : "授予教师权限") : (u.enabled ? "禁用账户" : "启用账户"),
+      { inputPlaceholder: "填写操作原因", inputValidator: (v) => !!v?.trim() || "必须填写原因" },
     );
     const values = mode === "role" ? {role:u.role === "teacher" ? "student" : "teacher"} : {enabled:!u.enabled};
     await request("PATCH", "/admin/users/" + encodeURIComponent(id) + "/" + mode, {...values,reason:value.trim()});
-    await loadUsers();
+    await load();
     ElMessage.success("变更已保存");
   } catch (e) { showError(e); }
 }
-onMounted(loadUsers);
-watch(tab, t => { if (t === "操作审计") void loadAudits(); });
+onMounted(load);
+watch(tab, load);
 </script>
 <template>
   <PageHeading scene="shield" compact>
@@ -69,7 +80,8 @@ watch(tab, t => { if (t === "操作审计") void loadAudits(); });
         clearable
       />
     </div>
-    <template v-if="tab === '用户管理'"
+    <LoadState v-if="loading || loadError" :error="loadError" @retry="load" />
+    <template v-else-if="tab === '用户管理'"
       ><div class="table-scroll">
         <table class="stacked-table">
           <thead>
@@ -92,14 +104,8 @@ watch(tab, t => { if (t === "操作审计") void loadAudits(); });
               <td data-label="用户编号" class="mono">{{ u.id }}</td>
               <td data-label="当前角色">
                 <span
-                  class="tag"
-                  :class="
-                    u.role === 'admin'
-                      ? 'orange'
-                      : u.role === 'teacher'
-                        ? 'blue'
-                        : 'gray'
-                  "
+                  class="user-role"
+                  :class="u.role"
                   >{{
                     { student: "普通用户", teacher: "教师", admin: "管理员" }[
                       u.role
@@ -108,7 +114,7 @@ watch(tab, t => { if (t === "操作审计") void loadAudits(); });
                 >
               </td>
               <td data-label="账户状态">
-                <span class="tag" :class="u.enabled ? 'green' : 'gray'">{{
+                <span class="user-state" :class="{ enabled: u.enabled }">{{
                   u.enabled ? "已启用" : "已禁用"
                 }}</span>
               </td>
@@ -128,8 +134,11 @@ watch(tab, t => { if (t === "操作审计") void loadAudits(); });
             </tr>
           </tbody>
         </table>
+        <el-empty v-if="!users.length" description="没有匹配的用户">
+          <el-button v-if="search" @click="search = ''">清除搜索</el-button>
+        </el-empty>
       </div> </template
-    ><template v-if="tab === '内置题审核'"
+    ><template v-else-if="tab === '内置题审核'"
       ><table class="stacked-table">
         <thead>
           <tr>
@@ -146,7 +155,7 @@ watch(tab, t => { if (t === "操作审计") void loadAudits(); });
             :key="p.id"
           >
             <td>{{ p.title }}</td>
-            <td data-label="版本">{{ p.version }}</td>
+            <td class="mono" data-label="版本">{{ p.version }}</td>
             <td data-label="来源">{{ p.source }}</td>
             <td data-label="状态">
               <span class="tag green">{{ p.status }}</span>
@@ -162,7 +171,7 @@ watch(tab, t => { if (t === "操作审计") void loadAudits(); });
           </tr>
         </tbody>
       </table></template
-    ><template v-if="tab === '操作审计'"
+    ><template v-else-if="tab === '操作审计'"
       ><table class="stacked-table">
         <thead>
           <tr>
@@ -187,3 +196,13 @@ watch(tab, t => { if (t === "操作审计") void loadAudits(); });
     /></template>
   </section>
 </template>
+
+<style scoped>
+.user-role { color: var(--secondary); }
+.user-role.teacher { color: #2451c1; }
+.user-role.admin { color: #985604; }
+.user-state { display: inline-flex; gap: 7px; align-items: center; color: var(--muted); }
+.user-state::before { content: ""; width: 6px; height: 6px; background: #9eacc1; border-radius: 50%; }
+.user-state.enabled { color: #097765; }
+.user-state.enabled::before { background: var(--mint); }
+</style>

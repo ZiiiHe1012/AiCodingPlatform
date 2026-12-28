@@ -15,7 +15,7 @@
       </linearGradient>
       <linearGradient id="wing" x2=".8" y2="1">
         <stop stop-color="#63abff" />
-        <stop offset="1" stop-color="#2450ed" />
+        <stop offset="1" stop-color="var(--blue)" />
       </linearGradient>
       <path id="pine" d="M0 0l-5 15 2-1-5 13 4-2-7 15 9-3v8h4v-8l9 3-7-15 4 2-5-13 2 1Z" />
       <g id="grove">
@@ -58,6 +58,10 @@
       <use href="#grove" transform="translate(914 86) scale(2.2)" />
     </g>
     <path d="M860 70q5-1 9 4 2-7 9-8m-2-12q5-2 8 2 2-5 7-6m-99 93q3-3 8 1 1-4 5-5" stroke="#5076ba" stroke-width="1.8" stroke-linecap="round" />
+    <g stroke="#77a6ed" stroke-width="1.5" stroke-linecap="round">
+      <path d="M488 27h10m-5-5v10m117 3h8m-4-4v8"/>
+      <circle cx="308" cy="125" r="4" fill="var(--mint)" stroke="white" />
+    </g>
     <path class="trail" d="M308 125c60-94 177-112 152-53-17 39-58-6 17-12 104-9 104 94 207 14" stroke="#618eea" stroke-width="1.9" stroke-linecap="round" stroke-dasharray="5 8" />
     <g class="plane">
       <path d="m649 49 116-26-38 77-27-26-17 13-2-23Z" fill="#2144c3" />
@@ -77,7 +81,7 @@
   height: 100%;
   mask-image: linear-gradient(to right, transparent, #0002 28%, #000 62%);
 }
-.plane { animation: glide 5s ease-in-out infinite; transform-origin: 710px 60px; }
+.plane { animation: glide 6s ease-in-out infinite; transform-origin: 710px 60px; }
 .trail { animation: drift 24s linear infinite; }
 @keyframes glide {
   50% { transform: translate(6px, -7px) rotate(-3deg); }

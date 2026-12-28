@@ -51,7 +51,7 @@
   color: white;
   background:
     radial-gradient(ellipse at 96% 95%, #16baca69, transparent 57%),
-    linear-gradient(115deg, #18358f, #2b51d6 59%, #3866f5);
+    linear-gradient(115deg, #18358f, var(--blue) 59%, #3866f5);
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -617,37 +617,37 @@
   min-height: 36px;
   overflow-x: auto;
   flex-shrink: 0;
-  background: #f7f9fc;
+  background: var(--ice);
   border-bottom: 1px solid #e7ecf3;
 }
 .editor-file-tab {
   display: flex;
   align-items: center;
   flex: none;
-  border-right: 1px solid #e7ecf3;
+  border-right: 1px solid var(--line);
   border-top: 2px solid transparent;
-  background: #f7f9fc;
+  background: var(--ice);
   padding-right: 4px;
   gap: 3px;
-  transition: background-color .15s, border-color .15s;
+  transition: background-color .18s, border-color .18s;
 }
 .editor-file-tab:hover { background: #edf2fc; }
 .editor-file-tab.active {
-  background: white;
+  background: #fcfdff;
   border-top-color: var(--blue);
 }
 .editor-file-tab > button {
   background: none;
   border: 0;
   border-radius: 3px;
-  font-size: 12px;
+  font: 12px var(--mono);
   white-space: nowrap;
   padding: 7px 9px;
   color: #627492;
   gap: 6px;
 }
 .editor-file-tab.active > button {
-  color: #2253c0;
+  color: #1d49c2;
   font-weight: 500;
 }
 .editor-file-tab > button:last-child {
@@ -665,9 +665,7 @@
   gap: 8px;
   padding: 0 10px;
   border-bottom: 1px solid #f0f3f7;
-  font:
-    11px Consolas,
-    monospace;
+  font: 12px var(--mono);
   color: #687995;
 }
 .editor-breadcrumb > span {
@@ -729,8 +727,9 @@
     gap: 16px;
     min-height: 0;
   }
-  .personal-header .code-scene { display: none; }
+  .personal-header .code-scene { width: 24%; height: 64px; top: 21px; right: 12px; pointer-events: none; }
   .personal-identity {
+    padding-right: 24%;
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     gap: 12px;
@@ -742,6 +741,7 @@
     border-width: 3px;
   }
   .personal-name h1 { font-size: 20px; }
+  .personal-name > div { gap: 4px 8px; }
   .personal-name > span { font-size: 13px; }
   .personal-edit > span:last-child { width: 26px; height: 26px; }
   .personal-edit svg.lucide { width: 14px; height: 14px; }
@@ -808,12 +808,6 @@
   }
   .avatar-options {
     gap: 5px;
-  }
-  .project-editor-layout {
-    grid-template-columns: 128px minmax(0, 1fr);
-  }
-  .project-editor-main .results-panel {
-    height: 210px;
   }
   .personal-meta > span {
     font-size: 12px;

@@ -33,6 +33,7 @@ const routes = [
   },
   {
     path: "/reports/:id?",
+    name: "reports",
     component: () => import("./pages/Report.vue"),
     meta: { title: "成绩报告" },
   },
@@ -102,7 +103,13 @@ const routes = [
 export const router = createRouter({
   history: createWebHistory(),
   routes,
-  scrollBehavior: () => ({ top: 0 }),
+  scrollBehavior(to, from) {
+    if (["/problems", "/exams", "/banks", "/grades"].includes(to.path)) return false;
+    if (to.name === "reports" && from.name === "reports")
+      return (document.querySelector(".report-layout")?.getBoundingClientRect().top ?? 0) < 0
+        ? { el: ".report-layout", top: 12 } : false;
+    return { top: 0 };
+  },
 });
 export const loadingPage = ref(false);
 let pending: RouteLocationNormalized | undefined;
@@ -116,6 +123,7 @@ function finishNavigation(to: RouteLocationNormalized) {
 router.afterEach(finishNavigation);
 router.onError((_, to) => finishNavigation(to));
 router.beforeEach(async (to) => {
+  if (to.path.startsWith("/workspace/")) void import("./components/CodeEditor.vue").catch(() => {});
   pending = to;
   clearTimeout(loadingTimer);
   loadingTimer = window.setTimeout(() => { loadingPage.value = true; }, 160);
