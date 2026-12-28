@@ -6,9 +6,8 @@ import { state } from "../store";
 import { api, isMock, request } from "../services/api";
 import { backend } from "../services/contracts";
 import { showError } from "../services/management";
-import { aiStrengthLabels, formatAIQuota, formatTime, validateWeights } from "../domain";
+import { aiStrengthLabels, formatAIQuota, formatTime, taskTypes, validateWeights } from "../domain";
 import type { AgentStrength, Exam } from "../types";
-import { taskTypes } from "../data";
 import Icon from "../components/Icon.vue";
 const route = useRoute(),
   router = useRouter(),

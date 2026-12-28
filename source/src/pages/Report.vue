@@ -2,7 +2,7 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
-import { downloadProject } from "../project";
+import { downloadProject } from "../projectArchive";
 import GradeEvidence from "../components/GradeEvidence.vue";
 import Icon from "../components/Icon.vue";
 import { state, userId } from "../store";

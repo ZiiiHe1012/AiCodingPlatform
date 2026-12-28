@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch } from "vue";
+import { ref, computed, watch, defineAsyncComponent } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import { state, applyAccount } from "../store";
@@ -14,6 +14,7 @@ import {
 import Icon from "../components/Icon.vue";
 import LineField from "../components/LineField.vue";
 import ProfileAvatar from "../components/ProfileAvatar.vue";
+const SkillPicker = defineAsyncComponent(() => import("../components/SkillPicker.vue"));
 const route = useRoute(),
   router = useRouter();
 const login = computed(() => route.path === "/login");
@@ -148,11 +149,11 @@ async function logout(create = false) {
   <div v-if="login" class="account-entry">
     <section class="account-art">
       <div class="account-wordmark">
-        <span class="brand-mark"><Icon name="code" :size="25" /></span>CodeLab
+        <img class="brand-mark" src="/codelab.svg" width="42" height="42" alt="" />CodeLab
       </div>
       <div class="account-art-title">
         <h1>AI Coding<br />工程实践空间</h1>
-        <LineField />
+        <LineField ink />
       </div>
     </section>
     <section class="account-form-wrap">
@@ -294,28 +295,7 @@ async function logout(create = false) {
               maxlength="40"
               placeholder="填写你所属的班级" /></label
           ><label
-            >技术标签<el-select
-              v-model="skills"
-              multiple
-              filterable
-              allow-create
-              default-first-option
-              :multiple-limit="5"
-              placeholder="最多选择 5 个标签"
-              ><el-option
-                v-for="skill in [
-                  'Vue',
-                  'React',
-                  'TypeScript',
-                  'Python',
-                  'Java',
-                  'Node.js',
-                  '软件测试',
-                  '工程设计',
-                ]"
-                :key="skill"
-                :value="skill" /></el-select
-          ></label>
+            >技术标签<SkillPicker v-model="skills" /></label>
           <div>
             <el-button
               type="primary"

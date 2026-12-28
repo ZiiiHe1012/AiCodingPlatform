@@ -1,7 +1,13 @@
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
+import Components from "unplugin-vue-components/vite";
+import { ElementPlusResolver } from "unplugin-vue-components/resolvers";
+
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [
+    vue(),
+    Components({ dirs: [], dts: false, resolvers: [ElementPlusResolver({ importStyle: "css" })] }),
+  ],
   server: {
     headers: {
       "Cross-Origin-Opener-Policy": "same-origin",
@@ -18,5 +24,13 @@ export default defineConfig({
     outDir: "../dist",
     emptyOutDir: true,
     chunkSizeWarningLimit: 1600,
+    rollupOptions: {
+      output: {
+        onlyExplicitManualChunks: true,
+        manualChunks(id) {
+          if (id.includes("/monaco-editor/esm/vs/") && !id.includes("/basic-languages/")) return "monaco";
+        },
+      },
+    },
   },
 });

@@ -318,15 +318,25 @@ def list_projects():
         filtered += " AND coalesce(s.solved,0)=?"
         args.append(query["solved"].lower() == "true")
     total = db().execute("SELECT count(*)" + filtered, args).fetchone()[0]
-    fields = "r.problem_id,r.version,r.status,r.bank_name,r.bank_id,v.metadata"
-    if query.get("view") == "summary":
-        fields = """r.problem_id,r.version,r.status,r.bank_name,r.bank_id,
-                    json_remove(v.metadata,'$.files') metadata"""
+    view = query.get("view")
+    fields = "r.problem_id,r.version,r.status,r.bank_name,r.bank_id,"
+    if view == "catalog":
+        fields += """json_object('title',json_extract(v.metadata,'$.title'),
+                         'type',json_extract(v.metadata,'$.type'),
+                         'difficulty',json_extract(v.metadata,'$.difficulty'),
+                         'stack',json_extract(v.metadata,'$.stack'),
+                         'tags',json_extract(v.metadata,'$.tags'),
+                         'codeLines',json_extract(v.metadata,'$.codeLines'),
+                         'weights',json_extract(v.metadata,'$.weights')) AS metadata"""
+    elif view == "summary":
+        fields += "json_remove(v.metadata,'$.files') AS metadata"
+    else:
+        fields += "v.metadata"
     rows = db().execute("SELECT " + fields + ",s.attempts,s.solved,s.passRate" + filtered +
                         " ORDER BY r.problem_id LIMIT ? OFFSET ?", [*args, size, (page-1)*size])
     items = [{**problem_dict(r), "attempts": r["attempts"] or 0, "solved": bool(r["solved"]),
               "passRate": round(r["passRate"] or 0, 2)} for r in rows]
-    if query.get("view") == "summary":
+    if view in ("summary", "catalog"):
         recent = dict(db().execute("""SELECT problem_id,json_extract(data,'$.updatedAt') FROM drafts
             WHERE rowid IN (SELECT max(rowid) FROM drafts WHERE user_id=? AND scope='practice-'||problem_id
                             GROUP BY problem_id)

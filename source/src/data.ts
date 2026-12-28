@@ -1,17 +1,5 @@
 import type { Problem, Exam, Submission, ProjectFiles } from "./types";
-import { defaultWeights } from "./domain";
-export const taskTypes = [
-  "需求实现",
-  "代码理解",
-  "缺陷修复",
-  "工程重构",
-] as const;
-export const stacks = [
-  "Vue 3 / TypeScript",
-  "Node.js / TypeScript",
-  "Python 3.12 / pytest",
-];
-
+import { defaultWeights, stacks } from "./domain";
 type Seed = {
   title: string;
   type: Problem["type"];

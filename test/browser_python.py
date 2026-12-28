@@ -89,7 +89,9 @@ class LargeProjectBrowserTests(BrowserTestCase):
             workspace.get_by_role("button", name="保存", exact=True).click()
         self.assertEqual(list(saved.value.request.post_data_json["files"]), ["xarray/core/dataset.py"])
         expect(workspace.locator(".editor-status")).to_contain_text("已同步到服务器", timeout=15000)
-        workspace.reload()
+        with workspace.expect_response(lambda r: "/drafts/" in r.url and r.request.method == "GET") as restored:
+            workspace.reload()
+        self.assertEqual(list(restored.value.json()["data"]["files"]), ["xarray/core/dataset.py"])
         expect(editor.locator(".view-lines")).to_contain_text("Review", timeout=15000)
         with workspace.expect_popup() as popup:
             workspace.get_by_role("button", name="个人沙箱").click()

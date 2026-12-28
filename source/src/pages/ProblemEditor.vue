@@ -5,8 +5,7 @@ import { ElMessage, ElMessageBox } from "element-plus";
 import { request } from "../services/api";
 import { showError } from "../services/management";
 import { canManageBank, issueText, type Bank, type BankProblem, type CheckResult } from "../services/banks";
-import { defaultWeights, dimensionNames, validatePackagePath } from "../domain";
-import { taskTypes, stacks } from "../data";
+import { defaultWeights, dimensionNames, stacks, taskTypes, validatePackagePath } from "../domain";
 import type { Problem } from "../types";
 import Icon from "../components/Icon.vue";
 const route = useRoute(),

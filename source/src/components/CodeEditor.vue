@@ -19,6 +19,7 @@ let editor: monaco.editor.IStandaloneCodeEditor;
 const models = new Map<string, monaco.editor.ITextModel>();
 let currentFile = "";
 let switching = false;
+let displayed = "";
 function language(path: string) {
   const extension = (path.split(".").pop() || "").toLowerCase();
   return (
@@ -46,10 +47,11 @@ function updateModel(fileName: string, value: string) {
       models.set(fileName, model);
     }
     editor.setModel(model);
+    displayed = model.getValue();
     currentFile = fileName;
     switching = false;
   }
-  if (editor.getValue() !== value) {
+  if (displayed !== value) {
     editor.pushUndoStop();
     editor.executeEdits("apply-suggestion", [
       { range: editor.getModel()!.getFullModelRange(), text: value },
@@ -79,7 +81,9 @@ onMounted(() => {
   });
   updateModel(props.fileName, props.modelValue);
   editor.onDidChangeModelContent(() => {
-    if (!switching) emit("update:modelValue", editor.getValue());
+    if (switching) return;
+    displayed = editor.getValue();
+    emit("update:modelValue", displayed);
   });
 });
 watch(

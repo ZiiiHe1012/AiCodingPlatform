@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from threading import Thread
 from unittest.mock import patch
+from zipfile import ZipFile
 
 from playwright.sync_api import expect, sync_playwright
 from werkzeug.serving import make_server
@@ -36,6 +37,34 @@ class BrowserTestCase(ApiTestCase):
 
 
 class StudentBrowserTests(BrowserTestCase):
+    def test_brand_and_lazy_profile_controls(self):
+        self.page.goto(self.origin + "/login")
+        mark = self.page.locator(".account-wordmark img")
+        expect(mark).to_be_visible()
+        self.page.wait_for_function("document.querySelector('.account-wordmark img')?.naturalWidth > 0")
+        mark_url = mark.get_attribute("src")
+        self.assertEqual(mark_url, self.page.locator('link[rel="icon"]').get_attribute("href"))
+        self.login()
+        expect(self.page.locator(".brand img")).to_have_attribute("src", mark_url)
+        self.assertEqual(self.page.request.get(self.origin + mark_url).headers["content-type"].split(";")[0], "image/svg+xml")
+        self.page.get_by_role("link", name="个人设置", exact=True).click()
+        self.page.locator(".profile-settings-form .el-select").click()
+        expect(self.page.get_by_role("option", name="Python", exact=True)).to_be_visible()
+
+    def test_workspace_exports_edited_files_offline(self):
+        self.login()
+        expect(self.page.get_by_role("link", name=self.username)).to_be_visible()
+        self.page.goto(self.origin + "/workspace/E1002")
+        editor = self.page.get_by_label("项目文件编辑器").locator(".view-lines")
+        editor.click()
+        self.page.keyboard.press("ControlOrMeta+a")
+        self.page.keyboard.insert_text("# unsynced offline edit")
+        self.page.context.set_offline(True)
+        with self.page.expect_download() as downloaded:
+            self.page.get_by_role("button", name="导出项目").click()
+        with ZipFile(downloaded.value.path()) as archive:
+            self.assertEqual(archive.read("app/payments.py").decode(), "# unsynced offline edit")
+
     def test_login_and_refresh_problem_catalog(self):
         self.login()
         page = self.page

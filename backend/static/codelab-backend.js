@@ -1,4 +1,4 @@
-export function connectBackend(api, state, transport, executeBrowserTask) {
+export function connectBackend(api, state, transport, executeBrowserTask, loadPage) {
   const navigation = performance.getEntriesByType('navigation')[0];
   const clientId = (navigation?.type === 'reload' && sessionStorage.getItem('codelab-tab-id')) || crypto.randomUUID();
   sessionStorage.setItem('codelab-tab-id', clientId);
@@ -57,10 +57,10 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
     profile = user;
     return user;
   }
-  async function projectList() {
+  async function projectList(view) {
     const rows = [];
     for (let page=1;;page++) {
-      const result = await request('/problems?view=summary&page_size=100&page='+page);
+      const result = await request('/problems?view='+view+'&page_size=100&page='+page);
       rows.push(...result.items);
       if (!result.items.length || rows.length >= result.total) return rows;
     }
@@ -82,15 +82,20 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
     }
     if (profile && (profile.id !== user.id || profile.role !== user.role)) leave();
     profile = user;
+    await Promise.all([loadPage(to), loadData(to, user)]);
+    return user;
+  }
+  async function loadData(to, user) {
     const reports = to.path.startsWith('/reports');
     const home = to.path === '/';
     const builder = ['/exams/new','/mock'].includes(to.path);
     const tasks = [];
     if (builder || (home && user.role === 'student') || ['/problems','/admin'].includes(to.path)) {
-      tasks.push(projectList().then(rows=>state.problems=rows));
+      const view = builder || to.path === '/admin' ? 'summary' : 'catalog';
+      tasks.push(projectList(view).then(rows=>state.problems=rows));
     }
     if (builder) tasks.push(request('/banks').then(rows=>state.banks=rows.filter(b=>b.id!=='builtin').map(b=>b.name)));
-    if (home || builder || ['/classes','/banks'].includes(to.path)) {
+    if ((home && user.role !== 'student') || builder || ['/classes','/banks'].includes(to.path)) {
       tasks.push(request('/classes').then(rows=>state.classes=rows));
     }
     if (home || reports || ['/exams','/grades','/leaderboard','/classes'].includes(to.path)) {
@@ -128,15 +133,21 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
       const scope=eid || 'practice-'+pid;
       const key=profile.id+':'+scope+':'+pid;
       const [saved, usage, project] = await Promise.all([
-        exam?.receipt ? null : request('/drafts/'+encodeURIComponent(key)).catch(error=>{
+        exam?.receipt ? null : request('/drafts/'+encodeURIComponent(key)+'?view=changes').catch(error=>{
           if (error.status!==404) throw error;
           return null;
         }),
         request('/ai/usage?scope='+encodeURIComponent(scope)),
         exam ? null : request('/problems/'+encodeURIComponent(pid)),
       ]);
-      draft = saved;
       if (project) upsert(state.problems, project);
+      if (saved?.baseVersion) {
+        const source = workspaceProblem(pid, eid);
+        if (source.version !== saved.baseVersion) throw new Error('题目版本已更新，请刷新后继续。');
+        saved.files = { ...source.files, ...saved.files };
+        delete saved.baseVersion;
+      }
+      draft = saved;
       state.aiUsage[profile.id+':'+scope]=usage;
     }
     if (reports) {
@@ -146,7 +157,6 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
         catch (error) { if (error.status !== 404 && error.status !== 403) throw error; }
       }
     }
-    return profile;
   }
   function workspaceProblem(pid,eid) {
     const problem=state.exams.find(e=>e.id===eid)?.snapshots?.find(p=>p.id===pid)||state.problems.find(p=>p.id===pid);
@@ -231,7 +241,6 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
     get draft(){return draft;},
     answerSummary:id=>request('/exams/'+encodeURIComponent(id)+'/answer-summary'),
     get examReadOnly(){return !!activeExam && !session;},
-    workspace:(scope,pid)=>request(sandboxPath(scope,pid)+(executeBrowserTask ? '?runtime=browser' : '')),
     pairLocalRunner:()=>request('/local-runner/pair','POST',{}),
     preview:(scope,pid,version,actions)=>request(sandboxPath(scope,pid)+'/preview','POST',{version,actions}),
     versions:key=>request('/drafts/'+encodeURIComponent(key)+'/versions'),

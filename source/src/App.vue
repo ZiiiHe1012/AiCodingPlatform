@@ -65,7 +65,8 @@ const roleName = computed(
   () => ({ student: "学生", teacher: "教师", admin: "管理员" })[state.role],
 );
 const displayName = computed(() => state.name);
-function roleChange(value: Role) {
+function roleChange(event: Event) {
+  const value = (event.target as HTMLSelectElement).value as Role;
   applyAccount(enterDemo(value));
   router.push("/");
   ElMessage.success(`已切换为${roleName.value}`);
@@ -101,9 +102,8 @@ onBeforeUnmount(() => {
     <div v-if="drawerMode && mobileNavOpen" class="nav-backdrop" @click="mobileNavOpen = false" />
     <aside id="primary-navigation" class="sidebar" :inert="!navigationVisible" :aria-hidden="!navigationVisible">
       <RouterLink to="/" class="brand" @click="mobileNavOpen = false"
-        ><span class="brand-mark"><Icon name="code" :size="23" /></span
-        ><span>CodeLab</span><span class="brand-dot"
-      /></RouterLink>
+        ><img class="brand-mark" src="/codelab.svg" width="36" height="36" alt="" />
+        <span>CodeLab</span></RouterLink>
       <nav>
         <div v-for="group in nav.filter(g => g.items.length)" :key="group.label" class="nav-group">
           <span class="nav-label">{{ group.label }}</span
@@ -143,8 +143,7 @@ onBeforeUnmount(() => {
             :name="displayName"
             :color="state.profile?.avatar"
             :size="34" />
-          ><span
-            ><b>{{ displayName }}</b
+          <span><b>{{ displayName }}</b
             ><small>{{ roleName }}</small></span
           ><Icon name="settings" :size="18"
         /></RouterLink>
@@ -174,18 +173,13 @@ onBeforeUnmount(() => {
               placeholder="搜索题目、关键词…"
             /><kbd>↵</kbd>
           </form>
-          <el-select
-            v-if="isMock && state.profile?.demo"
-            :model-value="state.role"
-            class="role-select"
-            aria-label="演示角色"
-            @change="roleChange"
-            ><el-option label="学生视角" value="student" /><el-option
-              label="教师视角"
-              value="teacher" /><el-option
-              label="管理员视角"
-              value="admin" /></el-select
-          ><RouterLink to="/settings" aria-label="个人设置"
+          <select v-if="isMock && state.profile?.demo" :value="state.role"
+            class="role-select" aria-label="演示角色" @change="roleChange">
+            <option value="student">学生视角</option>
+            <option value="teacher">教师视角</option>
+            <option value="admin">管理员视角</option>
+          </select>
+          <RouterLink to="/settings" aria-label="个人设置"
             ><ProfileAvatar
               :name="displayName"
               :color="state.profile?.avatar"

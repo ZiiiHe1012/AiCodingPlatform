@@ -1,3 +1,15 @@
+export const taskTypes = [
+  "需求实现",
+  "代码理解",
+  "缺陷修复",
+  "工程重构",
+] as const;
+export const stacks = [
+  "Vue 3 / TypeScript",
+  "Node.js / TypeScript",
+  "Python 3.12 / pytest",
+];
+
 export const aiStrengthLabels = {
   low: "低档 · 建设性建议",
   medium: "中档 · 详细指导",

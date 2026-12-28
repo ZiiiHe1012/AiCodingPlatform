@@ -104,7 +104,7 @@ export const router = createRouter({
   scrollBehavior: () => ({ top: 0 }),
 });
 router.beforeEach(async (to) => {
-  applyAccount(platform ? await platform.route(to, null) : currentProfile());
+  applyAccount(platform ? await platform.route(to) : currentProfile());
   if (!state.loggedIn && to.path !== "/login")
     return { path: "/login", query: { redirect: to.fullPath } };
   if (state.loggedIn && to.path === "/login") return "/";

@@ -444,13 +444,13 @@
   background: white;
 }
 .account-art {
-  background: #244ca6;
+  background: radial-gradient(ellipse at 87% 85%, #b7dcd0, transparent 63%), #e9f2eb;
   display: flex;
   flex-direction: column;
   position: relative;
   overflow: hidden;
   padding: 42px 52px;
-  color: white;
+  color: #151a17;
 }
 .account-wordmark {
   display: flex;
@@ -458,23 +458,18 @@
   gap: 12px;
   font-size: 26px;
   font-weight: 600;
-  letter-spacing: -0.7px;
-}
-.account-wordmark .brand-mark {
-  background: #ffffff15;
-  box-shadow: none;
-  border: 1px solid #ffffff20;
+  letter-spacing: -1px;
 }
 .account-art-title {
   margin: auto 0;
   position: relative;
 }
 .account-art-title h1 {
-  font-size: 40px;
+  font-size: clamp(36px, 3.5vw, 60px);
   font-weight: 550;
-  line-height: 1.55;
-  letter-spacing: -1px;
-  color: white;
+  line-height: 1.32;
+  letter-spacing: -.04em;
+  color: #151a17;
   margin: 35px 0 8px;
 }
 .account-art-title .line-field {
@@ -482,6 +477,12 @@
   width: 100%;
   margin: 0;
   min-width: 0;
+}
+.account-art-title .line-field::before,
+.account-art-title .line-field::after,
+.account-art-title .field-caption button {
+  color: #37685b;
+  border-color: #6f9d91;
 }
 .account-art-title .line-field canvas {
   height: 100%;
@@ -498,6 +499,12 @@
   padding: 36px 28px;
 }
 .account-form-box {
+  --el-color-primary: #141716;
+  --el-color-primary-light-3: #35433d;
+  --el-color-primary-dark-2: #080b09;
+  --el-text-color-regular: #414744;
+  --el-border-color: #d8dedb;
+  --el-border-radius-base: 12px;
   width: 100%;
   max-width: 360px;
 }
@@ -517,10 +524,11 @@
   border-bottom: 2px solid transparent;
 }
 .account-tabs button.active {
-  border-bottom-color: #2859c8;
-  color: #2859c8;
+  border-bottom-color: #141716;
+  color: #141716;
 }
 .account-form-box h1 {
+  color: #141716;
   font-size: 27px;
   margin-bottom: 24px;
 }
@@ -543,6 +551,8 @@
   padding: 1px 13px;
   background: #fbfcfe;
 }
+.account-fields .el-input__wrapper { background: white; min-height: 46px; }
+.account-fields > label:not(.el-checkbox) { color: #343c38; }
 .account-fields .el-input__inner {
   font-size: 13px;
 }
@@ -550,11 +560,16 @@
   margin-top: -5px;
 }
 .account-fields > .el-button {
-  height: 44px;
+  height: 46px;
+  border-radius: 24px;
+  background: #141716;
+  border-color: #141716;
   margin-top: -4px;
-  justify-content: space-between;
+  justify-content: center;
+  font-size: 15px;
   padding: 0 18px;
 }
+.account-fields > .el-button:hover { background: #35433d; border-color: #35433d; }
 .field-error {
   color: #b34b52;
   font-size: 12px;
@@ -860,7 +875,7 @@
     display: block;
   }
   .account-art {
-    height: 126px;
+    height: 94px;
     padding: 25px 28px;
   }
   .account-wordmark {
@@ -877,12 +892,19 @@
     padding: 28px 24px 40px;
   }
   .account-form-box {
+  --el-color-primary: #141716;
+  --el-color-primary-light-3: #35433d;
+  --el-color-primary-dark-2: #080b09;
+  --el-text-color-regular: #414744;
+  --el-border-color: #d8dedb;
+  --el-border-radius-base: 12px;
     max-width: 400px;
   }
   .account-tabs {
     margin-bottom: 22px;
   }
   .account-form-box h1 {
+  color: #141716;
     font-size: 25px;
     margin-bottom: 20px;
   }

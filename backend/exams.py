@@ -393,7 +393,7 @@ def context(problem_version_id, exam_id=None, write=False):
     return problem, exam_data(row, False)
 
 
-def saved(user, scope, pid, version=None):
+def saved(user, scope, pid, version=None, *, compact_for=None):
     sql = "SELECT data FROM drafts WHERE user_id=? AND scope=? AND problem_id=?"
     args = [user, scope, pid]
     if version is not None:
@@ -403,7 +403,10 @@ def saved(user, scope, pid, version=None):
     if not r:
         return None
     draft = json.loads(r[0])
-    if base := draft.pop("baseVersion", None):
+    if base := draft.get("baseVersion"):
+        if base == compact_for:
+            return draft
+        del draft["baseVersion"]
         # Each revision refers directly to a frozen public template, never to another draft.
         stored = db().execute("SELECT metadata FROM problem_versions WHERE problem_id=? AND version=?",
                               (pid, base)).fetchone()
@@ -538,8 +541,9 @@ def write_draft(args, data, expected, problem, *, thread=None):
 @bp.route("/drafts/<key>", methods=["GET", "PUT"])
 def draft(key):
     if request.method == "GET":
-        args, _ = draft_scope(key)
-        value = saved(*args)
+        args, problem = draft_scope(key)
+        compact = problem["version"] if request.args.get("view") == "changes" else None
+        value = saved(*args, compact_for=compact)
         return ok(value) if value else fail(404, "没有已保存的草稿")
     lock()
     args, problem = draft_scope(key, True)

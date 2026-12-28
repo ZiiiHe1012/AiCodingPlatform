@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -2 64 64" fill="none" stroke="#141716" stroke-width="6.6">
+  <title>CodeLab</title>
+  <style>@media (prefers-color-scheme: dark) { :root { stroke: #f5f7f4 } }</style>
+  <path id="strand" d="M27.03 42.07C23.42 37.93 20.82 32.68 19.75 27.41C18.68 22.14 19.15 16.9 20.89 12.81C22.64 8.72 25.63 5.83 28.98 4.77C32.32 3.71 35.98 4.49 38.9 6.94C41.81 9.38 43.94 13.48 44.6 18.32"/>
+  <use href="#strand" transform="rotate(120 32 32)"/>
+  <use href="#strand" transform="rotate(240 32 32)"/>
+</svg>

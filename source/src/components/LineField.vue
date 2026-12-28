@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from "vue";
+const props = defineProps<{ ink?: boolean }>();
 const canvas = ref<HTMLCanvasElement>();
 const active = ref(false);
 let raf = 0;
@@ -36,10 +37,11 @@ function n(x: number, y: number) {
 }
 function draw(t = 0) {
   const c = canvas.value;
-  if (!c) return;
+  if (!c || !visible || document.hidden) return;
   const ctx = c.getContext("2d")!;
   const r = c.getBoundingClientRect(),
     dpr = window.devicePixelRatio || 1;
+  if (!r.width || !r.height) return;
   if (
     c.width !== Math.round(r.width * dpr) ||
     c.height !== Math.round(r.height * dpr)
@@ -74,7 +76,7 @@ function draw(t = 0) {
         best = { v: value, x: px, y: py };
       }
     }
-  ctx.strokeStyle = "#9fb8ff";
+  ctx.strokeStyle = props.ink ? "#236051" : "#9fb8ff";
   weights.forEach((w, i) => {
     ctx.globalAlpha = alpha[i];
     ctx.lineWidth = (w * cell) / 5.25;
@@ -82,7 +84,7 @@ function draw(t = 0) {
   });
   if (active.value && pointer.x > 0) {
     ctx.globalAlpha = 0.6;
-    ctx.strokeStyle = "#d6e2ff";
+    ctx.strokeStyle = props.ink ? "#141716" : "#d6e2ff";
     ctx.lineWidth = 1;
     ctx.strokeRect(best.x - 20, best.y - 14, 40, 28);
   }
@@ -97,9 +99,9 @@ function toggle() {
   draw(last);
 }
 function move(e: PointerEvent) {
+  if (!active.value || reduced.matches) return;
   const r = canvas.value!.getBoundingClientRect();
   pointer = { x: e.clientX - r.left, y: e.clientY - r.top };
-  if (!active.value) draw(last);
 }
 function visibility() {
   cancelAnimationFrame(raf);

@@ -18,7 +18,13 @@ const published = computed(() => state.problems.filter(p => p.status === "已发
 const stacks = computed(() => [...new Set(published.value.map(p => p.stack))]);
 const difficulties = computed(() => [...new Set(published.value.map(p => p.difficulty))]);
 const types = computed(() => [...new Set(published.value.map(p => p.type))]);
-const repositories = computed(() => [...new Set(published.value.filter(p => p.codeLines).map(p => p.stack))]);
+const repositories = computed(() => {
+  const counts = new Map<string, number>();
+  for (const p of published.value) {
+    if (p.codeLines) counts.set(p.stack, (counts.get(p.stack) ?? 0) + 1);
+  }
+  return [...counts];
+});
 function completion(p: Problem) {
   if (p.solved) return "已完成";
   if (p.draftAt || p.attempts) return "进行中";
@@ -65,7 +71,7 @@ function clear() {
   </div>
   <div v-if="repositories.length" class="problem-type-grid">
     <button
-      v-for="(t, i) in repositories"
+      v-for="([t, count], i) in repositories"
       :key="t"
       :class="{ active: stack === t }"
       :aria-pressed="stack === t"
@@ -77,7 +83,7 @@ function clear() {
       <div>
         <b>{{ t.split(' / ').at(-1) }}</b
         ><small
-          >{{ published.filter(p => p.stack === t).length }}道题目</small
+          >{{ count }}道题目</small
         >
       </div>
       <Icon name="diagonal" :size="16" />

@@ -95,6 +95,17 @@ class ClassroomTests(ApiTestCase):
         saved = self.request(admin, "PUT", endpoint, data={"url": "https://two.invalid/api", "name": "m"})
         self.assertFalse(saved["key_configured"])
 
+    def test_catalog_matches_detail_without_downloading_the_statement(self):
+        student, _ = self.student("catalog_student")
+        rows = self.request(student, "GET", "/problems?view=catalog&page_size=100")["items"]
+        for pid in ("E1002", "E1036"):
+            item = next(p for p in rows if p["id"] == pid)
+            detail = self.request(student, "GET", "/problems/" + pid)
+            for key in ("title", "type", "difficulty", "stack", "weights", "tags", "version"):
+                self.assertEqual(item[key], detail[key])
+            self.assertEqual(item.get("codeLines"), detail.get("codeLines"))
+            self.assertFalse({"files", "requirements", "acceptance", "description"} & item.keys())
+
     def test_summary_omits_project_files_and_detail_can_still_download_them(self):
         student, _ = self.student("compact")
         items = self.request(student, "GET", "/problems?view=summary")["items"]
