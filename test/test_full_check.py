@@ -32,6 +32,33 @@ class FullCheckTests(ApiTestCase):
         self.assertIn("public assertion failed", result["result"]["message"])
         self.assertEqual(self.request(admin, "GET", "/admin/tasks")["queued_by_kind"]["full_check"], 0)
 
+    def test_command_fields_are_rejected_before_enqueue(self):
+        student, _ = self.student("check_fields")
+        submitted = {"problem_version_id": "E1016", "async": True,
+                     "files": {"tests/test_candidate.py": "pass"}}
+        for key, value in (("instruction", {"action": "command"}), ("argv", ["pwd"]),
+                           ("command", None), ("instruction", {}), ("argv", [])):
+            with self.subTest(key=key, value=value):
+                self.request(student, "POST", "/runs/full-check", status=400,
+                             data={**submitted, key: value})
+        admin = self.login_builtin("builtin-admin")
+        self.assertEqual(self.request(admin, "GET", "/admin/tasks")["total"], 0)
+
+    def test_browser_flag_keeps_full_check_on_server(self):
+        student, _ = self.student("check_browser")
+        job = self.request(student, "POST", "/runs/full-check", status=202, data={
+            "problem_version_id": "E1016", "async": True, "browser": True,
+            "files": {"tests/test_candidate.py": "pass"}})
+        with self.app.app_context(), patch("backend.sandbox.sandbox", return_value={
+                "code": 0, "timed_out": False, "output": "passed"}) as execute:
+            self.assertTrue(evaluation.work_once(job["id"]))
+        execute.assert_called_once()
+        self.assertEqual(execute.call_args.args[1],
+                         {"action": "command", "argv": curriculum.full_check_command("E1016")})
+        result = self.request(student, "GET", "/jobs/" + job["id"])
+        self.assertEqual(result["status"], "done")
+        self.assertEqual(result["result"]["exit_code"], 0)
+
     @skipUnless(os.getenv("CODELAB_VERIFY_UPSTREAM"), "Requires the trusted grading image")
     def test_all_original_checkouts_run_red_then_green(self):
         student, _ = self.student("full_check_originals")
