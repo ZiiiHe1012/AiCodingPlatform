@@ -1,7 +1,10 @@
 from datetime import datetime, timedelta, timezone
 
+from unittest.mock import patch
+
 from playwright.sync_api import expect
 
+from backend import evaluation
 from backend.auth import BUILTIN_ACCOUNTS
 from test.browser_flow import BrowserTestCase
 
@@ -72,9 +75,16 @@ class ClassroomBrowserTests(BrowserTestCase):
         self.login()
         page = self.page
         expect(page.get_by_role("link", name=self.username)).to_be_visible()
+        page.set_viewport_size({"width": 390, "height": 844})
         page.add_init_script("const realNow = Date.now; Date.now = () => realNow() + 86400000")
+        page.goto(self.origin + path)
+        expect(page.get_by_role("timer")).to_contain_text("剩余 00:29:")
         page.goto(self.origin + "/workspace/E1002?exam=" + exam["id"])
         expect(page.locator(".editor-status")).to_contain_text("已同步到服务器")
+        expect(page.get_by_role("timer")).to_be_in_viewport(ratio=1)
+        expect(page.locator(".exam-controls").get_by_role("button", name="交卷")).to_be_in_viewport(ratio=1)
+        expect(page.locator(".project-actions").get_by_role("button", name="提交项目")).to_be_in_viewport(ratio=1)
+        self.assertLess(page.locator(".work-toolbar").bounding_box()["height"], 100)
         page.get_by_role("button", name="交卷", exact=True).click()
         expect(page.get_by_text("已作答 0 / 2", exact=False)).to_be_visible()
         page.get_by_role("button", name="继续作答").click()
@@ -103,7 +113,94 @@ class ClassroomBrowserTests(BrowserTestCase):
         expect(page.get_by_role("heading", name="教学工作台")).to_be_visible()
         page.goto(self.origin + path)
         expect(page.get_by_role("row").filter(has_text=self.username)).to_contain_text("已交卷")
+        expect(page.locator(".roster tbody tr").first).to_be_in_viewport(ratio=1)
+        expect(page.locator(".paper-list")).to_be_hidden()
+        page.get_by_role("button", name="考试规则与题目").click()
+        expect(page.locator(".paper-list .question")).to_have_count(2)
         expect(page.get_by_role("button", name="进入考试")).to_have_count(0)
+
+    def test_released_exam_opens_its_final_instead_of_a_newer_practice(self):
+        student = self.student_client
+        self.request(student, "POST", "/classes/join", data={"code": self.room["code"]})
+        now = datetime.now(timezone.utc)
+        deadline = (now + timedelta(hours=1)).isoformat(timespec="milliseconds")
+        paper = self.request(self.teacher, "POST", "/exams", status=201, data={
+            "title": "期末考试", "classId": self.room["id"], "problemIds": ["E1002"], "weights": [100],
+            "start": (now - timedelta(minutes=2)).isoformat(), "end": deadline,
+        })
+        root = "/exams/" + paper["id"]
+        self.request(self.teacher, "POST", root + "/publish", data={})
+        lease = self.request(student, "POST", root + "/sessions", data={"client_id": "report-test"})
+        headers = {"X-Exam-Session": lease["session_id"]}
+        self.request(student, "PUT", f"/drafts/{self.student_id}:{paper['id']}:E1002", headers=headers,
+                     data={"version": 0, "activeFile": "app/payments.py", "files": {"app/payments.py": "pass"}})
+        sheet = self.request(student, "POST", root + "/answer-sheet", headers=headers, status=201)
+        sid = sheet["submissions"]["E1002"]
+        with self.app.app_context(), patch.object(evaluation, "_grade", return_value=("review", {}, "待复核")):
+            self.assertTrue(evaluation.work_once())
+        self.request(self.teacher, "POST", f"/submissions/{sid}/adjustments",
+                     data={"reason": "评分完成", "grade_version": 1, "dimensions": [81] * 6})
+        with patch("backend.assessments.now", return_value=deadline):
+            self.request(self.teacher, "POST", root + "/grades/publish", data={})
+        self.request(student, "POST", "/submissions", status=202, headers={"Idempotency-Key": "newer"},
+                     data={"problem_version_id": "E1001", "files": {"src/tickets.ts": "export {}"}})
+        self.login()
+        page = self.page
+        expect(page.locator(".personal-home")).to_be_visible()
+        for path in ("/exams", root):
+            page.goto(self.origin + path)
+            page.get_by_role("button", name="查看成绩").click()
+            expect(page.locator(".report-overview")).to_contain_text(sid)
+            expect(page.locator(".report-overview")).to_contain_text("81.00")
+            expect(page.locator(".history-row.active")).to_contain_text("答卷")
+        page.locator(".history-row").filter(has_text="练习").first.click()
+        expect(page.locator(".report-overview")).not_to_contain_text(sid)
+        page.set_viewport_size({"width": 390, "height": 844})
+        expect(page.locator(".history-list")).to_be_hidden()
+        page.locator(".history-picker").click()
+        page.get_by_role("option", name="答卷").click()
+        expect(page.locator(".report-overview")).to_contain_text(sid)
+        expect(page.locator(".report-score").first).to_be_in_viewport(ratio=1)
+
+    def test_adding_and_removing_questions_keeps_manual_weights(self):
+        page = self.page
+        username, password = BUILTIN_ACCOUNTS["builtin-teacher"][:2]
+        self.assertTrue(page.request.post(self.origin + "/api/v1/auth/login",
+                                         data={"username": username, "password": password}).ok)
+        page.goto(self.origin + "/exams/new")
+        page.get_by_role("button", name="下一步").click()
+        title = page.get_by_placeholder("例如：AI Coding · 项目迭代测评")
+        expect(title).to_be_focused()
+        title.fill("权重")
+        page.get_by_role("button", name="下一步").click()
+        choices = page.locator(".selection-table .el-checkbox")
+        fields = page.locator(".selected-list").get_by_role("spinbutton")
+        choices.nth(0).click()
+        choices.nth(1).click()
+        for i, value in enumerate(("70", "30")):
+            expect(fields.nth(i)).to_have_value("50")
+            fields.nth(i).fill(value)
+            fields.nth(i).press("Tab")
+        choices.nth(2).click()
+        expect(fields.first).to_have_value("70")
+        expect(page.get_by_text("超出 1%", exact=False)).to_be_visible()
+        page.get_by_role("button", name="下一步").click()
+        expect(choices.first).to_be_visible()
+        choices.nth(2).click()
+        expect(fields.first).to_have_value("70")
+        expect(fields.last).to_have_value("30")
+        page.locator(".builder-body .filter-row .el-select").nth(2).click()
+        page.get_by_role("option", name="需求实现", exact=True).click()
+        expect(page.locator(".selection-table")).not_to_contain_text("订单回调")
+        expect(page.locator(".selected-list")).to_contain_text("订单回调")
+        page.set_viewport_size({"width": 390, "height": 844})
+        expect(page.locator(".selected-list")).to_be_hidden()
+        page.get_by_role("button", name="已选择 2 道题目").click()
+        expect(fields.first).to_be_in_viewport(ratio=1)
+        expect(fields.last).to_have_value("30")
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"))
+        page.get_by_role("button", name="下一步").click()
+        expect(page.locator(".publish-problem").first).to_contain_text("70%")
 
     def test_teacher_reopens_edits_and_publishes_a_draft(self):
         self.request(self.student_client, "POST", "/classes/join", data={"code": self.room["code"]})
@@ -130,6 +227,10 @@ class ClassroomBrowserTests(BrowserTestCase):
         expect(page.get_by_role("spinbutton", name="考试时长（分钟）")).to_have_value("5")
         title.fill("工程测验 · 修订")
         page.get_by_role("button", name="下一步").click()
+        extra = page.locator(".selection-table .el-checkbox").nth(1)
+        extra.click()
+        expect(page.locator(".selected-list").get_by_role("spinbutton").first).to_have_value("100")
+        extra.click()
         page.get_by_role("button", name="下一步").click()
         page.get_by_role("button", name="确认发布考试").click()
         expect(page.get_by_role("heading", name="工程测验 · 修订")).to_be_visible()
@@ -137,6 +238,16 @@ class ClassroomBrowserTests(BrowserTestCase):
         page.get_by_role("button", name="查看成绩").click()
         expect(page.get_by_role("button", name="发布成绩", exact=True)).to_be_disabled()
         expect(page.get_by_role("row").filter(has_text=self.username)).to_contain_text("未交卷")
+        page.get_by_role("button", name="查看与复核").click()
+        page.get_by_role("dialog").get_by_role("button", name="关闭", exact=True).last.click()
+        page.get_by_role("navigation").get_by_role("link", name="考试中心").click()
+        page.get_by_role("button", name="进行中", exact=True).click()
+        page.get_by_role("link", name="工程测验 · 修订").click()
+        page.locator(".heading-content").get_by_role("link", name="考试中心").click()
+        expect(page.get_by_role("button", name="进行中", exact=True)).to_have_attribute("aria-pressed", "true")
+        page.get_by_role("navigation").get_by_role("link", name="成绩与复核").click()
+        expect(page.locator(".grade-table tr[aria-current]")).to_contain_text(self.username)
+        expect(page.get_by_role("dialog")).to_have_count(0)
         paper, = self.request(self.student_client, "GET", "/exams")
         self.assertEqual(paper["title"], "工程测验 · 修订")
         self.assertEqual(paper["status"], "进行中")

@@ -100,7 +100,7 @@ function selectYear(value: number) {
   <TeachingHome v-if="profile && profile.role !== 'student'" />
   <div v-else-if="profile" class="personal-home">
     <section class="panel personal-header">
-      <CodeScene />
+      <CodeScene studio />
       <div class="personal-identity">
         <RouterLink to="/settings" class="personal-edit" aria-label="编辑资料" title="编辑资料">
           <ProfileAvatar :name="profile.nickname" :color="profile.avatar" :size="92" />
@@ -150,37 +150,6 @@ function selectYear(value: number) {
         <Icon name="code" /><span><b>{{ latestDraft.title }}</b><small>最近保存于 {{ formatTime(latestDraft.draftAt!) }}</small></span>
         继续练习<Icon name="diagonal" :size="16" />
       </a>
-    </section>
-    <section v-if="practice.length" class="panel contribution-panel">
-      <div class="panel-heading">
-        <h2><Icon name="activity" :size="19" />练习日历</h2>
-        <el-select
-          :model-value="year"
-          @change="selectYear"
-          aria-label="练习年份"
-          style="width: 108px"
-          ><el-option v-for="y in years" :key="y" :label="y + ' 年'" :value="y"
-        /></el-select>
-      </div>
-      <ContributionGrid
-        :year="year"
-        :counts="counts"
-        :selected="selectedDay"
-        @select="selectedDay = $event"
-      />
-      <div class="contribution-detail">
-        <b>{{ selectedDay.slice(5).replace("-", " 月 ") }} 日</b>
-        <div v-if="selectedEntries.length" class="contribution-projects">
-          <a
-            v-for="p in selectedEntries"
-            :key="p!.id"
-            :href="workspacePath(p!.id)" target="_blank" rel="noopener"
-            @click="openWorkspaceWindow(p!.id, undefined, $event)"
-            >{{ p!.title }}<Icon name="diagonal" :size="13"
-          /></a>
-        </div>
-        <span v-else>暂无练习记录</span>
-      </div>
     </section>
     <div class="personal-bottom-grid">
       <section class="panel personal-recent">
@@ -249,6 +218,37 @@ function selectYear(value: number) {
         /></RouterLink>
       </section>
     </div>
+    <section v-if="practice.length" class="panel contribution-panel">
+      <div class="panel-heading">
+        <h2><Icon name="activity" :size="19" />练习日历</h2>
+        <el-select
+          :model-value="year"
+          @change="selectYear"
+          aria-label="练习年份"
+          style="width: 108px"
+          ><el-option v-for="y in years" :key="y" :label="y + ' 年'" :value="y"
+        /></el-select>
+      </div>
+      <ContributionGrid
+        :year="year"
+        :counts="counts"
+        :selected="selectedDay"
+        @select="selectedDay = $event"
+      />
+      <div class="contribution-detail">
+        <b>{{ selectedDay.slice(5).replace("-", " 月 ") }} 日</b>
+        <div v-if="selectedEntries.length" class="contribution-projects">
+          <a
+            v-for="p in selectedEntries"
+            :key="p!.id"
+            :href="workspacePath(p!.id)" target="_blank" rel="noopener"
+            @click="openWorkspaceWindow(p!.id, undefined, $event)"
+            >{{ p!.title }}<Icon name="diagonal" :size="13"
+          /></a>
+        </div>
+        <span v-else>暂无练习记录</span>
+      </div>
+    </section>
   </div>
 </template>
 

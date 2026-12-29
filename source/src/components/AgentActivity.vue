@@ -193,7 +193,8 @@ const summary = computed(() => {
 @keyframes activity-pulse {
   50% { opacity: .48; }
 }
-.activity-failed .activity-toggle > svg:first-child { color: #a34a32; }
+.activity-failed .activity-toggle > svg:first-child { color: #b03740; }
+.activity-done .activity-toggle > svg:first-child { color: #087c6c; }
 .activity-steps {
   list-style: none;
   margin: 2px 0 6px 10px;
@@ -229,6 +230,8 @@ const summary = computed(() => {
   background: #d5dde7;
 }
 .activity-steps li:last-child { padding-bottom: 0; }
+.activity-running .activity-steps li:last-child { color: var(--blue); font-weight: 600; }
+.activity-running .activity-steps li:last-child::before { background: currentColor; box-shadow: 0 0 0 4px #e6efff; }
 .step-description { min-width: 0; overflow-wrap: anywhere; }
 .step-detail { color: #394c66; }
 .activity-steps time {

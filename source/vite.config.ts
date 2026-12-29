@@ -18,5 +18,13 @@ export default defineConfig({
     outDir: "../dist",
     emptyOutDir: true,
     chunkSizeWarningLimit: 1600,
+    rollupOptions: {
+      output: {
+        onlyExplicitManualChunks: true,
+        manualChunks(id) {
+          if (/\/monaco-editor\/esm\/vs\/(base|platform)\//.test(id)) return "monaco-base";
+        },
+      },
+    },
   },
 });

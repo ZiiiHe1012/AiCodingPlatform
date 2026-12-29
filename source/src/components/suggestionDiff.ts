@@ -1,39 +1,27 @@
 // Adapted from DeepSeek Harness packages/fs/tool-fs/src/diff.ts (MIT). See DSH-LICENSE.txt.
 import { structuredPatch } from 'diff'
 
-interface FileDiff {
-  path: string
-  oldStart: number
-  newStart: number
-  oldText: string | null
-  newText: string
-}
+type Line = { number: number; text: string; changed: boolean }
 
-const DIFF_CONTEXT = 3
-
-export function computeHunkDiffs(path: string, before: string, after: string): FileDiff[] {
-  const patch = structuredPatch('', '', before, after, undefined, undefined, { context: DIFF_CONTEXT })
-  const diffs: FileDiff[] = []
-  for (const hunk of patch.hunks) {
-    const oldLines: string[] = []
-    const newLines: string[] = []
+export function computeHunkDiffs(path: string, before: string, after: string) {
+  const patch = structuredPatch('', '', before, after, undefined, undefined, { context: 3 })
+  return patch.hunks.map(hunk => {
+    const oldLines: Array<Line | null> = []
+    const newLines: Array<Line | null> = []
+    let oldNumber = hunk.oldStart, newNumber = hunk.newStart
+    function align() {
+      while (oldLines.length < newLines.length) oldLines.push(null)
+      while (newLines.length < oldLines.length) newLines.push(null)
+    }
     for (const line of hunk.lines) {
       if (line.startsWith('\\')) continue
       const text = line.slice(1)
-      if (line.startsWith('-')) {
-        oldLines.push(text)
-      } else if (line.startsWith('+')) {
-        newLines.push(text)
-      } else {
-        oldLines.push(text)
-        newLines.push(text)
-      }
+      const changed = !line.startsWith(' ')
+      if (!changed) align()
+      if (!line.startsWith('+')) oldLines.push({ number: oldNumber++, text, changed })
+      if (!line.startsWith('-')) newLines.push({ number: newNumber++, text, changed })
     }
-    diffs.push({
-      path, oldStart: hunk.oldStart, newStart: hunk.newStart,
-      oldText: oldLines.length > 0 ? oldLines.join('\n') : null,
-      newText: newLines.join('\n'),
-    })
-  }
-  return diffs
+    align()
+    return { path, oldLines, newLines }
+  })
 }

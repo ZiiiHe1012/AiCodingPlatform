@@ -7,6 +7,7 @@ import { downloadProject } from "../project";
 import GradeEvidence from "../components/GradeEvidence.vue";
 import Icon from "../components/Icon.vue";
 import { state, userId } from "../store";
+import type { Submission } from "../types";
 import {
   dimensionNames,
   defaultWeights,
@@ -20,11 +21,18 @@ const route = useRoute(),
   router = useRouter();
 const historyList = ref<HTMLElement>();
 const history = computed(() => state.submissions.filter(s => s.userId === userId() || state.role !== "student"));
+function submissionTitle(s: Submission) {
+  return s.problemSnapshot?.title || state.problems.find(p => p.id === s.problemId)?.title || s.problemId;
+}
+function submissionTime(s: Submission) {
+  return (s.kind === "final" ? "答卷" : s.kind === "process" ? "过程" : "练习") + " · " + formatTime(s.createdAt);
+}
 const selected = computed(
   () =>
     state.submissions.find((s) => s.id === route.params.id) ||
     (!route.params.id
-      ? state.submissions.find((s) => s.userId === userId())
+      ? state.submissions.find((s) => s.userId === userId() &&
+          (!route.query.exam || (s.examId === route.query.exam && s.kind === "final")))
       : undefined),
 );
 const problem = computed(
@@ -73,19 +81,21 @@ const statusNames: Record<string, string> = {
   COMPLETED: "评分完成",
   SYSTEM_FAILED: "系统故障 · 不记零分",
 };
+const active = ref<number | null>(null);
+const weakest = computed(() => {
+  const scores = selected.value?.scores;
+  if (!scores || Math.min(...scores) === Math.max(...scores)) return -1;
+  return scores.indexOf(Math.min(...scores));
+});
 const vertices = (scale: number) =>
   Array.from({ length: 6 }, (_, i) => {
     const a = (i * Math.PI) / 3 - Math.PI / 2;
     return `${150 + Math.cos(a) * scale},${135 + Math.sin(a) * scale}`;
   }).join(" ");
-const radar = computed(() =>
-  selected.value?.scores
-    ?.map((s, i) => {
-      const a = (i * Math.PI) / 3 - Math.PI / 2;
-      return `${150 + Math.cos(a) * s * 0.88},${135 + Math.sin(a) * s * 0.88}`;
-    })
-    .join(" "),
-);
+const points = computed(() => (selected.value?.scores || []).map((score, i) => {
+  const angle = (i * Math.PI) / 3 - Math.PI / 2;
+  return { x: 150 + Math.cos(angle) * score * .88, y: 135 + Math.sin(angle) * score * .88 };
+}));
 async function refresh() {
   const item = selected.value;
   if (!item || loading.has(item.id) || isMock) return;
@@ -95,7 +105,7 @@ async function refresh() {
       const graded = await platform.report(item.id);
       if (selected.value?.id !== item.id) return;
       latestReport.value = graded;
-      if (graded.status !== item.status || graded.grade_version !== item.version ||
+      if (!item.files || graded.status !== item.status || graded.grade_version !== item.version ||
           (graded.score !== null) !== Boolean(item.scores)) {
         Object.assign(item, await api.submission(item.id));
       }
@@ -125,17 +135,26 @@ async function review() {
   }
 }
 watch(() => selected.value?.id, () => {
+  reviewDialog.value = false;
+  reason.value = "";
+  active.value = null;
   loadError.value = "";
   refresh();
 }, { immediate: true });
+function revealSelection() {
+  const list = historyList.value;
+  const row = list?.querySelector<HTMLElement>(".active");
+  if (!list || !row || !list.clientHeight) return;
+  if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop;
+  else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight)
+    list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight;
+}
+watch(() => selected.value?.id, revealSelection, { flush: "post" });
 function refreshVisible() {
   if (!document.hidden) void refresh();
 }
 onMounted(() => {
-  const list = historyList.value;
-  if (list && list.scrollWidth > list.clientWidth) {
-    list.querySelector(".active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }
+  revealSelection();
   window.addEventListener("focus", refreshVisible);
   poll = setInterval(() => {
     if (selected.value && (loadError.value || ["ACCEPTED","QUEUED","TESTING","AI_SCORING"].includes(selected.value.status))) refreshVisible();
@@ -170,13 +189,8 @@ onBeforeUnmount(() => {
           :class="{ active: s.id === selected?.id }"
           @click="router.push('/reports/' + s.id)"
         >
-          <b>{{
-            (
-              s.problemSnapshot ||
-              state.problems.find((p) => p.id === s.problemId)
-            )?.title
-          }}</b
-          ><span>{{ s.kind === "final" ? "答卷" : s.kind === "process" ? "过程" : "练习" }} · {{ formatTime(s.createdAt) }}</span
+          <b>{{ submissionTitle(s) }}</b
+          ><span>{{ submissionTime(s) }}</span
           ><span
             class="tag"
             :class="s.status === 'COMPLETED' ? 'green' : 'orange'"
@@ -184,21 +198,26 @@ onBeforeUnmount(() => {
           >
         </button>
       </div>
+      <el-select class="history-picker" aria-label="切换提交记录" placeholder="选择提交记录"
+        :model-value="selected?.id" @change="router.push('/reports/' + $event)">
+        <el-option v-for="s in history" :key="s.id" :value="s.id"
+          :label="submissionTime(s) + ' · ' + submissionTitle(s)" />
+      </el-select>
     </aside>
-    <div v-if="selected && allowed" class="report-content">
+    <div v-if="selected && allowed" :key="selected.id" class="report-content">
       <section class="panel report-overview">
         <div>
-          <code class="submission-id">{{ selected.id }}</code>
           <h2>{{ problem?.title }}</h2>
           <div class="inline-tags">
             <span class="tag" :class="selected.status === 'COMPLETED' ? 'green' : 'orange'">{{ statusNames[selected.status] }}</span
-            ><span class="tag gray">成绩 v{{ selected.version }}</span
+            ><span class="tag gray mono">成绩 v{{ selected.version }}</span
             ><span class="muted tiny"
               >{{ formatTime(selected.createdAt) }} · 北京时间</span
             >
           </div>
+          <code class="submission-id">{{ selected.id }}</code>
         </div>
-        <div v-if="report?.exam_result" class="report-score">
+        <div v-if="released && report?.exam_result" class="report-score">
           <b>{{ report.exam_result.score.toFixed(2) }}</b>
           <span>全卷总分 · 已答 {{ report.exam_result.answered }}/{{ report.exam_result.total }} 题</span>
         </div>
@@ -237,13 +256,19 @@ onBeforeUnmount(() => {
                 :y2="135 + Math.sin((i * Math.PI) / 3 - Math.PI / 2) * 88"
                 stroke="#e2e8f0"
               />
-              <polygon
-                :points="radar"
-                fill="#18b8ac"
-                fill-opacity=".15"
-                stroke="#0c9e94"
-                stroke-width="2"
-              />
+              <defs>
+                <linearGradient id="score-fill" x2="0" y2="1">
+                  <stop stop-color="#3468e9" stop-opacity=".30" />
+                  <stop offset="1" stop-color="#17b89a" stop-opacity=".12" />
+                </linearGradient>
+              </defs>
+              <polygon class="score-shape" pathLength="1" :points="points.map(p => [p.x, p.y].join(',')).join(' ')"
+                fill="url(#score-fill)" stroke="var(--blue)" stroke-width="2" />
+              <circle v-for="(p, i) in points" :key="i" :cx="p.x" :cy="p.y" :r="active === i ? 6 : 3.5"
+                :fill="i < 2 ? 'var(--blue)' : '#0e9589'" stroke="white" stroke-width="1.5"
+                @mouseenter="active = i" @mouseleave="active = null">
+                <title>{{ dimensionNames[i] }} {{ selected.scores[i] }} 分</title>
+              </circle>
               <text x="150" y="25" text-anchor="middle">{{ dimensionNames[0] }}</text>
               <text x="248" y="85" text-anchor="middle">{{ dimensionNames[1] }}</text>
               <text x="248" y="192" text-anchor="middle">{{ dimensionNames[2] }}</text>
@@ -255,11 +280,13 @@ onBeforeUnmount(() => {
           <section class="panel dimension-panel">
             <div class="panel-heading">
               <h2>得分明细</h2>
+              <span v-if="weakest >= 0" class="focus-label">优先练习 · {{ dimensionNames[weakest] }}</span>
             </div>
             <div
               v-for="(d, i) in dimensionNames"
               :key="d"
-              class="dimension-item"
+              class="dimension-item" :class="{ highlighted: active === i }" tabindex="0"
+              @mouseenter="active = i" @mouseleave="active = null" @focus="active = i" @blur="active = null"
             >
               <div>
                 <span
@@ -276,7 +303,7 @@ onBeforeUnmount(() => {
                 :percentage="selected.scores[i]"
                 :show-text="false"
                 :stroke-width="5"
-                :color="i < 2 ? '#2e65df' : '#20b6ab'"
+                :color="i < 2 ? 'var(--blue)' : 'var(--mint)'"
               />
             </div>
             <div v-if="!report || report.grading_method === 'hybrid'" class="dimension-note">
@@ -344,7 +371,7 @@ onBeforeUnmount(() => {
           <div>
             <h3>成绩版本与复核</h3>
             <p>
-              题目 {{ problem?.version }}
+              题目 <span class="mono">{{ problem?.version }}</span>
               <template v-if="report"> · {{ report.scoring_version }}<template v-if="report.model"> · 模型 {{ report.model }}</template></template>
               <template v-else-if="!platform?.live && isMock"> · 演示数据</template>
             </p>
@@ -386,6 +413,7 @@ onBeforeUnmount(() => {
         </section></template
       >
     </div>
+    <el-empty v-else-if="route.query.exam" description="本场考试暂无可查看的答卷报告" />
     <el-empty v-else description="暂无可查看的提交报告"
       ><el-button type="primary" @click="router.push('/problems')"
         >开始第一次练习</el-button
@@ -412,8 +440,10 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .report-layout:not(:has(.report-history)) { display: block; }
-.report-history { min-width: 0; }
-.history-list { display: grid; gap: 6px; }
+.report-history { min-width: 0; position: sticky; top: 12px; }
+.history-list { position: relative; display: grid; gap: 6px; max-height: calc(100dvh - 96px); overflow: auto; }
+.history-picker { display: none; }
+.submission-id { display: block; margin-top: 8px; }
 .history-row {
   display: block;
   text-align: left;
@@ -437,11 +467,21 @@ onBeforeUnmount(() => {
   font-size: 12px;
   line-height: 1.7;
 }
-.radar text { font-size: 12px; }
+.radar text { font-size: 12px; fill: var(--secondary); }
+.score-shape { stroke-dasharray: 1; animation: draw-score .65s var(--ease-out); }
+@keyframes draw-score { from { stroke-dashoffset: 1; fill-opacity: 0; } }
+.radar circle { transition: r .16s ease; }
+.dimension-item { border-radius: 8px; transition: background-color .16s ease; }
+.dimension-item.highlighted { background: #f0f6ff; box-shadow: 0 0 0 5px #f0f6ff; }
+.focus-label { color: #a45418; font-size: 13px; }
+@media (prefers-reduced-motion: no-preference) {
+  .report-score b { display: inline-block; animation: score-in .55s var(--ease-out); }
+  @keyframes score-in { from { opacity: 0; } }
+}
 .dimension-item, .dimension-note, .evidence-item, .report-meta { padding-inline: 0; }
 .dimension-item > div:first-child, .dimension-item b { color: var(--ink); font-size: 14px; }
-.legend-dot { background: #2e65df; width: 7px; height: 7px; }
-.legend-dot.light { background: #20b6ab; }
+.legend-dot { background: var(--blue); width: 7px; height: 7px; }
+.legend-dot.light { background: var(--mint); }
 .evidence-item h3, .report-meta h3 { font-size: 15px; }
 .evidence-item > b { font-size: 16px; color: #2553ae; }
 .evidence-item :deep(p) { font-size: 14px; color: #495f7e; line-height: 1.7; }
@@ -450,16 +490,18 @@ onBeforeUnmount(() => {
 .report-meta > div { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 1024px) {
   .report-layout { grid-template-columns: minmax(0,1fr); }
-  .history-list { display: flex; overflow-x: auto; gap: 10px; scroll-snap-type: x proximity; }
-  .history-row { flex: 0 0 min(80%, 252px); scroll-snap-align: start; padding: 11px 14px; outline-offset: -2px; }
-  .history-row:not(.active) { background: #f7f9fc; }
-  .history-row b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .report-history { position: static; }
+  .report-history .panel-heading, .history-list { display: none; }
+  .history-picker { display: block; }
   .report-overview { padding-top: 0; }
 }
 @media (max-width: 760px) {
   .report-score { text-align: left; }
   .report-overview .tiny { font-size: 12px; }
   .report-score-grid { gap: 6px; }
+  .dimension-panel { order: -1; }
+  .report-content { gap: 12px; }
+  .report-overview { padding-bottom: 14px; }
   .evidence-item { gap: 8px; flex-wrap: wrap; }
   .evidence-item > b { font-size: 14px; }
   .evidence-icon { display: none; }

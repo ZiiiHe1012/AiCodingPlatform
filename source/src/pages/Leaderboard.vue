@@ -1,15 +1,17 @@
 <script setup lang="ts">
+import LoadState from "../components/LoadState.vue";
 import PageHeading from "../components/PageHeading.vue";
 import { ref, computed, watch, onMounted } from "vue";
 import { ElMessageBox } from "element-plus";
 import { state } from "../store";
 import { formatTime } from "../domain";
 import { request, ApiError } from "../services/api";
-import { allPages, showError } from "../services/management";
+import { errorText, allPages, showError } from "../services/management";
 import Icon from "../components/Icon.vue";
 
 interface BoardEntry { anonymous_id:string; nickname?:string; score:number; functional_score:number; rank:number; mine:boolean }
 interface Board { frozen:boolean; frozen_at?:string; entries:BoardEntry[]; pending:{anonymous_id:string; status:string; mine:boolean}[]; updated_at:string; rules_version:string }
+const loadError = ref("");
 const exams = computed(() => state.exams.filter(e => !e.personal));
 const examId = ref(exams.value.find(e => e.published && e.leaderboard)?.id || exams.value[0]?.id || "");
 const publicBoards = ref<{id:string; title:string}[]>([]);
@@ -17,14 +19,21 @@ const publicPrefix = "public:";
 const viewingPublic = computed(() => examId.value.startsWith(publicPrefix));
 const publicId = computed(() => viewingPublic.value ? examId.value.slice(publicPrefix.length) : "");
 const nameOf = (entry: BoardEntry) => entry.nickname || "选手 " + entry.anonymous_id;
-onMounted(async () => {
+const fetching = ref(false);
+const discovering = ref(true);
+const discoveryError = ref("");
+async function loadBoards() {
+  discovering.value = true;
+  discoveryError.value = "";
   try {
     publicBoards.value = await allPages<{id:string;title:string}>("/leaderboards/public");
     if (!exams.value.some(e => e.published && e.leaderboard) && publicBoards.value.length) {
       examId.value = publicPrefix + publicBoards.value[0].id;
     }
-  } catch(e) { showError(e); }
-});
+  } catch (e) { discoveryError.value = errorText(e); }
+  finally { discovering.value = false; }
+}
+onMounted(loadBoards);
 const mine = ref(false);
 const board = ref<Board | null>(null);
 const exam = computed(() => exams.value.find(e => e.id === examId.value));
@@ -36,6 +45,8 @@ async function refresh() {
   const id = examId.value;
   const serial = ++sequence;
   if (!id) return;
+  loadError.value = "";
+  fetching.value = true;
   try {
     const url = viewingPublic.value
       ? "/leaderboards/public/" + encodeURIComponent(publicId.value)
@@ -45,7 +56,9 @@ async function refresh() {
   } catch (e) {
     if (serial !== sequence) return;
     board.value = null;
-    if (!(e instanceof ApiError && e.status === 403)) showError(e);
+    if (!(e instanceof ApiError && e.status === 403)) loadError.value = errorText(e);
+  } finally {
+    if (serial === sequence) fetching.value = false;
   }
 }
 const changing = ref(false);
@@ -164,7 +177,9 @@ watch(examId, () => { board.value = null; mine.value = false; void refresh(); },
       </div>
       <span class="tag orange">{{ pending.length }} 人待处理</span>
     </section></template
-  ><el-empty
+  ><LoadState v-else-if="fetching || discovering || loadError || discoveryError"
+    :error="loadError || discoveryError" @retry="loadError ? refresh() : loadBoards()" />
+  <el-empty
     v-else
     :description="examId ? '本场榜单尚未开放' : '暂无可查看的榜单'"
   />

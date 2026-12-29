@@ -223,7 +223,7 @@ onBeforeUnmount(() => {
           /></RouterLink>
         </div>
       </header>
-      <main :key="route.fullPath" class="page-main">
+      <main :key="route.name === 'reports' ? route.name : route.fullPath" class="page-main">
         <RouterView />
       </main>
     </div>
@@ -234,9 +234,6 @@ onBeforeUnmount(() => {
 .answer-window { display:flex; flex-direction:column; height:100dvh; min-width:0 }
 .answer-window > .work-toolbar, .answer-window > .work-notice { flex:none }
 .answer-window .work-toolbar { flex-wrap:wrap }
-.answer-window .work-toolbar > div { min-width:0; flex-wrap:wrap }
+.answer-window .work-toolbar > div { min-width:0; flex-wrap:nowrap; width:auto }
 .answer-window .work-toolbar .el-select { display:inline-block }
-@media (max-width:760px) {
-  .answer-window { height:auto; min-height:100dvh }
-}
 </style>

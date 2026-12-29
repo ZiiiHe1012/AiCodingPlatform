@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import PageHeading from "../components/PageHeading.vue";
-import { ref, computed, watch, onMounted } from "vue";
+import { ref, computed, watch, onMounted, nextTick } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import { state } from "../store";
@@ -17,6 +17,9 @@ const route = useRoute(),
 const rooms = state.classes.filter(c => !c.archived && (c.code || isMock));
 const stacks = [...new Set(state.problems.map(p => p.stack))];
 const draftId = ref("");
+const manualWeights = new Set<string>();
+const listOpen = ref(false);
+const selectedList = ref<HTMLElement>();
 const step = ref(0),
   title = ref(""),
   classId = ref(rooms.find(c => c.id === route.query.room)?.id || rooms[0]?.id || ""),
@@ -75,6 +78,7 @@ onMounted(async () => {
     selectedStudents.value = paper.selectedParticipants || [];
     selection.value = paper.problemIds.filter(id => state.problems.some(p => p.id === id));
     if (selection.value.length !== paper.problemIds.length) ElMessage.warning("有题目已下架，请重新选题并核对权重");
+    paper.problemIds.forEach(id => manualWeights.add(id));
     weights.value = Object.fromEntries(paper.problemIds.map((id,i) => [id,paper.weights[i]]));
     unlimitedCalls.value = paper.requests === 0;
     unlimitedTokens.value = paper.tokens === 0;
@@ -107,6 +111,10 @@ const chosen = computed(() =>
 const totalWeight = computed(() =>
   selection.value.reduce((s, id) => s + (weights.value[id] || 0), 0),
 );
+function showSelection(open: boolean) {
+  listOpen.value = open;
+  if (open) nextTick(() => selectedList.value?.scrollIntoView({ block: "center" }));
+}
 function toggle(id: string) {
   if (selection.value.includes(id)) {
     selection.value = selection.value.filter((x) => x !== id);
@@ -116,55 +124,68 @@ function toggle(id: string) {
   balance();
 }
 function balance() {
-  const n = selection.value.length;
-  selection.value.forEach(
-    (id, i) =>
-      (weights.value[id] =
-        i === n - 1
-          ? 100 - Math.floor(100 / n) * (n - 1)
-          : Math.floor(100 / n)),
-  );
+  const automatic = selection.value.filter(id => !manualWeights.has(id));
+  if (!automatic.length) return;
+  const assigned = selection.value.reduce((sum, id) =>
+    sum + (manualWeights.has(id) ? weights.value[id] || 0 : 0), 0);
+  const remaining = Math.max(100 - assigned, automatic.length);
+  const share = Math.floor(remaining / automatic.length);
+  automatic.forEach((id, i) => {
+    weights.value[id] = i === automatic.length - 1 ? remaining - share * i : share;
+  });
 }
 function draw() {
   if (available.value.length < count.value)
     return ElMessage.warning(
       `符合条件的题目仅 ${available.value.length} 道，无法抽取 ${count.value} 道`,
     );
+  manualWeights.clear();
   const pool = [...available.value];
   selection.value = Array.from({ length: count.value }, () =>
     pool.splice(Math.floor(Math.random() * pool.length), 1)[0].id);
   balance();
   ElMessage.success("已重新抽取不重复题目");
 }
+function warn(field: string, message: string) {
+  const control = document.getElementById(field);
+  control?.scrollIntoView({ block: "center" });
+  const target = control?.querySelector<HTMLElement>(".el-input-number input, .el-select input, .el-date-editor input") ||
+    control?.querySelector<HTMLElement>("input:not(:disabled), button:not(:disabled)");
+  target?.focus({ preventScroll: true });
+  ElMessage.warning(message);
+}
+watch(step, () => window.scrollTo(0, 0), { flush: "post" });
 function next() {
   if (step.value === 0) {
-    if (!title.value.trim()) return ElMessage.warning("请填写考试名称");
+    if (!title.value.trim()) return warn("paper-title", "请填写考试名称");
     if (!personal.value && !classId.value)
-      return ElMessage.warning("请选择未归档班级");
+      return warn("paper-class", "请选择未归档班级");
     if (!personal.value && limitRoster.value && !selectedStudents.value.length)
-      return ElMessage.warning("请选择参加考试的学生");
+      return warn("paper-roster", "请选择参加考试的学生");
     if (
       !personal.value && !immediate.value &&
       (!range.value?.[0] || !range.value[1] ||
         range.value[1].getTime() <= Date.now() ||
         range.value[1] <= range.value[0])
     )
-      return ElMessage.warning("请选择未来有效的起止时间");
+      return warn("paper-time", "请选择未来有效的起止时间");
     const maxMinutes = personal.value ? 300 : 1440;
     if ((personal.value || immediate.value) &&
         (!Number.isInteger(duration.value) || duration.value < 1 || duration.value > maxMinutes))
-      return ElMessage.warning(`时长须为 1–${maxMinutes} 分钟的整数`);
+      return warn("paper-duration", `时长须为 1–${maxMinutes} 分钟的整数`);
   }
   if (
     step.value === 1 &&
     (!selection.value.length ||
       !validateWeights(selection.value.map((id) => weights.value[id])))
-  )
-    return ElMessage.warning("请选择题目，每题权重大于 0 且合计 100%");
+  ) {
+    if (selection.value.length && !selectedList.value?.offsetWidth) listOpen.value = true;
+    return nextTick(() => warn(selection.value.length ? "paper-selected" : "paper-weights", "请选择题目，每题权重大于 0 且合计 100%"));
+  }
   if (step.value === 1 &&
       ((personal.value || !unlimitedCalls.value) && (!Number.isSafeInteger(requests.value) || requests.value < 1) ||
        (personal.value || !unlimitedTokens.value) && (!Number.isSafeInteger(tokens.value) || tokens.value < 1)))
-    return ElMessage.warning("请填写正整数额度或选择无上限");
+    return warn("paper-ai", "请填写正整数额度或选择无上限");
   step.value++;
 }
 async function publish(asDraft = false) {
@@ -246,24 +267,24 @@ async function publish(asDraft = false) {
           <h2>设置{{ personal ? "模拟" : "考试" }}基本信息</h2>
         </div>
         <el-form label-position="top" class="builder-form"
-          ><el-form-item label="考试名称 *"
+          ><el-form-item id="paper-title" label="考试名称 *"
             ><el-input
               v-model="title"
               maxlength="80"
               placeholder="例如：AI Coding · 项目迭代测评" /></el-form-item
-          ><el-form-item v-if="!personal" label="目标班级 *"
+          ><el-form-item v-if="!personal" id="paper-class" label="目标班级 *"
             ><el-select v-model="classId" placeholder="选择班级"
               ><el-option
                 v-for="c in rooms"
                 :key="c.id"
                 :label="c.name"
                 :value="c.id" /></el-select></el-form-item
-          ><el-form-item v-if="!personal" label="参加考生">
+          ><el-form-item v-if="!personal" id="paper-roster" label="参加考生">
             <el-checkbox v-model="limitRoster">仅指定学生参加</el-checkbox>
             <el-select v-if="limitRoster" v-model="selectedStudents" multiple filterable placeholder="选择班级成员">
               <el-option v-for="member in classroom?.members" :key="member.id" :value="member.id" :label="member.name" />
             </el-select>
-          </el-form-item><el-form-item v-if="!personal" label="考试时间（北京时间） *"
+          </el-form-item><el-form-item v-if="!personal" id="paper-time" label="考试时间（北京时间） *"
             ><el-checkbox v-model="immediate">发布后立即开始</el-checkbox>
             <el-date-picker v-if="!immediate"
               v-model="range"
@@ -271,19 +292,13 @@ async function publish(asDraft = false) {
               start-placeholder="开始时间"
               end-placeholder="截止时间"
               format="YYYY-MM-DD HH:mm" /></el-form-item
-          ><el-form-item v-if="personal || immediate" :label="personal ? '模拟时长（分钟）' : '考试时长（分钟）'"
+          ><el-form-item v-if="personal || immediate" id="paper-duration" :label="personal ? '模拟时长（分钟）' : '考试时长（分钟）'"
             ><el-input-number v-model="duration" :min="1" :max="personal ? 300 : 1440" :step="personal ? 15 : 5" :precision="0"
           /></el-form-item> </el-form
       ></template>
       <template v-if="step === 1"
         ><div class="section-intro">
           <h2>选择题目，设定统一规则</h2>
-          <p>
-            已选择 {{ selection.length }} 道题目 · 总权重
-            <b :class="totalWeight === 100 ? 'positive' : 'danger'"
-              >{{ totalWeight }}%</b
-            >
-          </p>
         </div>
         <div class="filter-row">
           <el-select v-model="bank" placeholder="全部可用题库" clearable
@@ -317,64 +332,66 @@ async function publish(asDraft = false) {
             /><el-button @click="draw">重新抽题</el-button></template
           >
         </div>
-        <div class="selection-table">
-          <table>
-            <thead>
-              <tr>
-                <th>选择</th>
-                <th>题目 / 版本</th>
-                <th>题型</th>
-                <th>难度</th>
-                <th>题目权重</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="p in available" :key="p.id">
-                <td>
-                  <el-checkbox
-                    :model-value="selection.includes(p.id)"
-                    :aria-label="'选择' + p.title"
-                    @change="toggle(p.id)"
-                  />
-                </td>
-                <td>
-                  <b>{{ p.title }}</b
-                  ><small class="table-sub"
-                    >{{ p.stack }} · {{ p.duration }} 分钟</small
-                  >
-                </td>
-                <td>{{ p.type }}</td>
-                <td>{{ p.difficulty }}</td>
-                <td>
-                  <el-input-number
-                    v-if="selection.includes(p.id)"
-                    v-model="weights[p.id]"
-                    :aria-label="p.title + '的权重'"
-                    :min="1"
-                    :max="100"
-                    size="small"
-                  />
-                  <span v-if="selection.includes(p.id)">%</span
-                  ><span v-else>—</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <el-empty
-            v-if="!available.length"
-            :description="personal ? '暂无符合条件的私有题目' : '暂无匹配题目'"
-            ><el-button @click="router.push('/banks')"
-              >前往题库管理创建</el-button
-            ></el-empty
-          >
+        <div id="paper-weights" class="paper-choices">
+          <div class="selection-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>选择</th>
+                  <th>题目 / 版本</th>
+                  <th>题型</th>
+                  <th>难度</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="p in available" :key="p.id">
+                  <td>
+                    <el-checkbox
+                      :model-value="selection.includes(p.id)"
+                      :aria-label="'选择' + p.title"
+                      @change="toggle(p.id)"
+                    />
+                  </td>
+                  <td>
+                    <b>{{ p.title }}</b
+                    ><small class="table-sub"
+                      >{{ p.stack }} · {{ p.duration }} 分钟</small
+                    >
+                  </td>
+                  <td>{{ p.type }}</td>
+                  <td><span class="difficulty" :data-level="p.difficulty">{{ p.difficulty }}</span></td>
+                </tr>
+              </tbody>
+            </table>
+            <el-empty
+              v-if="!available.length"
+              :description="personal ? '暂无符合条件的私有题目' : '暂无匹配题目'"
+              ><el-button @click="router.push('/banks')"
+                >前往题库管理创建</el-button
+              ></el-empty
+            >
+          </div>
+          <aside id="paper-selected" ref="selectedList" class="selected-list" :class="{ open: listOpen }" aria-label="已选题目">
+            <h3>已选题目 · {{ chosen.length }}</h3>
+            <div v-for="(p, i) in chosen" :key="p.id" class="selected-problem">
+              <span class="mono">{{ i + 1 }}</span>
+              <div>
+                <b>{{ p.title }}</b>
+                <div class="selected-weight">
+                  {{ p.duration }} 分钟
+                  <el-input-number v-model="weights[p.id]" :min="1" :max="100" size="small"
+                    :aria-label="p.title + '的权重'" @change="manualWeights.add(p.id)" />%
+                </div>
+              </div>
+              <button class="icon-btn" :aria-label="'移除' + p.title" @click="toggle(p.id)">
+                <Icon name="close" :size="15" />
+              </button>
+            </div>
+          </aside>
         </div>
         <div class="divider" />
-        <div class="selection-duration">
-          已选项目建议用时：{{ chosen.reduce((n, p) => n + p.duration, 0) }}
-          分钟
-        </div>
         <h3>统一 AI 条件</h3>
-        <div class="form-three-columns">
+        <div id="paper-ai" class="form-three-columns">
           <label
             >平台模型<el-input :model-value="aiAvailable ? model : '暂不可用'" readonly /></label
           >
@@ -437,7 +454,7 @@ async function publish(asDraft = false) {
           <div v-for="(p, i) in chosen" :key="p.id" class="publish-problem">
             <span>{{ String(i + 1).padStart(2, "0") }}</span
             ><b>{{ p.title }}</b
-            ><small>{{ p.version }}</small
+            ><small class="mono">{{ p.version }}</small
             ><strong>{{ weights[p.id] }}%</strong>
           </div>
           <div class="summary-rule">
@@ -459,7 +476,13 @@ async function publish(asDraft = false) {
     </div>
     <div class="builder-footer">
       <el-button :disabled="step === 0" @click="step--">上一步</el-button
-      ><span class="muted tiny">{{ step + 1 }} / 3</span
+      ><div v-if="step === 1" class="weight-summary" aria-live="polite">
+        <span class="selection-count">已选择 {{ selection.length }} 道题目</span>
+        <button class="text-link selection-toggle" :aria-expanded="listOpen" aria-controls="paper-selected"
+          @click="showSelection(!listOpen)">已选择 {{ selection.length }} 道题目<Icon name="down" :size="14" /></button>
+        · 建议 {{ chosen.reduce((n, p) => n + p.duration, 0) }} 分钟
+        <b :class="totalWeight === 100 ? 'positive' : 'danger'">总权重 {{ totalWeight }}%<template v-if="selection.length && totalWeight !== 100"> · {{ totalWeight > 100 ? '超出' : '还差' }} {{ Math.abs(totalWeight - 100) }}%</template></b>
+      </div><span v-else class="muted tiny">{{ step + 1 }} / 3</span
       ><el-button v-if="step < 2" type="primary" @click="next"
         >下一步 <Icon name="arrow" :size="16" /></el-button
       ><div v-else class="button-row">
@@ -470,6 +493,32 @@ async function publish(asDraft = false) {
   </section>
 </template>
 <style scoped>
+.page-main .builder-panel:has(.paper-choices) { max-width: 1160px; }
+.builder-panel { container-type: inline-size; }
+.paper-choices { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 32%); gap: 26px; margin-top: 20px; }
+.selection-table { margin-top: 0; }
+.selected-list { max-height: 430px; overflow: auto; overscroll-behavior: contain; scroll-padding-top: 48px; }
+.selected-list h3 { position: sticky; top: 0; margin: 0; padding: 11px 0; background: white; z-index: 2; }
+.selected-problem { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 6px; padding: 12px 0; border-top: 1px solid var(--line); }
+.selected-problem .mono { color: var(--blue); }
+.selected-problem b { color: var(--ink); line-height: 1.55; font-size: 14px; }
+.selected-weight { display: flex; align-items: center; gap: 6px; margin-top: 7px; color: var(--secondary); font-size: 13px; flex-wrap: wrap; }
+.selected-weight .el-input-number { margin-left: auto; width: 106px; }
+.selection-toggle { display: none; }
+@container (max-width: 768px) {
+  .paper-choices { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .selected-list { display: none; }
+  .selected-list.open { display: block; order: -1; max-height: min(410px, 45dvh); }
+  .selection-count { display: none; }
+  .selection-toggle { display: inline-flex; font-size: 13px; min-height: 32px; }
+  .selection-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+}
+.weight-summary { font-size: 13px; color: var(--secondary); font-variant-numeric: tabular-nums; }
+.weight-summary b { display: inline-block; margin-inline-start: 10px; }
+@media (max-width: 760px) {
+  .weight-summary { order: -1; width: 100%; text-align: center; }
+  .builder-panel .builder-footer { padding: 9px 0; gap: 7px; }
+}
 .quota-field { min-width: 0; color: #738199; font-size: 14px; }
 .quota-field > div { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
 .quota-field .el-input-number { flex: 1; min-width: 0; }

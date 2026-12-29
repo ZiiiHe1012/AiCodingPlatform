@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import {
+  Sigma,
+  Grid2X2,
   LayoutDashboard,
   BookOpen,
   Code2,
@@ -57,6 +59,8 @@ import {
 } from "lucide-vue-next";
 defineProps<{ name: string; size?: number }>();
 const icons: Record<string, unknown> = {
+  math: Sigma,
+  grid: Grid2X2,
   dashboard: LayoutDashboard,
   book: BookOpen,
   code: Code2,

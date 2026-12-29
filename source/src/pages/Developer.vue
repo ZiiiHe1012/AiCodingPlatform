@@ -1,12 +1,14 @@
 <script setup lang="ts">
+import LoadState from "../components/LoadState.vue";
 import PageHeading from "../components/PageHeading.vue";
-import { ref, onMounted } from "vue";
+import { ref, onMounted, onBeforeUnmount } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { request } from "../services/api";
-import { showError } from "../services/management";
+import { errorText, showError } from "../services/management";
 import type { ApiKey } from "../types";
 import Icon from "../components/Icon.vue";
-const keys = ref<ApiKey[]>([]);
+const loadError = ref("");
+const keys = ref<ApiKey[]>();
 const dialog = ref(false);
 const name = ref("");
 const days = ref(30);
@@ -17,7 +19,9 @@ const busy = ref(false);
 const navigator = window.navigator;
 const expired = (value: string) => Date.parse(value) < Date.now();
 async function load() {
-  try { keys.value = await request<ApiKey[]>("GET", "/api-keys"); } catch(e) { showError(e); }
+  loadError.value = "";
+  try { keys.value = await request<ApiKey[]>("GET", "/api-keys"); }
+  catch (e) { loadError.value = errorText(e); }
 }
 async function create() {
   if (!name.value.trim() || !scopes.value.length || !Number.isInteger(days.value) || days.value < 1 || days.value > 365)
@@ -27,7 +31,7 @@ async function create() {
     const {secret: raw, ...key} = await request<ApiKey & {secret:string}>("POST", "/api-keys", {
       name: name.value.trim(), days:days.value, scopes:scopes.value,
     });
-    keys.value = [...keys.value, key];
+    keys.value = [...(keys.value || []), key];
     secret.value = raw;
     dialog.value = false;
     secretDialog.value = true;
@@ -42,13 +46,18 @@ async function revoke(id: string) {
     ElMessage.success("凭证已撤销");
   } catch(e) { showError(e); }
 }
-async function copy(value:string) {
+const copied = ref("");
+let copyTimer: number;
+async function copy(value: string) {
   try {
     await navigator.clipboard.writeText(value);
-    ElMessage.success("已复制");
+    copied.value = value === sample ? "sample" : "secret";
+    clearTimeout(copyTimer);
+    copyTimer = window.setTimeout(() => { copied.value = ""; }, 1800);
   } catch { ElMessage.warning("当前浏览器无法使用剪贴板，请选中文字复制"); }
 }
 onMounted(load);
+onBeforeUnmount(() => clearTimeout(copyTimer));
 const sample = `curl "${location.origin}/api/v1/problems?view=summary&page_size=100" \\\n  -H "Authorization: Bearer <YOUR_API_KEY>"`;
 </script>
 <template>
@@ -66,7 +75,8 @@ const sample = `curl "${location.origin}/api/v1/problems?view=summary&page_size=
     <div class="panel-heading">
       <h2>我的 API 凭证</h2>
     </div>
-    <div class="table-scroll">
+    <LoadState v-if="!keys || loadError" :error="loadError" @retry="load" />
+    <div v-else class="table-scroll">
       <table v-if="keys.length" class="stacked-table">
         <thead>
           <tr>
@@ -122,10 +132,10 @@ const sample = `curl "${location.origin}/api/v1/problems?view=summary&page_size=
         <span>GET /api/v1/problems</span
         ><button
           class="icon-btn"
-          aria-label="复制 API 示例"
+          :aria-label="copied === 'sample' ? '已复制' : '复制 API 示例'"
           @click="copy(sample)"
         >
-          <Icon name="copy" :size="16" />
+          <Icon :name="copied === 'sample' ? 'success' : 'copy'" :size="16" />
         </button>
       </div>
       <pre class="api-code">{{ sample }}</pre>
@@ -182,7 +192,7 @@ const sample = `curl "${location.origin}/api/v1/problems?view=summary&page_size=
     v-model="secretDialog"
     title="保存你的凭证"
     width="560px"
-    @closed="secret = ''"
+    @closed="secret = ''; copied = ''"
     ><el-alert
       title="明文仅显示这一次，关闭后将无法再次查看。"
       type="warning"
@@ -193,7 +203,7 @@ const sample = `curl "${location.origin}/api/v1/problems?view=summary&page_size=
     </div>
     <el-button
       @click="copy(secret)"
-      ><Icon name="copy" :size="16" />复制凭证</el-button
+      ><Icon :name="copied === 'secret' ? 'success' : 'copy'" :size="16" />{{ copied === 'secret' ? '已复制' : '复制凭证' }}</el-button
     >
 
     <template #footer

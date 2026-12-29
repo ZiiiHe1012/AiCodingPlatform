@@ -1,23 +1,36 @@
 <script setup lang="ts">
+import LoadState from "../components/LoadState.vue";
 import PageHeading from "../components/PageHeading.vue";
-import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
-import { useRoute } from "vue-router";
+import { ref, computed, onMounted, onBeforeUnmount, toRefs } from "vue";
+import { useListView } from "../listView";
+import { useRoute, useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { state } from "../store";
 import { dimensionNames, formatTime, weightedScore } from "../domain";
 import GradeEvidence from "../components/GradeEvidence.vue";
 import Icon from "../components/Icon.vue";
 import { request } from "../services/api";
-import { allPages, showError, type FinalSubmission, type GradeRow, type ProcessRecord } from "../services/management";
+import { errorText, allPages, showError, type FinalSubmission, type GradeRow, type ProcessRecord } from "../services/management";
 import type { Exam, Submission } from "../types";
 import type { AssessmentReport } from "../services/contracts";
 
+const loadError = ref("");
 const route = useRoute();
+const router = useRouter();
 const exams = computed(() => state.exams.filter(e => !e.personal && Array.isArray(e.participantIds) &&
   !["已归档", "草稿"].includes(e.status)));
-const examId = ref(exams.value.find(e => e.id === route.query.exam)?.id || exams.value[0]?.id || "");
+const ready = ref(false);
+const filters = ["全部状态", "未交卷", "未作答", "已评分", "待评分", "待复核"];
+const { view, table } = useListView("grades", { examId: "", filter: filters[0], studentId: "" }, ready);
+const { examId, filter, studentId } = toRefs(view);
+const requested = exams.value.find(e => e.id === route.query.exam)?.id;
+if ((requested && requested !== examId.value) || !exams.value.some(e => e.id === examId.value)) {
+  examId.value = requested || exams.value[0]?.id || "";
+  studentId.value = "";
+  filter.value = filters[0];
+}
+if (!filters.includes(filter.value)) filter.value = filters[0];
 const exam = computed(() => exams.value.find(e => e.id === examId.value));
-const filter = ref("全部状态");
 const allRows = ref<GradeRow[]>([]);
 const shown = computed(() => allRows.value.filter(r => filter.value === "全部状态" || r.status === filter.value));
 const average = computed(() => {
@@ -53,6 +66,7 @@ async function refresh() {
   const id = examId.value;
   if (!id) return;
   refreshing.value = true;
+  loadError.value = "";
   try {
     const [rows, clock] = await Promise.all([
       allPages<GradeRow>("/exams/" + encodeURIComponent(id) + "/grades"),
@@ -61,21 +75,17 @@ async function refresh() {
     if (examId.value === id) {
       allRows.value = rows;
       ended.value = Date.parse(clock.server_time) >= Date.parse(clock.deadline);
+      ready.value = true;
     }
-  } catch (e) { if (examId.value === id) showError(e); }
+  } catch (e) { if (examId.value === id) loadError.value = errorText(e); }
   finally { if (examId.value === id) refreshing.value = false; }
 }
-watch(examId, () => {
-  dialog.value = ended.value = false;
-  filter.value = "全部状态";
-  allRows.value = [];
-  void refresh();
-}, { immediate: true });
 let timer: ReturnType<typeof setInterval>;
 function update() {
   if (!dialog.value && !busy.value && !refreshing.value && !document.hidden) void refresh();
 }
 onMounted(() => {
+  void refresh();
   window.addEventListener("focus", update);
   timer = setInterval(() => {
     if (!ended.value || allRows.value.some(row => row.status === "待评分")) update();
@@ -90,6 +100,7 @@ function title(item: FinalSubmission) {
   return item.title || (exam.value?.snapshots || state.problems).find(p => p.id === item.problemId)?.title || item.problemId;
 }
 async function edit(row: GradeRow) {
+  studentId.value = row.user_id;
   selected.value = row;
   selectedId.value = row.submissions[0]?.id || "";
   reason.value = "";
@@ -175,7 +186,7 @@ async function exportCSV() {
         ><Icon name="download" :size="16" />导出 CSV</el-button
       ><el-button
         type="primary"
-        :loading="busy" :disabled="!exam || !ended || !allRows.length || unresolved || exam.published || refreshing"
+        :loading="busy" :disabled="!!loadError || !exam || !ended || !allRows.length || unresolved || exam.published || refreshing"
         @click="publish"
         >{{ exam?.published ? "成绩已发布" : "发布成绩" }}</el-button
       >
@@ -187,7 +198,8 @@ async function exportCSV() {
   <template v-else>
   <section class="panel filter-panel">
     <div class="filter-row">
-      <el-select v-model="examId" aria-label="选择考试" style="width: 350px"
+      <el-select :model-value="examId" aria-label="选择考试" style="width: 350px"
+        @change="router.replace({ query: { exam: $event } })"
         ><el-option
           v-for="e in exams"
           :key="e.id"
@@ -201,18 +213,18 @@ async function exportCSV() {
   <div class="stats-grid">
     <div
       v-for="s in [
-        { title: '已交卷', value: allRows.filter(r => r.status !== '未交卷').length, icon: 'file' },
+        { title: '已交卷', value: allRows.filter(r => r.status !== '未交卷').length, icon: 'file', max: allRows.length },
         {
           title: '待评分',
           value: allRows.filter((r) => r.status === '待评分').length,
-          icon: 'clock',
+          icon: 'clock', max: allRows.length,
         },
         {
           title: '待复核',
           value: allRows.filter((r) => r.status === '待复核').length,
-          icon: 'list',
+          icon: 'list', max: allRows.length,
         },
-        { title: '已评分平均分', value: average, icon: 'chart' },
+        { title: '已评分平均分', value: average, icon: 'chart', max: 100 },
       ]"
       :key="s.title"
       class="stat-card"
@@ -222,22 +234,26 @@ async function exportCSV() {
         ><Icon :name="s.icon" />
       </div>
       <div class="stat-number">{{ s.value }}</div>
+      <div v-if="allRows.length && s.value !== '—'" class="stat-bar" aria-hidden="true"
+        :style="{ '--portion': (Number(s.value) / s.max) * 100 + '%' }" />
     </div>
   </div>
   <section class="panel">
     <div class="panel-heading">
       <h2>学生成绩</h2>
       <div class="button-row">
-        <el-select v-model="filter" aria-label="成绩状态" style="width: 128px"
+        <el-select v-model="filter" aria-label="成绩状态" style="width: 148px"
           ><el-option
-            v-for="s in ['全部状态', '未交卷', '未作答', '已评分', '待评分', '待复核']"
+            v-for="s in filters"
             :key="s"
+            :label="s + ' · ' + (s === '全部状态' ? allRows.length : allRows.filter(r => r.status === s).length)"
             :value="s"
         /></el-select>
         <el-button :loading="refreshing" @click="refresh"><Icon name="refresh" :size="15" />刷新</el-button>
       </div>
     </div>
-    <div class="table-scroll">
+    <LoadState v-if="(refreshing && !allRows.length) || loadError" :error="loadError" @retry="refresh" />
+    <div v-else ref="table" class="table-scroll grade-table">
       <table class="stacked-table">
         <thead>
           <tr>
@@ -250,7 +266,8 @@ async function exportCSV() {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="r in shown" :key="r.user_id">
+          <tr v-for="r in shown" :key="r.user_id" :aria-current="studentId === r.user_id ? 'true' : undefined"
+            :class="{ 'needs-review': r.status === '待复核' }">
             <td>
               <span class="person-cell"
                 ><span class="avatar small">{{ r.nickname[0] }}</span
@@ -289,8 +306,9 @@ async function exportCSV() {
     </div>
   </section>
   </template>
-  <el-dialog v-model="dialog" title="评分复核与调整" width="min(720px,94vw)">
+  <el-dialog v-model="dialog" class="review-dialog" title="评分复核与调整" width="min(720px,94vw)">
     <h3>{{ selected?.nickname }}</h3>
+    <div v-if="loading" role="status">正在读取答卷…</div>
     <el-select v-if="selected?.submissions.length" v-model="selectedId" @change="loadPart" placeholder="选择题目">
       <el-option v-for="s in selected.submissions" :key="s.id" :value="s.id" :label="title(s)" />
     </el-select>
@@ -300,9 +318,9 @@ async function exportCSV() {
       <details v-if="candidateEvidence" :open="candidateEvidence.problemSnapshot?.requiresHumanReview">
         <summary>{{ candidateEvidence.problemSnapshot?.requiresHumanReview ? "学生独立研判与验证证据" : "查看答卷与验证说明" }}</summary>
         <p v-for="criterion in candidateEvidence.problemSnapshot?.acceptance?.filter(a => a.id.startsWith('H-'))" :key="criterion.id">{{ criterion.expected }}</p>
-        <pre style="white-space:pre-wrap;overflow-wrap:anywhere">{{ candidateEvidence.explanation || "未填写验证说明" }}</pre>
+        <pre>{{ candidateEvidence.explanation || "未填写验证说明" }}</pre>
         <details v-for="(content, path) in candidateEvidence.files" :key="path"><summary>{{ path }}</summary>
-          <pre style="white-space:pre-wrap;overflow-wrap:anywhere">{{ content }}</pre>
+          <pre>{{ content }}</pre>
         </details>
       </details>
       <p v-if="report.grading_note">{{ report.grading_note }}</p>

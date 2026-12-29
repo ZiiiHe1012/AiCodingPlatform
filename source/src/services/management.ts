@@ -13,9 +13,13 @@ export async function allPages<T>(path: string): Promise<T[]> {
   }
 }
 
+export function errorText(error: unknown) {
+  return error instanceof Error ? error.message : "请求失败，请重试";
+}
+
 export function showError(error: unknown) {
   if (error === "cancel" || error === "close") return;
-  ElMessage.error(error instanceof Error ? error.message : "请求失败，请重试");
+  ElMessage.error(errorText(error));
 }
 
 export interface FinalSubmission {

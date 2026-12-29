@@ -126,8 +126,8 @@ export default defineComponent({
 .chat-markdown {
   min-width: 0;
   margin-top: 0.45em;
-  color: #35445b;
-  line-height: 1.7;
+  color: #304362;
+  line-height: 1.8;
   overflow-wrap: anywhere;
 }
 .chat-markdown p,
@@ -144,7 +144,7 @@ export default defineComponent({
 }
 .chat-markdown :is(h1, h2, h3, h4, h5, h6) {
   margin: 1em 0 0.35em;
-  color: #253750;
+  color: var(--ink);
   font-size: 1.06em;
   line-height: 1.4;
 }
@@ -155,14 +155,15 @@ export default defineComponent({
   font-size: 1.16em;
 }
 .chat-markdown strong {
-  color: #253750;
+  color: var(--ink);
   font-weight: 700;
 }
 .chat-markdown :is(ul, ol) {
   padding-inline-start: 1.65em;
 }
+.chat-markdown li::marker { color: var(--blue); font-weight: 600; }
 .chat-markdown li + li {
-  margin-top: 0.18em;
+  margin-top: .3em;
 }
 .chat-markdown li :is(ul, ol) {
   margin-block: 0.18em;
@@ -175,28 +176,27 @@ export default defineComponent({
   vertical-align: middle;
 }
 .chat-markdown blockquote {
-  border-inline-start: 3px solid #c0cfea;
-  padding-inline-start: 0.85em;
-  color: #53647c;
+  border-inline-start: 3px solid var(--mint);
+  padding: .4em .85em;
+  background: var(--ice);
+  color: #486183;
 }
 .chat-markdown code {
   border-radius: 4px;
   padding: 0.12em 0.35em;
-  background: #edf1f7;
-  color: #374e78;
-  font:
-    0.92em/1.55 ui-monospace,
-    SFMono-Regular,
-    Consolas,
-    monospace;
+  background: #edf3ff;
+  color: #294ca5;
+  font: .94em/1.55 var(--mono);
 }
 .chat-markdown pre {
   max-width: 100%;
   overflow-x: auto;
   padding: 0.8em 0.95em;
-  border: 1px solid #dfe6ef;
-  border-radius: 7px;
-  background: #f6f8fc;
+  border-radius: 9px;
+  background: #152747;
+  color: #edf4ff;
+  line-height: 1.65;
+  scrollbar-color: #607397 transparent;
   white-space: pre;
   tab-size: 4;
 }
@@ -208,8 +208,10 @@ export default defineComponent({
 .chat-markdown a {
   color: var(--blue);
   text-decoration: underline;
-  text-underline-offset: 2px;
+  text-underline-offset: 3px;
+  text-decoration-color: #a4bcff;
 }
+.chat-markdown a:is(:focus-visible, :hover) { text-decoration-color: currentColor; }
 .table-scroll {
   max-width: 100%;
   overflow-x: auto;
@@ -221,11 +223,12 @@ export default defineComponent({
 .chat-markdown :is(th, td) {
   min-width: 4.5em;
   padding: 0.35em 0.55em;
-  border: 1px solid #dce4ef;
+  border-bottom: 1px solid var(--line);
   text-align: start;
 }
 .chat-markdown th {
-  background: #f1f5fb;
+  color: var(--ink);
+  background: var(--ice);
 }
 .chat-markdown hr {
   margin-block: 0.9em;

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import PageHeading from "../components/PageHeading.vue";
-import { ref, computed, onMounted } from "vue";
+import { ref, computed, onMounted, nextTick } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { request } from "../services/api";
@@ -117,14 +117,27 @@ async function removeFile() {
     file.value = form.value.entryFile;
   } catch {}
 }
+function changeTab(value: string) {
+  tab.value = value;
+  window.scrollTo(0, 0);
+}
+function invalidField(section: string, field: string, message: string): never {
+  tab.value = section;
+  nextTick(() => {
+    const input = document.querySelector<HTMLElement>(".editor-form-panel ." + field + " :is(input, textarea)");
+    input?.scrollIntoView({ block: "center" });
+    input?.focus({ preventScroll: true });
+  });
+  throw new Error(message);
+}
 async function persist() {
-  if (!form.value.title.trim()) throw new Error("请填写项目名称");
-  if (!bankId.value) throw new Error("请选择所属题库");
+  if (!form.value.title.trim()) invalidField("任务与需求", "problem-title", "请填写项目名称");
+  if (!bankId.value) invalidField("任务与需求", "problem-bank", "请选择所属题库");
   const previous = old.value;
   if (previous && savedSnapshot.value === snapshot.value && ["草稿", "预检通过"].includes(previous.status)) return previous;
   let reference: unknown;
   try { reference = JSON.parse(references.value.trim() || "{}"); }
-  catch { throw new Error("参考实现须填写有效的 JSON 文件映射"); }
+  catch { invalidField("验收与评分", "problem-references", "参考实现须填写有效的 JSON 文件映射"); }
   const payload = {...form.value, bank_id:bankId.value, tags:tags.value.split(/[,，]/).map(t=>t.trim()).filter(Boolean),
     author_materials:{private_tests:hiddenCases.value.trim() ? {"cases.json":hiddenCases.value.trim()} : {}, reference_files:reference}};
   const path = previous ? "/problems/"+encodeURIComponent(previous.id)+"/versions" : "/problems";
@@ -171,7 +184,7 @@ async function save(action: "draft" | "precheck" | "publish") {
           :key="t"
           :class="{ active: tab === t }"
           :aria-pressed="tab === t"
-          @click="tab = t"
+          @click="changeTab(t)"
         >
           {{ t }}
         </button>
@@ -179,10 +192,10 @@ async function save(action: "draft" | "precheck" | "publish") {
       <div class="form-panel">
         <el-form v-if="tab === '任务与需求'" label-position="top">
           <div class="form-two-columns">
-            <el-form-item label="项目名称"
+            <el-form-item class="problem-title" label="项目名称"
               ><el-input v-model="form.title" maxlength="80"
             /></el-form-item>
-            <el-form-item label="所属题库"
+            <el-form-item class="problem-bank" label="所属题库"
               ><el-select v-model="bankId" :disabled="!!old"><el-option v-for="b in banks" :key="b.id" :label="b.name" :value="b.id"/></el-select
             ></el-form-item>
             <el-form-item label="任务类型"
@@ -327,7 +340,7 @@ async function save(action: "draft" | "precheck" | "publish") {
           <p class="muted tiny">隐藏验收与参考文件单独保存。考生的题面、工作区与 AI 上下文只使用公开项目文件。</p>
           <el-form label-position="top">
             <el-form-item label="隐藏验收（tests/hidden/cases.json）"><el-input v-model="hiddenCases" type="textarea" :rows="5" placeholder='可选。JSON 数组，覆盖 D1 与 D2，每项包含 dimension、module、function、args、expected。'/></el-form-item>
-            <el-form-item label="参考实现（相对路径 → 文件内容）"><el-input v-model="references" type="textarea" :rows="4" placeholder='{"src/solution.py": "…"}'/></el-form-item>
+            <el-form-item class="problem-references" label="参考实现（相对路径 → 文件内容）"><el-input v-model="references" type="textarea" :rows="4" placeholder='{"src/solution.py": "…"}'/></el-form-item>
           </el-form>
           <h3 class="project-field">交付物</h3>
           <el-checkbox-group v-model="form.deliverables"
@@ -351,7 +364,7 @@ async function save(action: "draft" | "precheck" | "publish") {
           >
             <span class="icon-tile">D{{ i + 1 }}</span
             ><b>{{ d }}</b
-            ><el-input-number v-model="form.weights[i]" :min="0" :max="100" /> %
+            ><el-input-number :aria-label="d + '权重'" v-model="form.weights[i]" :min="0" :max="100" /> %
           </div>
           <p class="weight-total">
             总权重

@@ -32,16 +32,17 @@ const columns = computed(
   () =>
     `minmax(0, ${sizes.value.statement}fr) 6px minmax(0, ${100 - sizes.value.statement - sizes.value.assistant}fr) 6px minmax(0, ${sizes.value.assistant}fr)`,
 );
+let box: DOMRect;
 function start(event: PointerEvent, side: keyof PaneSizes) {
-  if (event.button !== 0) return;
+  if (event.button !== 0 || !grid.value) return;
+  box = grid.value.getBoundingClientRect();
   dragging.value = side;
   (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
   document.body.classList.add("resizing-workspace");
   event.preventDefault();
 }
 function move(event: PointerEvent) {
-  if (!dragging.value || !grid.value) return;
-  const box = grid.value.getBoundingClientRect();
+  if (!dragging.value) return;
   const desired =
     ((dragging.value === "statement"
       ? event.clientX - box.left
@@ -148,7 +149,7 @@ onBeforeUnmount(() => document.body.classList.remove("resizing-workspace"));
 .pane-divider::before {
   content: "";
   position: absolute;
-  inset: 0 -3px;
+  inset: 0 -5px;
   z-index: 4;
 }
 .pane-divider span {
@@ -169,13 +170,10 @@ onBeforeUnmount(() => document.body.classList.remove("resizing-workspace"));
 .pane-divider:focus-visible span {
   background: white;
 }
-@media (max-width: 760px) {
+@media (max-width: 960px) {
   .workbench-grid {
-    display: flex;
-    flex-direction: column;
-    flex: none;
-    height: auto;
-    min-height: 0;
+    display: block;
+    position: relative;
   }
   .pane-divider {
     display: none;

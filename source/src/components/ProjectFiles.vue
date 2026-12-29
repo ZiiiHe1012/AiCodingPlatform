@@ -49,10 +49,14 @@ function select(node: FileNode) {
 }
 const fileLabels: Record<string, string> = {
   ts: "TS",
+  js: "JS",
   vue: "V",
   py: "Py",
   json: "{}",
   md: "M",
+  txt: "Aa",
+  log: "≡",
+  toml: "T",
   html: "H",
   css: "#",
 };
@@ -100,8 +104,8 @@ function extension(path: string) {
 </template>
 <style scoped>
 .project-explorer {
-  background: #f7f9fe;
-  border-right: 1px solid #e6ebf2;
+  background: var(--ice);
+  border-right: 1px solid var(--line);
   overflow: auto;
   min-width: 0;
   padding-bottom: 16px;
@@ -112,8 +116,8 @@ function extension(path: string) {
   align-items: center;
   justify-content: space-between;
   padding: 0 10px 0 14px;
-  border-bottom: 1px solid #e6ebf2;
-  color: #56677e;
+  border-bottom: 1px solid var(--line);
+  color: var(--secondary);
   font-size: 12px;
 }
 .explorer-heading .icon-btn {
@@ -139,7 +143,7 @@ function extension(path: string) {
   align-items: center;
   gap: 7px;
   min-width: 0;
-  font-size: 12px;
+  font: 12px var(--mono);
 }
 .explorer-item > span:last-child {
   overflow: hidden;
@@ -148,28 +152,17 @@ function extension(path: string) {
 }
 .file-type-icon {
   flex: none;
-  width: 16px;
-  font:
-    bold 10px/1.3 Consolas,
-    monospace;
+  width: 19px;
+  border-radius: 4px;
+  font: bold 10px/17px var(--mono);
   text-align: center;
-  color: #657997;
+  color: #536582;
+  background: #e6ebf6;
 }
-.file-ts {
-  color: #2874bc;
-}
-.file-vue {
-  color: #359675;
-}
-.file-py {
-  color: #a56d05;
-}
-.file-json {
-  color: #9f5c1f;
-}
-.file-md {
-  color: #607baf;
-}
+.file-ts, .file-md { color: #2551b4; background: #dfebff; }
+.file-vue, .file-css { color: #087361; background: #d8f5ed; }
+.file-py, .file-js { color: #865009; background: #ffefc9; }
+.file-json, .file-html { color: #a64531; background: #ffe7df; }
 .project-explorer :deep(.el-tree) {
   background: transparent;
   --el-tree-node-hover-bg-color: #edf2fa;
@@ -182,9 +175,9 @@ function extension(path: string) {
   transition: background-color .14s ease;
 }
 .project-explorer :deep(.is-current > .el-tree-node__content) {
-  background: #e2ebff;
+  background: #e5edff;
   font-weight: 600;
   color: #2454c6;
-  box-shadow: inset 2px 0 #3976d9;
+  box-shadow: inset 2px 0 var(--blue);
 }
 </style>
