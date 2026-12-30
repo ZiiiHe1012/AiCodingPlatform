@@ -69,7 +69,7 @@ watch(tab, t => { if (t === "操作审计") void loadAudits(); });
       />
     </div>
     <template v-if="tab === '用户管理'"
-      ><div class="table-scroll">
+      ><div class="table-scroll compact-rows account-rows">
         <table>
           <thead>
             <tr>
@@ -88,8 +88,8 @@ watch(tab, t => { if (t === "操作审计") void loadAudits(); });
                   >{{ u.name }}</span
                 >
               </td>
-              <td class="mono">{{ u.id }}</td>
-              <td>
+              <td class="mono" data-label="用户编号">{{ u.id }}</td>
+              <td data-label="当前角色">
                 <span
                   class="tag"
                   :class="
@@ -106,7 +106,7 @@ watch(tab, t => { if (t === "操作审计") void loadAudits(); });
                   }}</span
                 >
               </td>
-              <td>
+              <td class="row-status">
                 <span class="tag" :class="u.enabled ? 'green' : 'gray'">{{
                   u.enabled ? "已启用" : "已禁用"
                 }}</span>
@@ -129,7 +129,7 @@ watch(tab, t => { if (t === "操作审计") void loadAudits(); });
         </table>
       </div> </template
     ><template v-if="tab === '内置题审核'"
-      ><table>
+      ><div class="table-scroll compact-rows"><table>
         <thead>
           <tr>
             <th>题目</th>
@@ -145,9 +145,9 @@ watch(tab, t => { if (t === "操作审计") void loadAudits(); });
             :key="p.id"
           >
             <td>{{ p.title }}</td>
-            <td>{{ p.version }}</td>
-            <td>{{ p.source }}</td>
-            <td>
+            <td data-label="版本">{{ p.version }}</td>
+            <td data-label="来源">{{ p.source }}</td>
+            <td class="row-status">
               <span class="tag green">{{ p.status }}</span>
             </td>
             <td>
@@ -160,9 +160,9 @@ watch(tab, t => { if (t === "操作审计") void loadAudits(); });
             </td>
           </tr>
         </tbody>
-      </table></template
+      </table></div></template
     ><template v-if="tab === '操作审计'"
-      ><table>
+      ><div class="table-scroll compact-rows"><table>
         <thead>
           <tr>
             <th>操作时间</th>
@@ -174,12 +174,12 @@ watch(tab, t => { if (t === "操作审计") void loadAudits(); });
         <tbody>
           <tr v-for="a in audits" :key="a.id">
             <td>{{ formatTime(a.time) }}</td>
-            <td>{{ a.actor }}</td>
-            <td>{{ a.action }}</td>
-            <td>{{ a.reason }}</td>
+            <td data-label="操作人">{{ a.actor }}</td>
+            <td class="row-status">{{ a.action }}</td>
+            <td data-label="变更说明">{{ a.reason }}</td>
           </tr>
         </tbody>
-      </table>
+      </table></div>
       <el-empty
         v-if="!audits.length"
         description="还没有管理操作，变更后将在这里留下记录"

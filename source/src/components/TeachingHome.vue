@@ -12,9 +12,10 @@ const students = computed(() => new Set(rooms.value.flatMap(room => room.members
 const exams = computed(() => state.exams.filter(e => !e.personal && e.canManage && e.status !== "已归档"));
 const active = computed(() => exams.value.filter(e => e.status === "进行中"));
 const pending = computed(() => exams.value.filter(e => e.status === "已结束" && !e.published));
+const scheduled = computed(() => exams.value.filter(e => e.status === "已发布").sort((a, b) => Date.parse(a.start) - Date.parse(b.start)));
 const schedule = computed(() => [
   ...active.value,
-  ...exams.value.filter(e => e.status === "已发布").reverse(),
+  ...scheduled.value,
   ...pending.value,
   ...exams.value.filter(e => e.status === "草稿"),
   ...exams.value.filter(e => e.published),
@@ -59,7 +60,7 @@ const schedule = computed(() => [
         <div>
           <b>{{ e.title }}</b>
           <p>{{ e.className }} · {{ e.status === "草稿" && e.durationMinutes ? "发布后立即开始 · " + e.durationMinutes + " 分钟" : formatTime(e.start).split(' ')[1] }}
-            <template v-if="e.status === '进行中'"> · 已交卷 {{ e.submittedCount }} / {{ e.participantIds?.length }}</template>
+            <template v-if="e.status === '进行中'"> · <span class="submission-count">已交卷 {{ e.submittedCount }} / {{ e.participantIds?.length }}</span></template>
           </p>
         </div>
         <span class="tag" :class="e.status === '进行中' ? 'green' : 'blue'">{{ e.status === '已结束' ? '待发布成绩' : e.status }}</span>
@@ -94,14 +95,15 @@ const schedule = computed(() => [
   margin-bottom: 22px;
   padding: 0 2%;
   border-radius: 14px;
-  background: linear-gradient(109deg, #193d93, #2a56b9 65%, #214493);
+  background: linear-gradient(112deg, #142e59, #24589a 70%, #286e96);
   color: white;
   overflow: hidden;
 }
 .overview a { display: grid; gap: 9px; color: inherit; padding: 25px 0 25px 12%; }
+.submission-count { white-space: nowrap; }
 .overview span { color: #dae6ff; font-size: 14px; }
 .overview strong { font-size: 32px; line-height: 1.12; font-variant-numeric: tabular-nums; }
-.overview a:hover span { text-decoration: underline; }
+.overview a:hover { background: #ffffff12; }
 .overview :deep(.line-field) { margin: 0; width: 100%; min-width:0; height:120px; }
 .overview :deep(canvas) { width:100%; height:100%; min-height:0; }
 .teaching-columns { display:grid; grid-template-columns:minmax(0,1.85fr) minmax(286px,1fr); gap:22px; align-items:start; }
@@ -111,13 +113,13 @@ const schedule = computed(() => [
 .event div { flex:1; min-width:0; }
 .event b { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:15px; }
 .event:hover b, .shortcuts a:hover { color:var(--blue); }
-.event p, .empty { margin:6px 0 0; color:#687b96; font-size:13px; }
-.date { color:var(--blue); background:#f1f6ff; padding:10px; border-radius:8px; font-weight:600; }
+.event p, .empty { margin:6px 0 0; color:var(--muted); font-size:13px; }
+.date { color:var(--blue); background:var(--tint); padding:10px; border-radius:8px; font-weight:600; }
 .no-exams, .empty { display:grid; justify-items:center; align-content:center; gap:12px; padding:36px 8px; border-top:1px solid var(--line); }
 .no-exams { min-height:239px; color:#7891ba; }
 .no-exams h3 { color:#41526b; font-size:16px; }
 .shortcuts { border-top:1px solid var(--line); padding:18px 0; display:flex; justify-content:space-around; }
-.shortcuts a { display:grid; gap:7px; justify-items:center; font-size:13px; color:#4b5e79; }
+.shortcuts a { display:grid; gap:7px; justify-items:center; font-size:13px; color:var(--muted); }
 @media (max-width:1050px) {
   .teaching-columns { grid-template-columns:1fr; }
   .overview { grid-template-columns:repeat(4, 1fr); }
@@ -125,7 +127,8 @@ const schedule = computed(() => [
 }
 @media (max-width:550px) {
   .overview a { padding:20px 0; text-align:center; }
-  .overview span { font-size:12px; }
+  .submission-count { white-space: nowrap; }
+.overview span { font-size:12px; }
   .overview strong { font-size:25px; }
   .date { display:none; }
   .event { gap:8px; }

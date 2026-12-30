@@ -16,12 +16,13 @@ interface FileNode {
 }
 const tree = computed(() => {
   const root: FileNode[] = [];
+  const nodesByPath = new Map<string, FileNode>();
   for (const path of props.paths) {
     let level = root;
     const parts = path.split("/");
     parts.forEach((part, i) => {
       const key = parts.slice(0, i + 1).join("/");
-      let node = level.find((n) => n.path === key);
+      let node = nodesByPath.get(key);
       if (!node) {
         node = {
           label: part,
@@ -29,6 +30,7 @@ const tree = computed(() => {
           folder: i < parts.length - 1,
           ...(i < parts.length - 1 ? { children: [] } : {}),
         };
+        nodesByPath.set(key, node);
         level.push(node);
       }
       if (node.children) level = node.children;
@@ -100,7 +102,7 @@ function extension(path: string) {
 </template>
 <style scoped>
 .project-explorer {
-  background: #f8fafc;
+  background: var(--surface);
   border-right: 1px solid #e6ebf2;
   overflow: auto;
   min-width: 0;
@@ -172,7 +174,7 @@ function extension(path: string) {
 }
 .project-explorer :deep(.el-tree) {
   background: transparent;
-  --el-tree-node-hover-bg-color: #edf2fa;
+  --el-tree-node-hover-bg-color: #eaf0ed;
   color: #526178;
 }
 .project-explorer :deep(.el-tree-node__content) {
@@ -180,8 +182,8 @@ function extension(path: string) {
   padding-right: 6px;
 }
 .project-explorer :deep(.is-current > .el-tree-node__content) {
-  background: #e8effc;
-  color: #2454c6;
+  background: var(--tint);
+  color: var(--accent);
   box-shadow: inset 2px 0 #3976d9;
 }
 </style>

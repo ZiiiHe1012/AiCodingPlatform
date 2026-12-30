@@ -139,7 +139,7 @@ onBeforeUnmount(() => document.body.classList.remove("resizing-workspace"));
 }
 .pane-divider {
   position: relative;
-  background: #edf1f6;
+  background: var(--line);
   cursor: col-resize;
   touch-action: none;
   transition: background 150ms ease-out;
@@ -163,7 +163,7 @@ onBeforeUnmount(() => document.body.classList.remove("resizing-workspace"));
 .pane-divider:hover,
 .pane-divider:focus-visible,
 .dragging .pane-divider:active {
-  background: #3677dc;
+  background: var(--accent);
 }
 .pane-divider:hover span,
 .pane-divider:focus-visible span {
@@ -173,9 +173,7 @@ onBeforeUnmount(() => document.body.classList.remove("resizing-workspace"));
   .workbench-grid {
     display: flex;
     flex-direction: column;
-    flex: none;
-    height: auto;
-    min-height: 0;
+    flex: 1;
   }
   .pane-divider {
     display: none;

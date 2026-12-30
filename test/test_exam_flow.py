@@ -37,6 +37,19 @@ class ExamFlowTests(ApiTestCase):
             "files": {"work.txt": content}, "activeFile": "work.txt", "version": version,
         })
 
+    def test_exam_overview_keeps_progress_and_omits_project_contents(self):
+        self.save(self.alice, self.alice_draft, self.alice_headers, 0, "work")
+        paper = self.request(self.alice, "GET", self.exam)
+        compact = self.request(self.alice, "GET", self.exam + "?view=overview")
+        self.assertEqual(compact["questionTitles"], {p["id"]: p["title"] for p in paper["snapshots"]})
+        self.assertEqual(compact["resumeProblemId"], "E1001")
+        self.assertNotIn("snapshots", compact)
+        self.request(self.alice, "POST", self.exam + "/answer-sheet", headers=self.alice_headers, status=201)
+        submitted = self.request(self.alice, "GET", self.exam + "?view=overview")
+        self.assertTrue(submitted["receipt"])
+        self.assertNotIn("finalDrafts", submitted)
+        self.assertIn("finalDrafts", self.request(self.alice, "GET", self.exam))
+
     def test_stale_save_preserves_latest_draft_and_restore_adds_a_version(self):
         first = self.save(self.alice, self.alice_draft, self.alice_headers, 0, "first")
         latest = self.save(self.alice, self.alice_draft, self.alice_headers, first["version"], "second")

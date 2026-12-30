@@ -4,12 +4,12 @@
 }
 .exam-window-fallback::backdrop { background: #0c1729b3 }
 .exam-tool {
-  --bar: #18212d; --border: #364352; --fg: #eef3f8; --subtle: #b8c4d1;
+  --bar: #1b2927; --border: #384944; --fg: #eef3f8; --subtle: #b8c4d1;
   box-sizing: border-box; display: flex; flex-direction: column; width: 100%; height: 100dvh;
-  overflow: hidden; background: #101720; color: var(--fg);
+  overflow: hidden; background: #111b1a; color: var(--fg);
   font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
-.exam-tool.preview { --bar: #f6f8fb; --border: #cdd7e3; --fg: #202e40; --subtle: #53657b; background: white }
+.exam-tool.preview { --bar: #f6f8f7; --border: #d8e0dc; --fg: #192522; --subtle: #52665f; background: white }
 .exam-tool-bar, .exam-terminal-input {
   box-sizing: border-box; flex: none; display: flex; align-items: center; gap: .8rem;
   padding: .9rem clamp(.8rem, 2.3vw, 2.2rem); background: var(--bar);
@@ -22,7 +22,7 @@
   border: 1px solid var(--border); border-radius: 5px; background: var(--bar); color: var(--fg);
   font: inherit; font-size: .83rem; padding: .37rem .7rem; cursor: pointer;
 }
-.exam-tool button:hover:enabled { border-color: currentColor }
+.exam-tool button:hover:enabled { background: #176e5d; border-color: #71c5ac; color: white }
 .exam-tool button:disabled { opacity: .5; cursor: default }
 .exam-tool :focus-visible { outline: 2px solid #70aeff; outline-offset: 2px }
 .exam-terminal-log, .exam-terminal-input {

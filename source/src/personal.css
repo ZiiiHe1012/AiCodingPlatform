@@ -42,125 +42,86 @@
   color: #53667d;
 }
 .personal-home {
-  max-width: 1180px;
+  max-width: 1240px;
+  grid-template-columns: minmax(0, 1fr);
   margin: 0 auto;
   display: grid;
   gap: 22px;
 }
 .personal-header {
+  isolation: isolate;
   overflow: hidden;
-}
-.personal-cover {
-  height: 106px;
-  background: #2853a7;
   position: relative;
-  overflow: hidden;
+  display: grid;
+  gap: 18px;
+  align-content: center;
+  border-radius: 18px;
+  background: linear-gradient(108deg, #e0f2e9 20%, #d4eee3 58%, #a9d9cf);
+  padding: 32px 40% 32px 34px;
+  min-height: 202px;
 }
-.personal-cover .line-field {
+.practice-art {
   position: absolute;
-  inset: 0 24px 0 auto;
-  width: 45%;
-  height: 106px;
-  margin: 0;
-  min-width: 230px;
-}
-.personal-cover .line-field canvas {
+  inset: 0 0 0 auto;
+  width: 57%;
   height: 100%;
-  min-height: 0;
-}
-.personal-cover .field-caption {
-  bottom: 10px;
-  left: auto;
-}
-.personal-cover .line-field:before,
-.personal-cover .line-field:after {
-  content: none;
+  z-index: -1;
 }
 .personal-identity {
   display: flex;
   align-items: center;
-  gap: 20px;
-  padding: 0 30px;
-  margin-top: -30px;
-  position: relative;
-}
-.personal-identity > .personal-avatar {
-  border: 5px solid white;
-  box-shadow: 0 2px 8px #1d39530d;
-}
-.personal-name {
-  padding-top: 36px;
+  gap: 15px;
   min-width: 0;
 }
-.personal-name > div {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+.personal-identity > .personal-avatar {
+  outline: 3px solid white;
+  border-radius: 50%;
 }
+.personal-name { min-width: 0; }
 .personal-name h1 {
   font-size: 27px;
-  line-height: 1.3;
+  line-height: 1.25;
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+.personal-header p, .personal-name span {
+  color: #465e56;
+  font-size: 14px;
   margin: 0;
   overflow-wrap: anywhere;
 }
-.personal-name > span {
-  display: block;
-  margin-top: 7px;
-  color: #7b8798;
-  font-size: 13px;
-}
-.personal-name .tag {
-  font-size: 12px;
-}
 .personal-edit {
-  margin-left: auto;
-  align-self: flex-end;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border: 1px solid #245e4a30;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  color: #295949;
+}
+.personal-edit:hover { background: #ffffffb3; }
+.practice-actions, .practice-actions a {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 15px;
-  border: 1px solid #dce3ed;
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 500;
-  background: white;
-  white-space: nowrap;
-  transition: all 150ms ease-out;
+  gap: 9px;
+  min-width: 0;
 }
-.personal-edit:hover {
-  background: #f5f8ff;
-  border-color: #b7cae8;
-  transform: translateY(-2px);
-  box-shadow: 0 2px 5px #183e6710;
+.practice-actions { gap: 22px; color: #274e40; }
+.practice-actions a { flex: none; font-weight: 550; }
+.practice-actions .practice-start {
+  color: white;
+  background: #18342d;
+  padding: 11px 20px;
+  border-radius: 24px;
 }
-.personal-edit:active {
-  transform: scale(0.98);
-}
-.personal-details {
-  padding: 18px 30px 25px;
-}
-.personal-details > p {
-  margin-bottom: 14px;
-  color: #566579;
-  font-size: 14px;
-}
-.personal-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 22px;
-  color: #778597;
-  font-size: 13px;
-}
-.personal-meta > span {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
+.practice-start:hover { background: #0c5d4e; }
+.practice-actions a:hover svg { transform: translateX(2px); }
+.draft-name { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
 .personal-skills {
   display: flex;
   flex-wrap: wrap;
   gap: 7px;
-  margin-top: 16px;
 }
 .personal-skills > span {
   padding: 4px 10px;
@@ -321,7 +282,7 @@
   color: #4e6f9e;
 }
 .contribution-projects a:hover {
-  color: #2454c6;
+  color: var(--accent);
 }
 .personal-bottom-grid {
   display: grid;
@@ -339,11 +300,11 @@
   align-items: center;
   gap: 14px;
   padding: 17px 0;
-  border-top: 1px solid #eff2f6;
+  border-top: 1px solid var(--line);
   transition: background 150ms ease-out;
 }
 .personal-project-list > a:hover {
-  background: #f8faff;
+  background: #f4f9f7;
 }
 .personal-project-icon {
   width: 38px;
@@ -351,29 +312,30 @@
   display: grid;
   place-items: center;
   border-radius: 9px;
-  background: #f0f5fc;
-  color: #5176a9;
+  background: var(--tint);
+  color: var(--accent);
   flex: none;
-  transition: all 150ms ease-out;
+  transition: background 150ms, color 150ms;
 }
 .personal-project-list > a:hover .personal-project-icon {
-  background: #2e66c7;
+  background: var(--accent);
   color: white;
-  transform: scale(1.05);
+
 }
 .personal-project-list > a > div {
   min-width: 0;
   flex: 1;
 }
 .personal-project-list b {
-  font-size: 13px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
   display: block;
-  color: #3b4d67;
+  color: var(--ink);
   line-height: 1.6;
 }
 .personal-project-list > a > div > span {
-  font-size: 11px;
-  color: #94a0b0;
+  font-size: 12px;
+  color: var(--muted);
   display: block;
   margin-top: 5px;
 }
@@ -384,7 +346,7 @@
 .personal-project-score {
   font-size: 18px;
   font-weight: 600;
-  color: #54769f;
+  color: var(--accent);
 }
 .personal-project-score small {
   font-size: 11px;
@@ -412,24 +374,24 @@
   align-items: center;
   justify-content: space-between;
   padding: 13px 0;
-  border-top: 1px solid #eff2f6;
+  border-top: 1px solid var(--line);
 }
 .personal-overview dt {
   font-size: 12px;
   display: flex;
   align-items: center;
   gap: 9px;
-  color: #7a899d;
+  color: var(--muted);
 }
 .personal-overview dd {
   font-size: 20px;
   font-weight: 600;
-  color: #40536f;
+  color: var(--ink);
   margin: 0;
 }
 .personal-overview dd span {
-  font-size: 11px;
-  color: #9aa6b7;
+  font-size: 12px;
+  color: var(--muted);
   font-weight: 400;
   margin-left: 5px;
 }
@@ -697,7 +659,7 @@
   min-height: 36px;
   overflow-x: auto;
   flex-shrink: 0;
-  background: #f7f9fc;
+  background: var(--surface);
   border-bottom: 1px solid #e7ecf3;
 }
 .editor-file-tab {
@@ -706,7 +668,7 @@
   flex: none;
   border-right: 1px solid #e7ecf3;
   border-top: 2px solid transparent;
-  background: #f7f9fc;
+  background: var(--surface);
   padding-right: 4px;
   gap: 3px;
 }
@@ -775,7 +737,7 @@
   pointer-events: none;
 }
 .all-problems .table-title:hover {
-  color: #2454c6;
+  color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -802,51 +764,17 @@
   .personal-home {
     gap: 16px;
   }
-  .personal-identity {
-    display: grid;
-    grid-template-columns: 76px minmax(0, 1fr);
-    padding: 0 18px;
-    gap: 10px 12px;
-  }
-  .personal-identity > .personal-avatar {
-    width: 76px !important;
-    height: 76px !important;
-    font-size: 28px !important;
-  }
-  .personal-name {
-    padding-top: 29px;
-  }
-  .personal-name h1 {
-    font-size: 22px;
-  }
-  .personal-name > div {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .personal-name > span {
-    font-size: 11px;
-  }
-  .personal-edit {
-    grid-column: 2;
-    justify-self: start;
-    margin-left: 0;
-    padding: 8px 10px;
-    font-size: 12px;
-    gap: 5px;
-  }
-  .personal-details {
-    padding: 18px;
-  }
-  .personal-meta {
-    gap: 12px;
-  }
-  .personal-cover {
-    height: 90px;
-  }
-  .personal-cover .line-field {
-    height: 90px;
-    right: 12px;
-  }
+  .personal-header { padding: 22px 18px; min-height: 165px; }
+  .personal-identity { gap: 12px; }
+  .personal-name h1 { font-size: 20px; }
+  .personal-name span { font-size: 12px; }
+  .practice-art { opacity: .23; width: 52%; }
+  .personal-edit { margin-left: auto; }
+  .practice-actions { gap: 15px; font-size: 13px; }
+  .practice-actions .practice-start { padding: 10px 16px; }
+  .personal-bottom-grid .panel-heading { padding: 18px 16px 12px; }
+  .personal-project-list { padding: 0 16px 6px; }
+  .personal-project-list > a { gap: 10px; padding: 14px 0; }
   .personal-bottom-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -926,12 +854,6 @@
   }
   .project-editor-main .results-panel {
     height: 210px;
-  }
-  .personal-meta > span {
-    font-size: 12px;
-  }
-  .personal-name .tag {
-    font-size: 10px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

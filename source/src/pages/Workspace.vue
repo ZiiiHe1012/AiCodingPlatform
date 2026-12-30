@@ -125,9 +125,29 @@ function finishReply(text: string, status: "done" | "failed" | "cancelled") {
   });
 }
 const sendShortcut = navigator.platform.includes("Mac") ? "⌘ + Enter" : "Ctrl + Enter";
+const panes = [
+  { id: "statement", label: "题目", icon: "book" },
+  { id: "editor", label: "编辑器", icon: "code" },
+  { id: "assistant", label: "AI 助手", icon: "sparkles" },
+] as const;
+const activePane = ref<(typeof panes)[number]["id"]>("editor");
+const resultsOpen = ref(true);
+
+function revealResults(tab: string) {
+  adjustExplorer();
+  activePane.value = "editor";
+  resultsOpen.value = true;
+  bottomTab.value = tab;
+}
+
+const narrowWorkspace = matchMedia("(max-width: 760px)");
 const explorerOpen = ref(window.innerWidth >= 1180);
+function adjustExplorer() {
+  if (narrowWorkspace.matches) explorerOpen.value = false;
+}
 const openedFiles = ref([file.value]);
 watch(file, (path) => {
+  adjustExplorer();
   if (!openedFiles.value.includes(path)) openedFiles.value.push(path);
 });
 function closeFile(path: string) {
@@ -341,7 +361,7 @@ async function restore() {
   } catch { return; }
 }
 async function refreshHistory() {
-  bottomTab.value = "草稿历史";
+  revealResults("草稿历史");
   if (!platform?.live) return;
   try { historyRows.value = await platform.versions(key); }
   catch (e) { ElMessage.error((e as Error).message); }
@@ -384,7 +404,7 @@ async function restart() {
     const result = await platform.restartDraft(key, p.version, versions, all);
     loadDraft({ files: p.files, activeFile: p.entryFile, explanation: "", aiHistory: [],
       version: result.versions[p.id], updatedAt: "" }, "已恢复初始项目");
-    bottomTab.value = "项目检查";
+    revealResults("项目检查");
     restartDialog.value = false;
     ElMessage.success("已从头开始，原作答可在草稿历史中恢复");
     if (all && p.id !== paper.problemIds[0])
@@ -419,7 +439,7 @@ async function stopJob(task: JobProgress | null) {
 async function run(command = "", inSandbox = false, signal?: AbortSignal) {
   if (!problem.value || frozen.value || running.value) return;
   running.value = true;
-  if (!inSandbox) bottomTab.value = "项目检查";
+  if (!inSandbox) revealResults("项目检查");
   runTask.value = null;
   let cancelled = false;
   const cancel = () => {
@@ -475,7 +495,7 @@ async function submit() {
       ElMessage.success("项目已提交，完成全部题目后请交卷");
     } else router.push("/reports/" + s.id);
   } catch (e) {
-    if (problem.value.requiresHumanReview && (e as Error).message.includes("验证说明")) bottomTab.value = "验证说明";
+    if (problem.value.requiresHumanReview && (e as Error).message.includes("验证说明")) revealResults("验证说明");
     ElMessage.error((e as Error).message);
   } finally {
     busy.value = false;
@@ -555,7 +575,7 @@ async function handIn(auto = false) {
         const summary = await platform.answerSummary(paper.id);
         const missing = summary.items.filter(item => item.missing.length);
         if (missing.length) {
-          bottomTab.value = "验证说明";
+          revealResults("验证说明");
           await ElMessageBox.alert(missing.map(item => item.title + " · " + item.missing.join("、")).join("\n"),
             "请补全验证说明", { confirmButtonText: "继续作答" }).catch(() => {});
           return;
@@ -644,6 +664,7 @@ function leave(e: BeforeUnloadEvent) {
 }
 onMounted(() => {
   acquire();
+  narrowWorkspace.addEventListener("change", adjustExplorer);
   window.addEventListener("pagehide", releasePracticeLock);
   periodicSave = setInterval(() => { if (revision !== synced && !offline.value) void save(); }, 15000);
   heartbeat = setInterval(acquire, 3000);
@@ -673,6 +694,7 @@ onBeforeUnmount(() => {
   clearInterval(tick);
   clearInterval(heartbeat);
   clearTimeout(saveTimer);
+  narrowWorkspace.removeEventListener("change", adjustExplorer);
   window.removeEventListener("pagehide", releasePracticeLock);
   releasePracticeLock();
   window.removeEventListener("online", online);
@@ -694,7 +716,7 @@ onBeforeUnmount(() => {
           @click="returnToCourse"
         >
           <Icon name="back" /></button
-        ><b>{{ problem.title }}</b
+        ><b :title="problem.title">{{ problem.title }}</b
         ><span class="tag blue">{{ exam ? "考试模式" : "自由练习" }}</span
         ><el-select
           v-if="exam"
@@ -757,7 +779,13 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <ResizableWorkspace
+    <div class="pane-switcher" role="group" aria-label="工作台视图">
+      <button v-for="pane in panes" :key="pane.id" :aria-pressed="activePane === pane.id"
+        @click="activePane = pane.id">
+        <Icon :name="pane.icon" :size="16" />{{ pane.label }}
+      </button>
+    </div>
+    <ResizableWorkspace :data-pane="activePane"
       ><template #statement>
         <section class="work-statement">
           <div class="work-tabs">
@@ -920,15 +948,20 @@ onBeforeUnmount(() => {
                   </button></span
                 >
               </div>
-              <div class="results-panel">
+              <div class="results-panel" :class="{ collapsed: !resultsOpen }">
                 <div class="work-tabs">
                   <button
                     v-for="t in platform?.live ? ['项目检查', '验证说明', '草稿历史'] : ['项目检查', '验证说明']"
                     :key="t"
-                    :class="{ active: bottomTab === t }"
-                    @click="t === '草稿历史' ? refreshHistory() : bottomTab = t"
+                    :class="{ active: resultsOpen && bottomTab === t }"
+                    :aria-pressed="resultsOpen && bottomTab === t"
+                    @click="t === '草稿历史' ? refreshHistory() : revealResults(t)"
                   >
                     {{ t }}
+                  </button>
+                  <button class="results-toggle" :aria-expanded="resultsOpen"
+                    :aria-label="resultsOpen ? '收起结果面板' : '展开结果面板'" @click="resultsOpen = !resultsOpen">
+                    <Icon name="down" :size="16" />
                   </button>
                 </div>
                 <div v-if="bottomTab === '项目检查'" class="run-output">
@@ -1003,7 +1036,7 @@ onBeforeUnmount(() => {
                 ]"
                 :key="q"
                 class="suggestion-prompt"
-                :disabled="frozen"
+                :disabled="frozen || !aiAllowed || aiBusy"
                 @click="
                   message = q;
                   ask(true);
@@ -1115,6 +1148,58 @@ onBeforeUnmount(() => {
   </template>
 </template>
 <style scoped>
+.pane-switcher { display: none; }
+.results-panel.collapsed { height: auto; }
+.results-panel.collapsed > :not(.work-tabs) { display: none; }
+.work-tabs .results-toggle { margin-left: auto; padding: 0 6px; }
+.results-toggle[aria-expanded="false"] svg { transform: rotate(180deg); }
+.work-toolbar > div:first-child { flex: 1; flex-wrap: nowrap; }
+.work-toolbar > div:first-child b { min-width: 0; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.work-toolbar .el-select, .work-toolbar .tag { flex: none; }
+.editor-status .text-link { color: var(--accent); font-size: 12px; }
+@media (max-width: 760px) {
+  .work-toolbar { padding: 8px 12px; gap: 6px; }
+  .work-toolbar > div:first-child { flex: 1 1 100%; }
+  .work-toolbar > div:last-child { gap: 6px; }
+  .work-toolbar .el-button { height: 34px; padding-inline: 9px; }
+  .work-toolbar .countdown { font-variant-numeric: tabular-nums; }
+  .pane-switcher {
+    flex: none;
+    display: flex;
+    padding: 5px 10px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+  }
+  .pane-switcher button {
+    flex: 1;
+    padding: 9px 0;
+    font-size: 13px;
+    border: 0;
+    border-radius: 8px;
+    color: var(--muted);
+    background: transparent;
+  }
+  .pane-switcher [aria-pressed="true"] { background: var(--tint); color: var(--accent); font-weight: 600; }
+  .workbench-grid:not([data-pane="statement"]) > .work-statement,
+  .workbench-grid:not([data-pane="editor"]) > .work-code,
+  .workbench-grid:not([data-pane="assistant"]) > .work-ai { display: none; }
+  .work-statement, .work-code, .work-ai { flex: 1; min-height: 0; height: auto; max-height: none; }
+  .work-code { overflow-y: auto; }
+  .project-editor-layout { min-height: 320px; overflow-y: auto; }
+  .project-editor-main { overflow-y: auto; }
+  .project-editor-main .results-panel:not(.collapsed) { height: clamp(152px, 26dvh, 220px); }
+  .work-tabs { gap: 14px; overflow-x: auto; padding: 0 12px; }
+  .work-toolbar :deep(.el-select__selected-item) { font-size: 12px; }
+  .work-tabs > button { flex: none; }
+  .work-notice, .resume-strip { overflow-y: auto; max-height: 25dvh; }
+}
+@media (max-width: 480px) {
+  .work-toolbar .tag { display: none; }
+  .work-toolbar .el-button { padding: 0 7px; font-size: 12px; }
+  .work-toolbar .el-button :deep(svg) { display: none; }
+  .work-toolbar > div:last-child { gap: 4px; }
+}
+
 .suggestion-diff { margin-bottom: 14px; overflow-wrap: anywhere; }
 .diff-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 8px; margin-top: 6px; }
 .diff-pair > div { min-width: 0; padding: 10px; border-radius: 6px; background: #fff1f0; color: #892623; }

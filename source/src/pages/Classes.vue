@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, computed } from "vue";
+import { ref, computed, watch } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
+import { formatFullTime } from "../domain";
 import { backend } from "../services/contracts";
 import { state } from "../store";
 import Icon from "../components/Icon.vue";
@@ -15,7 +16,7 @@ const router = useRouter(),
   importDialog = ref(false),
   csv = ref(""),
   importErrors = ref<string[]>([]);
-const navigator = window.navigator;
+watch(selectedId, () => { memberSearch.value = ""; });
 const teacher = computed(() => state.role !== "student"),
   selected = computed(() =>
     state.classes.find((c) => c.id === selectedId.value),
@@ -23,7 +24,7 @@ const teacher = computed(() => state.role !== "student"),
   members = computed(
     () =>
       selected.value?.members.filter((m) =>
-        `${m.id}${m.name}`.includes(memberSearch.value),
+        `${m.id} ${m.name}`.toLowerCase().includes(memberSearch.value.trim().toLowerCase()),
       ) || [],
   );
 function showError(error: unknown) {
@@ -95,6 +96,14 @@ async function archiveClass() {
     await refreshClasses();
   } catch (error) { showError(error); }
 }
+async function copyCode(code: string) {
+  try {
+    await navigator.clipboard.writeText(code);
+    ElMessage.success("邀请码已复制");
+  } catch {
+    ElMessage.warning("请选中邀请码手动复制");
+  }
+}
 </script>
 <template>
   <div class="page-heading">
@@ -113,6 +122,7 @@ async function archiveClass() {
       :key="c.id"
       class="panel class-card"
       :class="{ active: c.id === selectedId }"
+      :aria-pressed="c.id === selectedId"
       @click="selectedId = c.id"
     >
       <div class="class-cover">
@@ -172,11 +182,7 @@ async function archiveClass() {
       ><b>{{ selected.code }}</b
       ><button
         class="text-link"
-        @click="
-          navigator.clipboard
-            .writeText(selected.code)
-            .then(() => ElMessage.success('邀请码已复制'))
-        "
+        @click="copyCode(selected.code)"
       >
         <Icon name="copy" :size="14" />复制</button
       ><button
@@ -198,7 +204,7 @@ async function archiveClass() {
         ><template #prefix><Icon name="search" :size="15" /></template
       ></el-input>
     </div>
-    <div v-if="teacher" class="table-scroll">
+    <div v-if="teacher" class="table-scroll compact-rows member-rows">
       <table>
         <thead>
           <tr>
@@ -217,8 +223,8 @@ async function archiveClass() {
                 >{{ m.name }}</span
               >
             </td>
-            <td class="mono">{{ m.id }}</td>
-            <td>{{ m.joined }}</td>
+            <td class="mono" data-label="用户编号">{{ m.id }}</td>
+            <td data-label="加入时间"><time :datetime="m.joined">{{ formatFullTime(m.joined) }}</time></td>
             <td>
               <span class="status-label positive"
                 ><Icon name="success" :size="14" />正常</span
@@ -232,7 +238,7 @@ async function archiveClass() {
           </tr>
         </tbody>
       </table>
-      <el-empty v-if="!members.length" description="暂无成员" />
+      <el-empty v-if="!members.length" :description="memberSearch ? '没有匹配的成员' : '暂无成员'" />
     </div>
     <div v-else class="form-panel">
       <p>任课教师：{{ selected.teacher }}</p>

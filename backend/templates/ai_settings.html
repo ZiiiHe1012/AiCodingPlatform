@@ -7,52 +7,52 @@
   <title>AI 服务设置 · CodeLab</title>
   <style>
     * { box-sizing: border-box }
-    :root { color-scheme: light; font: 14px/1.6 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; color: #1e293b; background: #f5f7fb }
+    :root { color-scheme: light; font: 14px/1.6 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; color: #192522; background: #f6f8f7 }
     body { margin: 0 }
     [hidden] { display: none !important }
-    header { background: #fff; border-bottom: 1px solid #dde4ee }
+    header { background: #fff; border-bottom: 1px solid #dfe6e3 }
     header div { max-width: 930px; display: flex; align-items: center; justify-content: space-between; margin: auto; padding: 17px 24px }
     header strong { display: inline-flex; gap: 9px; align-items: center; color: #141716; font-size: 21px; letter-spacing: -.04em }
-    a { color: #234cb6; text-decoration: none }
+    a { color: #116e5e; text-decoration: none }
     a:hover { text-decoration: underline }
     main { max-width: 930px; padding: 26px clamp(16px,3vw,24px) 48px; margin: auto }
     h1 { margin: 0; font-size: clamp(24px,3vw,28px); letter-spacing: -.035em }
     main > h1 { margin-bottom: 20px }
-    .panel { background: white; border: 1px solid #dce3ef; border-radius: 12px; padding: clamp(16px,3vw,24px) }
+    .panel { background: white; border: 1px solid #dfe6e3; border-radius: 12px; padding: clamp(16px,3vw,24px) }
     .panel + .panel { margin-top: 18px }
     #astra h2 { display:flex; align-items:center; gap:10px; margin-bottom:6px }
-    #astraState { color:#53657c; background:#f1f5f9; border-radius:12px; padding:2px 10px; font-weight:500; font-size:13px; line-height:1.5 }
+    #astraState { color:#4d625b; background:#f1f5f9; border-radius:12px; padding:2px 10px; font-weight:500; font-size:13px; line-height:1.5 }
     #astraState.enabled { background:#ecfdf5; color:#047857 }
-    #astra .scope { color:#53657c; margin:0 0 16px }
+    #astra .scope { color:#4d625b; margin:0 0 16px }
     #disableAstra { color:#a32836; background:white; border-color:#e5d1d3; margin-left:8px }
     h2 { margin: 0 0 18px; font-size: 19px }
     fieldset { border: 0; padding: 0; margin: 0 0 16px }
     legend { padding: 0; font-weight: 600 }
     .option { display: inline-flex; gap: 6px; align-items: center; margin: 6px 16px 0 0 }
     .option input { margin: 0 }
-    input { accent-color: #2454c6 }
+    input { accent-color: #116e5e }
     #strengthSettings fieldset { display: grid; gap: 12px; grid-template-columns: repeat(3,minmax(0,1fr)) }
-    .strength-option { display: flex; align-items: center; gap: 8px; padding: 16px 12px; cursor: pointer; border: 1px solid #dce3ef; border-radius: 10px }
-    .strength-option:has(:checked) { border-color: #2454c6; background: #f2f6ff; color: #1e40af }
+    .strength-option { display: flex; align-items: center; gap: 8px; padding: 16px 12px; cursor: pointer; border: 1px solid #dfe6e3; border-radius: 10px }
+    .strength-option:has(:checked) { border-color: #116e5e; background: #e5f3ee; color: #135646 }
     .strength-option input { margin: 0 }
     .strength-option span { display: grid; gap: 3px }
-    .strength-option em { color: #53657c; font-size: 13px; font-style: normal }
+    .strength-option em { color: #4d625b; font-size: 13px; font-style: normal }
     .option, .check { cursor: pointer }
     #workflow fieldset, #workflow .field { display: inline-block; margin: 0 12px 12px 0; vertical-align: bottom }
     #workflow button { display: block }
-    #modelState { font-size: 14px; color: #53657c; font-weight: 500; margin-left: 12px; overflow-wrap: anywhere }
+    #modelState { font-size: 14px; color: #4d625b; font-weight: 500; margin-left: 12px; overflow-wrap: anywhere }
     @media(max-width:740px) {
       #strengthSettings fieldset { grid-template-columns: 1fr; gap: 8px }
       .strength-option { padding: 10px 12px }
       .strength-option span { display:flex; align-items:baseline; flex-wrap:wrap; gap:8px }
     }
     .field { display: block; font-weight: 600; margin-bottom: 18px }
-    .field input { display: block; width: 100%; max-width: 100%; margin-top: 6px; padding: 10px 12px; font: inherit; color: inherit; background: #fff; border: 1px solid #bdc8d9; border-radius: 6px }
+    .field input { display: block; width: 100%; max-width: 100%; margin-top: 6px; padding: 10px 12px; font: inherit; color: inherit; background: #fff; border: 1px solid #c7d5cd; border-radius: 6px }
     #stepField input, #dailyLimitField input { width: 14rem }
     input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid #93b5ff; outline-offset: 2px }
-    small { display: block; color: #57667a; font-weight: 400; margin: 6px 0 0 }
+    small { display: block; color: #566863; font-weight: 400; margin: 6px 0 0 }
     .check { display: flex; align-items: center; gap: 8px; margin: -4px 0 22px; font-size: 14px }
-    button { cursor: pointer; font: inherit; font-weight: 600; border-radius: 6px; padding: 8px 19px; border: 1px solid #244eb8; color: #fff; background: #244eb8 }
+    button { cursor: pointer; font: inherit; font-weight: 600; border-radius: 6px; padding: 8px 19px; border: 1px solid #116e5e; color: #fff; background: #116e5e }
     button:disabled { opacity: .6; cursor: wait }
     [role=status] { margin: 12px 0 0; font-size: 14px; white-space: pre-wrap }
     [role=status]:empty { margin: 0 }

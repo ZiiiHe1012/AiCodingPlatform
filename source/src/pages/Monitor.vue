@@ -79,7 +79,7 @@ onBeforeUnmount(() => clearInterval(interval));
       <div class="stat-top"><span>{{ c.name }}</span><Icon :name="c.icon"/></div><div class="stat-number">{{ c.value ?? "—" }}</div>
     </div>
   </div>
-  <section v-if="snapshot" class="panel">
+  <section v-if="snapshot" class="panel capacity-panel">
     <div class="panel-heading"><div><h2>平台并发容量</h2>
       <p>执行中 {{ snapshot.capacity.code.in_use }} / {{ snapshot.capacity.code.limit }} · 模型调用中 {{ snapshot.capacity.model.in_use }} / {{ snapshot.capacity.model.limit }}</p>
     </div></div>
@@ -92,11 +92,11 @@ onBeforeUnmount(() => clearInterval(interval));
         <el-radio-button v-for="(label, kind) in labels" :key="kind" :value="kind">{{ label }}</el-radio-button>
       </el-radio-group>
     </div>
-    <div class="table-scroll"><table>
+    <div class="table-scroll compact-rows"><table>
       <thead><tr><th>任务编号</th><th>类型</th><th>学生 / 题目</th><th>最近变更</th><th>状态</th><th>原因</th><th>操作</th></tr></thead>
       <tbody><tr v-for="t in filtered" :key="t.id">
-        <td class="mono">{{ t.id }}</td><td>{{ labels[t.kind] }}</td><td>{{ t.user_id }} / {{ t.problem_id }}</td>
-        <td>{{ formatTime(t.updated_at) }}</td><td>{{ t.status }}<small v-if="t.state === 'running' && t.stage" class="table-sub">{{ t.stage === 'AI_SCORING' ? '模型调用' : '执行测试' }}</small></td><td>{{ t.reason || '—' }}</td>
+        <td class="mono">{{ t.id }}</td><td data-label="类型">{{ labels[t.kind] }}</td><td data-label="学生 / 题目">{{ t.user_id }} / {{ t.problem_id }}</td>
+        <td data-label="最近变更">{{ formatTime(t.updated_at) }}</td><td class="row-status">{{ t.status }}<small v-if="t.state === 'running' && t.stage" class="table-sub">{{ t.stage === 'AI_SCORING' ? '模型调用' : '执行测试' }}</small></td><td data-label="原因">{{ t.reason || '—' }}</td>
         <td><button class="text-link" @click="detail(t)">过程记录</button>
           <button v-if="t.kind === 'grade' && (t.state === 'failed' || (t.state === 'review' && t.retries < 2))" class="text-link" @click="handle(t)">{{ t.retries >= 2 ? '转人工' : '重评' }}</button>
           <router-link v-if="t.submission_id" :to="'/reports/' + t.submission_id">成绩报告</router-link></td>
@@ -112,3 +112,10 @@ onBeforeUnmount(() => clearInterval(interval));
     </template>
   </el-dialog>
 </template>
+
+<style scoped>
+.capacity-panel { margin-bottom: 18px; }
+@media (max-width: 760px) {
+  .el-radio-group { max-width: 100%; overflow-x: auto; flex-wrap: nowrap; padding: 2px; }
+}
+</style>

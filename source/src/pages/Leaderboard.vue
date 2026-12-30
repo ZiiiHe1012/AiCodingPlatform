@@ -115,7 +115,7 @@ watch(examId, () => { board.value = null; mine.value = false; void refresh(); },
           }}</el-button
         >
       </div>
-      <table>
+      <div class="table-scroll compact-rows"><table>
         <thead>
           <tr>
             <th>名次</th>
@@ -136,7 +136,7 @@ watch(examId, () => { board.value = null; mine.value = false; void refresh(); },
                 String(r.rank).padStart(2, "0")
               }}</span>
             </td>
-            <td>
+            <td class="row-status">
               <span class="person-cell"
                 ><span class="avatar small">{{ nameOf(r)[0] }}</span
                 >{{ nameOf(r) }}<span v-if="r.mine" class="tag blue"
@@ -144,16 +144,16 @@ watch(examId, () => { board.value = null; mine.value = false; void refresh(); },
                 ></span
               >
             </td>
-            <td class="score-text">{{ r.score.toFixed(2) }}</td>
-            <td>{{ r.functional_score.toFixed(2) }}</td>
-            <td>
+            <td data-label="总分" class="score-text">{{ r.score.toFixed(2) }}</td>
+            <td data-label="需求达成">{{ r.functional_score.toFixed(2) }}</td>
+            <td data-label="状态">
               <span class="status-label positive"
                 ><Icon name="success" :size="14" />有效最终成绩</span
               >
             </td>
           </tr>
         </tbody>
-      </table>
+      </table></div>
       <el-empty v-if="!shown.length" :description="mine ? '你尚无上榜成绩' : '暂无已发布的有效成绩'" /><div class="table-footer">
         按总分、需求达成降序排序；完全同分并列，例如
         1、2、2、4。排队或模型响应时间不作为惩罚。

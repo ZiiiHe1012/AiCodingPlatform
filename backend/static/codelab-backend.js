@@ -109,7 +109,7 @@ export function connectBackend(api, state, transport, executeBrowserTask, loadPa
     const eid = workspace ? to.query.exam : (to.name !== 'exam-builder' && to.params.id && to.path.startsWith('/exams/') ? to.params.id : null);
     if (activeExam && (!workspace || activeExam!==eid)) endSession();
     if (eid) {
-      const paper = await request('/exams/'+encodeURIComponent(eid));
+      const paper = await request('/exams/'+encodeURIComponent(eid)+(workspace ? '' : '?view=overview'));
       syncClock(paper.serverTime);
       upsert(state.exams,paper);
     }

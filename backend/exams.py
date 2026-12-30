@@ -124,7 +124,7 @@ def problem_weights(config):
     return weights_by_id
 
 
-def exam_data(row, include_files=True):
+def exam_data(row, include_files=True, *, overview=False):
     data = editable_config(row)
     data["aiStrength"] = "low" if data.get("aiMode") == "仅分析建议" else data.get("aiStrength", "high")
     by_id = problem_weights(data)
@@ -143,12 +143,16 @@ def exam_data(row, include_files=True):
     receipt = db().execute("SELECT id FROM sheets WHERE exam_id=? AND user_id=?", (row["id"], uid())).fetchone()
     if receipt:
         data["receipt"] = receipt[0]
-        if include_files and disclose_selection:
+        if include_files and not overview and disclose_selection:
             data["finalDrafts"] = sheet_data(row["id"], uid())["drafts"]
     if include_files and open_paper:
-        data["snapshots"] = json.loads(row["snapshots"])
+        snapshots = json.loads(row["snapshots"])
+        if overview:
+            data["questionTitles"] = {p["id"]: p["title"] for p in snapshots}
+        else:
+            data["snapshots"] = snapshots
         if data["participating"] and not receipt and data["status"] == "进行中":
-            data["resumeProblemId"] = last_progress(row["id"], data["snapshots"])
+            data["resumeProblemId"] = last_progress(row["id"], snapshots)
     return data
 
 
@@ -264,7 +268,7 @@ def exam_detail(eid):
     if request.method == "GET":
         row = accessible(eid)
         close_if_due(row)
-        return ok(exam_data(row))
+        return ok(exam_data(row, overview=request.args.get("view") == "overview"))
     lock()
     row = manage(eid)
     if row["state"] != "draft":

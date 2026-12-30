@@ -37,6 +37,27 @@ class BrowserTestCase(ApiTestCase):
 
 
 class StudentBrowserTests(BrowserTestCase):
+    def test_search_shortcut_and_mobile_navigation(self):
+        self.login()
+        page = self.page
+        expect(page.get_by_role("link", name=self.username)).to_be_visible()
+        page.keyboard.press("ControlOrMeta+k")
+        search = page.get_by_label("全局搜索题目")
+        expect(search).to_be_focused()
+        search.fill("E1002")
+        search.press("Enter")
+        expect(page.locator(".problem-list tbody tr")).to_have_count(1)
+        page.set_viewport_size({"width": 390, "height": 844})
+        toggle = page.get_by_role("button", name="展开左侧导航")
+        toggle.click()
+        expect(page.get_by_role("button", name="关闭导航")).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(toggle).to_be_focused()
+        page.get_by_role("button", name="筛选", exact=True).click()
+        expect(page.locator("#catalog-filters")).to_be_visible()
+        page.get_by_role("button", name="重置筛选").click()
+        expect(page.locator(".problem-list tbody tr").nth(1)).to_be_visible()
+
     def test_brand_and_lazy_profile_controls(self):
         self.page.goto(self.origin + "/login")
         mark = self.page.locator(".account-wordmark img")

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
+import { formatFullTime } from "../domain";
 import { request } from "../services/api";
 import { showError } from "../services/management";
 import type { ApiKey } from "../types";
@@ -71,7 +72,7 @@ const sample = `curl "${location.origin}/api/v1/problems?view=summary&page_size=
     <div class="panel-heading">
       <h2>我的 API 凭证</h2>
     </div>
-    <div class="table-scroll">
+    <div class="table-scroll compact-rows">
       <table>
         <thead>
           <tr>
@@ -88,12 +89,12 @@ const sample = `curl "${location.origin}/api/v1/problems?view=summary&page_size=
             <td>
               <b>{{ k.name }}</b>
             </td>
-            <td class="mono">{{ k.prefix }}</td>
-            <td>
+            <td class="mono" data-label="凭证摘要">{{ k.prefix }}</td>
+            <td data-label="授权范围">
               <span class="tiny">{{ k.scopes.join(" / ") }}</span>
             </td>
-            <td>{{ k.expires }}</td>
-            <td>
+            <td data-label="有效期">{{ formatFullTime(k.expires) }}</td>
+            <td class="row-status">
               <span
                 class="tag"
                 :class="k.revoked || expired(k.expires) ? 'gray' : 'green'"

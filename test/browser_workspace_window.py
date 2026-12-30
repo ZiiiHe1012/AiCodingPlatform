@@ -46,6 +46,31 @@ class WorkspaceWindowTests(BrowserTestCase):
         page.get_by_role("button", name="返回题库").click()
         expect(page.get_by_role("heading", name="探索题库")).to_be_visible()
 
+    def test_compact_workspace_keeps_unsaved_code_and_result_panel(self):
+        self.login()
+        page = self.page
+        expect(page.get_by_role("link", name=self.username)).to_be_visible()
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(self.origin + "/workspace/E1002")
+        editor = page.get_by_label("项目文件编辑器")
+        editor.locator(".view-lines").click()
+        page.keyboard.press("ControlOrMeta+a")
+        page.keyboard.insert_text("# edited on mobile")
+        page.get_by_role("button", name="题目", exact=True).click()
+        expect(page.get_by_role("button", name="验收标准")).to_be_visible()
+        expect(editor).to_be_hidden()
+        page.get_by_role("button", name="AI 助手", exact=True).click()
+        expect(page.locator(".chat-input")).to_be_visible()
+        page.get_by_role("button", name="编辑器", exact=True).click()
+        expect(editor.locator(".view-lines")).to_contain_text("edited on mobile")
+        page.get_by_role("button", name="收起结果面板").click()
+        expect(page.locator(".run-output")).to_be_hidden()
+        page.get_by_role("button", name="验证说明", exact=True).click()
+        expect(page.locator(".explanation-editor")).to_be_visible()
+        page.set_viewport_size({"width": 1366, "height": 850})
+        for pane in (".work-statement", ".work-code", ".work-ai"):
+            expect(page.locator(pane)).to_be_visible()
+
     def test_close_and_reenter_exam_keeps_the_draft_writable(self):
         room = self.request(self.teacher, "POST", "/classes", status=201, data={"name":"编辑器验收"})
         self.request(self.student_client, "POST", "/classes/join", data={"code":room["code"]})

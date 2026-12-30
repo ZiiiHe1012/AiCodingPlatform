@@ -63,13 +63,19 @@ export function validatePackagePath(path: string) {
     !/\.(exe|dll|sh|bat|cmd|ps1|msi)$/i.test(path)
   );
 }
+const shortTime = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", hour12: false,
+});
+const fullTime = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", hour12: false,
+});
+
 export function formatTime(value: string) {
-  return new Date(value).toLocaleString("zh-CN", {
-    timeZone: "Asia/Shanghai",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
+  return shortTime.format(new Date(value));
+}
+
+export function formatFullTime(value: string) {
+  return fullTime.format(new Date(value));
 }

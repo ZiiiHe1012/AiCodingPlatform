@@ -9,7 +9,6 @@ import {
 } from "../activity";
 import { weightedScore, formatTime } from "../domain";
 import Icon from "../components/Icon.vue";
-import LineField from "../components/LineField.vue";
 import ProfileAvatar from "../components/ProfileAvatar.vue";
 import TeachingHome from "../components/TeachingHome.vue";
 import ContributionGrid from "../components/ContributionGrid.vue";
@@ -71,6 +70,13 @@ const selectedEntries = computed(() =>
     .map((id) => state.problems.find((p) => p.id === id))
     .filter(Boolean),
 );
+const starters = computed(() => {
+  const byType = new Map<string, (typeof state.problems)[number]>();
+  for (const item of state.problems) {
+    if (!byType.has(item.type)) byType.set(item.type, item);
+  }
+  return [...byType.values()].slice(0, 4);
+});
 const recent = computed(() => {
   const entries = [...practice.value].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const used = new Set<string>();
@@ -99,61 +105,50 @@ function selectYear(value: number) {
 <template>
   <TeachingHome v-if="profile && profile.role !== 'student'" />
   <div v-else-if="profile" class="personal-home">
-    <section class="panel personal-header">
-      <div class="personal-cover"><LineField /></div>
+    <section class="personal-header">
+      <svg class="practice-art" viewBox="0 0 550 240" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+        <defs>
+          <linearGradient id="contours" x1="0" y1="0" x2="1" y2="0">
+            <stop stop-color="#338c76" stop-opacity="0" />
+            <stop offset=".45" stop-color="#338c76" stop-opacity=".66" />
+            <stop offset="1" stop-color="#16483f" />
+          </linearGradient>
+        </defs>
+        <path v-for="i in 44" :key="i" fill="none" stroke="url(#contours)" stroke-width="1.25"
+          :d="`M0 ${120+i*3} C130 ${-85+i*7} 205 ${362-i*6} 335 ${115+i*2} S480 ${22+i*6} 580 ${-40+i*4}`" />
+      </svg>
       <div class="personal-identity">
-        <ProfileAvatar
-          :name="profile.nickname"
-          :color="profile.avatar"
-          :size="92"
-        />
+        <ProfileAvatar :name="profile.nickname" :color="profile.avatar" :size="58" />
         <div class="personal-name">
-          <div>
-            <h1>{{ profile.nickname }}</h1>
-            <span class="tag blue">{{
-              { student: "学生", teacher: "教师", admin: "管理员" }[
-                profile.role
-              ]
-            }}</span>
-          </div>
-          <span>@{{ profile.username }}</span>
+          <h1>{{ profile.nickname }}</h1>
+          <span>@{{ profile.username }}<template v-if="profile.className"> · {{ profile.className }}</template></span>
         </div>
-        <RouterLink to="/settings" class="personal-edit"
-          ><Icon name="edit" :size="16" />编辑资料</RouterLink
-        >
+        <RouterLink to="/settings" class="personal-edit" aria-label="编辑资料" title="编辑资料">
+          <Icon name="edit" :size="16" />
+        </RouterLink>
       </div>
-      <div class="personal-details">
-        <p v-if="profile.bio">{{ profile.bio }}</p>
-        <div class="personal-meta">
-          <span v-if="profile.className"
-            ><Icon name="graduation" :size="16" />{{ profile.className }}</span
-          ><span
-            ><Icon name="calendar" :size="15" />{{
-              new Date(profile.joinedAt).toLocaleDateString("zh-CN", {
-                year: "numeric",
-                month: "long",
-              })
-            }}加入</span
-          >
-        </div>
-        <div v-if="profile.skills.length" class="personal-skills">
-          <span v-for="skill in profile.skills" :key="skill">{{ skill }}</span>
-        </div>
+      <p v-if="profile.bio">{{ profile.bio }}</p>
+      <div v-if="profile.skills.length" class="personal-skills">
+        <span v-for="skill in profile.skills" :key="skill">{{ skill }}</span>
+      </div>
+      <div class="practice-actions">
+        <a v-if="latestDraft" class="practice-start" :href="workspacePath(latestDraft.id)" target="_blank" rel="noopener"
+          @click="openWorkspaceWindow(latestDraft.id, undefined, $event)">
+          继续练习<Icon name="arrow" :size="16" />
+        </a>
+        <RouterLink v-else class="practice-start" to="/problems">开始练习<Icon name="arrow" :size="16" /></RouterLink>
+        <span v-if="latestDraft" class="draft-name" :title="latestDraft.title">{{ latestDraft.title }}</span>
+        <RouterLink v-else to="/classes"><Icon name="users" :size="16" />我的班级</RouterLink>
       </div>
     </section>
-    <section v-if="nextExam || latestDraft" class="panel resume-panel">
-      <RouterLink v-if="nextExam" :to="'/exams/' + nextExam.id">
+    <section v-if="nextExam" class="panel resume-panel">
+      <RouterLink :to="'/exams/' + nextExam.id">
         <Icon name="calendar" />
         <span><b>{{ nextExam.title }}</b>
           <small>{{ nextExam.status === "进行中" ? formatTime(nextExam.end) + " 截止" : formatTime(nextExam.start) + " 开考" }}</small>
         </span>
         {{ nextExam.status === "进行中" ? "参加考试" : "查看安排" }}<Icon name="arrow" :size="16" />
       </RouterLink>
-      <a v-if="latestDraft" :href="workspacePath(latestDraft.id)" target="_blank" rel="noopener"
-        @click="openWorkspaceWindow(latestDraft.id, undefined, $event)">
-        <Icon name="code" /><span><b>{{ latestDraft.title }}</b><small>最近保存于 {{ formatTime(latestDraft.draftAt!) }}</small></span>
-        继续练习<Icon name="diagonal" :size="16" />
-      </a>
     </section>
     <section v-if="practice.length" class="panel contribution-panel">
       <div class="panel-heading">
@@ -189,7 +184,7 @@ function selectYear(value: number) {
     <div class="personal-bottom-grid">
       <section class="panel personal-recent">
         <div class="panel-heading">
-          <h2>最近练习</h2>
+          <h2>{{ recent.length ? "最近练习" : "从这里开始" }}</h2>
           <RouterLink to="/problems" class="text-link"
             >探索题库<Icon name="arrow" :size="15"
           /></RouterLink>
@@ -220,13 +215,15 @@ function selectYear(value: number) {
             ><Icon name="right" :size="17"
           /></a>
         </div>
-        <div v-else class="personal-empty">
-          <Icon name="code" :size="27" />
-          <p>还没有练习记录</p>
-          <RouterLink to="/problems" class="text-link"
-            >选择第一个项目<Icon name="arrow" :size="15"
-          /></RouterLink>
+        <div v-else-if="starters.length" class="personal-project-list">
+          <a v-for="item in starters" :key="item.id" :href="workspacePath(item.id)"
+            target="_blank" rel="noopener" @click="openWorkspaceWindow(item.id, undefined, $event)">
+            <span class="personal-project-icon"><Icon name="code" :size="19" /></span>
+            <div><b>{{ item.title }}</b><span>{{ item.type }} · {{ item.stack }}</span></div>
+            <Icon name="diagonal" :size="16" />
+          </a>
         </div>
+        <div v-else class="personal-empty">暂无可练习的题目</div>
       </section>
       <section class="panel personal-overview">
         <div class="panel-heading"><h2>学习概览</h2></div>

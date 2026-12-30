@@ -86,6 +86,7 @@ export interface Exam {
   published: boolean;
   receipt?: string;
   snapshots?: Problem[];
+  questionTitles?: Record<string, string>;
   finalDrafts?: Record<string, Draft>;
   resumeProblemId?: string | null;
   participantIds?: string[];

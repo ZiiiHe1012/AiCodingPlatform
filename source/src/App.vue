@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, onBeforeUnmount } from "vue";
+import { computed, ref, onMounted, onBeforeUnmount, nextTick, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import Icon from "./components/Icon.vue";
@@ -12,18 +12,41 @@ const route = useRoute(),
   router = useRouter(),
   mobileNavOpen = ref(false),
   sidebarCollapsed = ref(localStorage.getItem("codelab-sidebar-collapsed") === "1"),
-  viewportWidth = ref(window.innerWidth),
+  mobile = window.matchMedia("(max-width: 760px)"),
+  drawerMode = ref(mobile.matches),
+  menuToggle = ref<HTMLButtonElement>(),
+  drawerClose = ref<HTMLButtonElement>(),
+  searchField = ref<HTMLInputElement>(),
   search = ref("");
-const drawerMode = computed(() => viewportWidth.value <= 760);
+
 const navigationVisible = computed(() => drawerMode.value ? mobileNavOpen.value : !sidebarCollapsed.value);
 function toggleNavigation() {
-  if (drawerMode.value) mobileNavOpen.value = !mobileNavOpen.value;
+  if (drawerMode.value) {
+    mobileNavOpen.value = !mobileNavOpen.value;
+    nextTick(() => (mobileNavOpen.value ? drawerClose : menuToggle).value?.focus());
+  }
   else {
     sidebarCollapsed.value = !sidebarCollapsed.value;
     localStorage.setItem("codelab-sidebar-collapsed", sidebarCollapsed.value ? "1" : "0");
   }
 }
-const updateViewport = () => { viewportWidth.value = window.innerWidth; };
+function updateViewport() {
+  drawerMode.value = mobile.matches;
+  mobileNavOpen.value = false;
+}
+watch(() => route.fullPath, () => { mobileNavOpen.value = false; });
+function shortcuts(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing) return;
+  if (event.key === "Escape" && mobileNavOpen.value) {
+    toggleNavigation();
+  } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" &&
+             searchField.value?.getClientRects().length && !(event.target as Element)?.closest?.('[role="dialog"]')) {
+    event.preventDefault();
+    searchField.value.focus();
+    searchField.value.select();
+  }
+}
+const shortcutLabel = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K";
 const homeTitle = computed(() => state.role === "student" ? "个人主页" : "教学工作台");
 const nav = computed(() => [
   {
@@ -72,18 +95,20 @@ function roleChange(event: Event) {
   ElMessage.success(`已切换为${roleName.value}`);
 }
 function globalSearch() {
-  router.push({ path: "/problems", query: { q: search.value } });
+  router.push({ path: "/problems", query: { q: search.value.trim() || undefined } });
   search.value = "";
 }
 const storageError = () =>
   ElMessage.error("浏览器存储空间不足，请下载草稿后清理空间");
 onMounted(() => {
   window.addEventListener("storage-error", storageError);
-  window.addEventListener("resize", updateViewport);
+  mobile.addEventListener("change", updateViewport);
+  window.addEventListener("keydown", shortcuts);
 });
 onBeforeUnmount(() => {
   window.removeEventListener("storage-error", storageError);
-  window.removeEventListener("resize", updateViewport);
+  mobile.removeEventListener("change", updateViewport);
+  window.removeEventListener("keydown", shortcuts);
 });
 </script>
 <template>
@@ -99,12 +124,13 @@ onBeforeUnmount(() => {
       'sidebar-collapsed': !drawerMode && sidebarCollapsed,
     }"
   >
-    <div v-if="drawerMode && mobileNavOpen" class="nav-backdrop" @click="mobileNavOpen = false" />
+    <div v-if="drawerMode && mobileNavOpen" class="nav-backdrop" @click="toggleNavigation" />
     <aside id="primary-navigation" class="sidebar" :inert="!navigationVisible" :aria-hidden="!navigationVisible">
+      <button v-if="drawerMode" ref="drawerClose" class="icon-btn drawer-close" aria-label="关闭导航" @click="toggleNavigation"><Icon name="close" /></button>
       <RouterLink to="/" class="brand" @click="mobileNavOpen = false"
         ><img class="brand-mark" src="/codelab.svg" width="36" height="36" alt="" />
         <span>CodeLab</span></RouterLink>
-      <nav>
+      <nav aria-label="主导航">
         <div v-for="group in nav.filter(g => g.items.length)" :key="group.label" class="nav-group">
           <span class="nav-label">{{ group.label }}</span
           ><RouterLink
@@ -115,8 +141,9 @@ onBeforeUnmount(() => {
             :class="{
               selected:
                 route.path === item.path ||
-                (item.path === '/reports' &&
-                  route.path.startsWith('/reports/')),
+                (item.path === '/reports' && route.path.startsWith('/reports/')) ||
+                (item.path === '/exams' && route.path.startsWith('/exams/') && route.path !== '/exams/new') ||
+                (item.path === '/banks' && route.path.startsWith('/problem-edit')),
             }"
             @click="mobileNavOpen = false"
             ><Icon :name="item.icon" /><span>{{ item.text }}</span
@@ -149,11 +176,11 @@ onBeforeUnmount(() => {
         /></RouterLink>
       </div>
     </aside>
-    <div class="main-shell">
+    <div class="main-shell" :inert="drawerMode && mobileNavOpen">
       <header class="topbar">
         <div class="breadcrumb">
           <button
-            class="icon-btn sidebar-toggle"
+            class="icon-btn sidebar-toggle" ref="menuToggle"
             :aria-label="navigationVisible ? '收起左侧导航' : '展开左侧导航'"
             :title="navigationVisible ? '收起左侧导航' : '展开左侧导航'"
             :aria-expanded="navigationVisible"
@@ -169,9 +196,13 @@ onBeforeUnmount(() => {
           <form class="global-search" @submit.prevent="globalSearch">
             <Icon name="search" :size="16" /><input
               v-model="search"
+              ref="searchField"
+              type="search"
+              aria-keyshortcuts="Control+k Meta+k"
+              @keydown.esc.prevent="search = ''; searchField?.blur()"
               aria-label="全局搜索题目"
               placeholder="搜索题目、关键词…"
-            /><kbd>↵</kbd>
+            /><kbd>{{ shortcutLabel }}</kbd>
           </form>
           <select v-if="isMock && state.profile?.demo" :value="state.role"
             class="role-select" aria-label="演示角色" @change="roleChange">
@@ -201,6 +232,6 @@ onBeforeUnmount(() => {
 .answer-window .work-toolbar > div { min-width:0; flex-wrap:wrap }
 .answer-window .work-toolbar .el-select { display:inline-block }
 @media (max-width:760px) {
-  .answer-window { height:auto; min-height:100dvh }
+  .answer-window { min-height: 460px; }
 }
 </style>

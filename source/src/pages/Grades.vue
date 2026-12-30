@@ -18,12 +18,28 @@ const examId = ref(exams.value.find(e => e.id === route.query.exam)?.id || exams
 const exam = computed(() => exams.value.find(e => e.id === examId.value));
 const filter = ref("全部状态");
 const allRows = ref<GradeRow[]>([]);
-const shown = computed(() => allRows.value.filter(r => filter.value === "全部状态" || r.status === filter.value));
-const average = computed(() => {
-  const graded = allRows.value.filter(r => r.status === "已评分" && r.score != null);
-  return graded.length ? (graded.reduce((sum, r) => sum + r.score!, 0) / graded.length).toFixed(2) : "—";
+const search = ref("");
+const shown = computed(() => {
+  const query = search.value.trim().toLowerCase();
+  return allRows.value.filter(row =>
+    (filter.value === "全部状态" || row.status === filter.value) &&
+    (!query || row.nickname.toLowerCase().includes(query) || row.user_id.toLowerCase().includes(query)),
+  );
 });
-const unresolved = computed(() => allRows.value.some(row => ["待评分", "待复核"].includes(row.status)));
+const stats = computed(() => {
+  let submitted = 0, pending = 0, review = 0, graded = 0, total = 0;
+  for (const row of allRows.value) {
+    if (row.status !== "未交卷") submitted++;
+    if (row.status === "待评分") pending++;
+    if (row.status === "待复核") review++;
+    if (row.status === "已评分" && row.score != null) {
+      total += row.score;
+      graded++;
+    }
+  }
+  return { submitted, pending, review, average: graded ? (total / graded).toFixed(2) : "—" };
+});
+const unresolved = computed(() => stats.value.pending > 0 || stats.value.review > 0);
 const dialog = ref(false);
 const selected = ref<GradeRow>();
 const selectedId = ref("");
@@ -67,6 +83,7 @@ async function refresh() {
 watch(examId, () => {
   dialog.value = ended.value = false;
   filter.value = "全部状态";
+  search.value = "";
   allRows.value = [];
   void refresh();
 }, { immediate: true });
@@ -77,7 +94,7 @@ function update() {
 onMounted(() => {
   window.addEventListener("focus", update);
   timer = setInterval(() => {
-    if (!ended.value || allRows.value.some(row => row.status === "待评分")) update();
+    if (!ended.value || stats.value.pending > 0) update();
   }, 15000);
 });
 onBeforeUnmount(() => {
@@ -186,7 +203,7 @@ async function exportCSV() {
   <template v-else>
   <section class="panel filter-panel">
     <div class="filter-row">
-      <el-select v-model="examId" style="width: 350px"
+      <el-select v-model="examId" aria-label="选择考试" style="width: 350px"
         ><el-option
           v-for="e in exams"
           :key="e.id"
@@ -200,18 +217,18 @@ async function exportCSV() {
   <div class="stats-grid">
     <div
       v-for="s in [
-        { title: '已交卷', value: allRows.filter(r => r.status !== '未交卷').length, icon: 'file' },
+        { title: '已交卷', value: stats.submitted, icon: 'file' },
         {
           title: '待评分',
-          value: allRows.filter((r) => r.status === '待评分').length,
+          value: stats.pending,
           icon: 'clock',
         },
         {
           title: '待复核',
-          value: allRows.filter((r) => r.status === '待复核').length,
+          value: stats.review,
           icon: 'list',
         },
-        { title: '已评分平均分', value: average, icon: 'chart' },
+        { title: '已评分平均分', value: stats.average, icon: 'chart' },
       ]"
       :key="s.title"
       class="stat-card"
@@ -223,17 +240,21 @@ async function exportCSV() {
       <div class="stat-number">{{ s.value }}</div>
     </div>
   </div>
-  <section class="panel">
+  <section class="panel" :aria-busy="refreshing">
     <div class="panel-heading">
-      <h2>学生成绩</h2><el-button :loading="refreshing" @click="refresh">刷新</el-button>
-      <el-select v-model="filter" style="width: 160px"
+      <h2 class="grades-title">学生成绩</h2>
+      <el-input v-model="search" class="grades-search" aria-label="搜索学生" placeholder="搜索昵称或编号" clearable>
+        <template #prefix><Icon name="search" :size="16" /></template>
+      </el-input>
+      <el-button :loading="refreshing" @click="refresh">刷新</el-button>
+      <el-select v-model="filter" aria-label="成绩状态" style="width: 140px"
         ><el-option
           v-for="s in ['全部状态', '未交卷', '未作答', '已评分', '待评分', '待复核']"
           :key="s"
           :value="s"
       /></el-select>
     </div>
-    <div class="table-scroll">
+    <div class="table-scroll compact-rows grade-rows">
       <table>
         <thead>
           <tr>
@@ -253,9 +274,9 @@ async function exportCSV() {
                 >{{ r.nickname }}</span
               >
             </td>
-            <td class="mono">{{ r.user_id }}</td>
-            <td>{{ r.dimensions?.[0] ?? "—" }}</td>
-            <td>
+            <td class="mono" data-label="用户编号">{{ r.user_id }}</td>
+            <td data-label="需求达成">{{ r.dimensions?.[0] ?? "—" }}</td>
+            <td data-label="综合得分">
               <b class="score-text">{{
                 r.score == null ? "—" : r.score.toFixed(2)
               }}</b>
@@ -281,7 +302,8 @@ async function exportCSV() {
           </tr>
         </tbody>
       </table>
-      <el-empty v-if="!shown.length" description="暂无符合条件的成绩" />
+      <p v-if="refreshing && !allRows.length" role="status" class="center muted">正在加载成绩…</p>
+      <el-empty v-else-if="!shown.length" description="暂无符合条件的成绩" />
     </div>
   </section>
   </template>
@@ -328,3 +350,11 @@ async function exportCSV() {
     </template>
   </el-dialog>
 </template>
+
+<style scoped>
+.grades-title { margin-right: auto; }
+.grades-search { max-width: 240px; }
+@media (max-width: 760px) {
+  .grades-search { order: 1; max-width: none; }
+}
+</style>

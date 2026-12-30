@@ -26,7 +26,7 @@ const busy = ref(false);
 const progress = ref<Progress>();
 const loading = ref(false);
 const search = ref("");
-const rows = computed(() => progress.value?.items.filter(row => row.nickname.includes(search.value.trim())) || []);
+const rows = computed(() => progress.value?.items.filter(row => [row.nickname, row.user_id].some(field => field.toLowerCase().includes(search.value.trim().toLowerCase()))) || []);
 let timer: ReturnType<typeof setTimeout>;
 
 async function refresh(reloadPaper = true) {
@@ -141,7 +141,7 @@ function enter() {
         <p v-if="!exam.problemIds.length" class="muted">开考后显示</p>
         <div v-for="(id, i) in exam.problemIds" :key="id" class="question">
           <span>{{ i + 1 }}</span>
-          <b>{{ exam.snapshots?.find(p => p.id === id)?.title || id }}</b>
+          <b>{{ exam.questionTitles?.[id] || exam.snapshots?.find(p => p.id === id)?.title || id }}</b>
           <span v-if="id === exam.resumeProblemId && !exam.receipt" class="tag blue">上次作答</span>
           <span>{{ exam.weights[i] }}%</span>
         </div>
@@ -151,10 +151,10 @@ function enter() {
       <div class="panel-heading">
         <h2>考试进度</h2>
         <span>在线 {{ progress.online }} · 已交卷 {{ progress.submitted }} / {{ progress.total }}</span>
-        <el-input v-model="search" placeholder="搜索学生" clearable />
+        <el-input v-model="search" aria-label="搜索学生" placeholder="搜索昵称或编号" clearable />
         <el-button :loading="loading" @click="refresh()">刷新</el-button>
       </div>
-      <div class="table-scroll">
+      <div class="table-scroll compact-rows progress-rows">
         <table>
           <thead><tr><th>学生</th><th>状态</th><th>上次保存</th><th>交卷时间</th></tr></thead>
           <tbody><tr v-for="row in rows" :key="row.user_id">
@@ -162,8 +162,8 @@ function enter() {
             <td><span class="tag" :class="row.submitted_at ? 'blue' : row.online ? 'green' : 'gray'">
               {{ row.submitted_at ? "已交卷" : row.online ? "作答中" : row.saved_at ? "离线" : "未进入" }}
             </span></td>
-            <td>{{ row.saved_at ? formatTime(row.saved_at) : "—" }}</td>
-            <td>{{ row.submitted_at ? formatTime(row.submitted_at) : "—" }}</td>
+            <td data-label="上次保存">{{ row.saved_at ? formatTime(row.saved_at) : "—" }}</td>
+            <td data-label="交卷时间">{{ row.submitted_at ? formatTime(row.submitted_at) : "—" }}</td>
           </tr></tbody>
         </table>
         <el-empty v-if="!rows.length" description="暂无匹配的学生" />
@@ -189,7 +189,7 @@ dd { margin:0; }
 .roster { margin-top:20px; }
 .roster h2 { margin-right:auto; }
 .roster .el-input { max-width:170px; }
-.roster table { min-width:540px; }
+@media (min-width:761px) { .roster table { min-width:540px; } }
 @media(max-width:1000px) { .paper-layout { grid-template-columns:1fr; } }
 @media(max-width:580px) { .paper-info, .paper-list { padding:16px; } }
 </style>

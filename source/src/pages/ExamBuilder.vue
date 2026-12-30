@@ -15,6 +15,7 @@ const route = useRoute(),
 const rooms = state.classes.filter(c => !c.archived && (c.code || isMock));
 const stacks = [...new Set(state.problems.map(p => p.stack))];
 const draftId = ref("");
+const builder = ref<HTMLElement>();
 const step = ref(0),
   title = ref(""),
   classId = ref(rooms.find(c => c.id === route.query.room)?.id || rooms[0]?.id || ""),
@@ -27,6 +28,8 @@ const step = ref(0),
   selectedStudents = ref<string[]>([]),
   duration = ref(90),
   bank = ref(""),
+  problemSearch = ref(""),
+  selectedOnly = ref(false),
   difficulty = ref(""),
   selection = ref<string[]>([]),
   weights = ref<Record<string, number>>({}),
@@ -50,6 +53,10 @@ const requestLimit = computed(() => !personal.value && unlimitedCalls.value ? 0 
 const tokenLimit = computed(() => !personal.value && unlimitedTokens.value ? 0 : tokens.value);
 const maySetStrength = computed(() => state.role === "teacher" || state.role === "admin");
 const classroom = computed(() => state.classes.find(c => c.id === classId.value));
+watch(step, () => {
+  builder.value?.scrollIntoView({ block: "start" });
+  builder.value?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
+}, { flush: "post" });
 watch(classId, () => { selectedStudents.value = []; }, { flush: "sync" });
 onMounted(async () => {
   if (isMock) return;
@@ -71,7 +78,7 @@ onMounted(async () => {
     else range.value = [new Date(paper.start), new Date(paper.end)];
     limitRoster.value = !!paper.selectedParticipants;
     selectedStudents.value = paper.selectedParticipants || [];
-    selection.value = paper.problemIds.filter(id => state.problems.some(p => p.id === id));
+    selection.value = paper.problemIds.filter(id => lookup.value.has(id));
     if (selection.value.length !== paper.problemIds.length) ElMessage.warning("有题目已下架，请重新选题并核对权重");
     weights.value = Object.fromEntries(paper.problemIds.map((id,i) => [id,paper.weights[i]]));
     unlimitedCalls.value = paper.requests === 0;
@@ -88,10 +95,14 @@ onMounted(async () => {
     await router.replace("/exams");
   }
 });
+const selectedIds = computed(() => new Set(selection.value));
+const lookup = computed(() => new Map(state.problems.map(p => [p.id, p])));
+const query = computed(() => problemSearch.value.trim().toLowerCase());
 const available = computed(() =>
   state.problems.filter(
     (p) =>
       p.status === "已发布" &&
+      (!query.value || p.id.toLowerCase().includes(query.value) || p.title.toLowerCase().includes(query.value)) &&
       (!bank.value || p.bank === bank.value) &&
       (!difficulty.value || p.difficulty === difficulty.value) &&
       (!taskType.value || p.type === taskType.value) &&
@@ -99,15 +110,15 @@ const available = computed(() =>
       (!personal.value || p.bank !== "内置题库"),
   ),
 );
-const chosen = computed(() =>
-  selection.value.map((id) => state.problems.find((p) => p.id === id)!),
-);
+const chosen = computed(() => selection.value.map(id => lookup.value.get(id)!));
+const displayedProblems = computed(() => selectedOnly.value ? chosen.value : available.value);
 const totalWeight = computed(() =>
   selection.value.reduce((s, id) => s + (weights.value[id] || 0), 0),
 );
 function toggle(id: string) {
-  if (selection.value.includes(id)) {
+  if (selectedIds.value.has(id)) {
     selection.value = selection.value.filter((x) => x !== id);
+    if (!selection.value.length) selectedOnly.value = false;
   } else if (selection.value.length === 20) {
     return ElMessage.warning("每场考试最多选择 20 道题");
   } else selection.value.push(id);
@@ -115,19 +126,19 @@ function toggle(id: string) {
 }
 function balance() {
   const n = selection.value.length;
-  selection.value.forEach(
-    (id, i) =>
-      (weights.value[id] =
-        i === n - 1
-          ? 100 - Math.floor(100 / n) * (n - 1)
-          : Math.floor(100 / n)),
-  );
+  if (!n) return;
+  const base = Math.floor(100 / n);
+  const remainder = 100 % n;
+  selection.value.forEach((id, i) => {
+    weights.value[id] = base + (i < remainder ? 1 : 0);
+  });
 }
 function draw() {
   if (available.value.length < count.value)
     return ElMessage.warning(
       `符合条件的题目仅 ${available.value.length} 道，无法抽取 ${count.value} 道`,
     );
+  selectedOnly.value = false;
   const pool = [...available.value];
   selection.value = Array.from({ length: count.value }, () =>
     pool.splice(Math.floor(Math.random() * pool.length), 1)[0].id);
@@ -232,18 +243,15 @@ async function publish(asDraft = false) {
   <el-empty v-if="!personal && !rooms.length" description="先创建一个班级">
     <el-button type="primary" @click="router.push('/classes?new=1')">创建班级</el-button>
   </el-empty>
-  <section v-else class="panel builder-panel">
+  <section v-else class="panel builder-panel" ref="builder">
     <el-steps :active="step" finish-status="success" align-center
-      ><el-step title="基本信息" description="范围与时间" /><el-step
-        title="选题与 AI 规则"
-        description="任务与统一条件" /><el-step
-        title="预览与发布"
-        description="冻结规则快照"
-    /></el-steps>
+      ><el-step title="基本信息" />
+      <el-step title="选题与 AI 规则" />
+      <el-step title="预览与发布" /></el-steps>
     <div class="builder-body">
       <template v-if="step === 0"
         ><div class="section-intro">
-          <h2>设置{{ personal ? "模拟" : "考试" }}基本信息</h2>
+          <h2 tabindex="-1">设置{{ personal ? "模拟" : "考试" }}基本信息</h2>
         </div>
         <el-form label-position="top" class="builder-form"
           ><el-form-item label="考试名称 *"
@@ -265,19 +273,20 @@ async function publish(asDraft = false) {
             </el-select>
           </el-form-item><el-form-item v-if="!personal" label="考试时间（北京时间） *"
             ><el-checkbox v-model="immediate">发布后立即开始</el-checkbox>
-            <el-date-picker v-if="!immediate"
-              v-model="range"
-              :clearable="false" type="datetimerange"
-              start-placeholder="开始时间"
-              end-placeholder="截止时间"
-              format="YYYY-MM-DD HH:mm" /></el-form-item
+            <div v-if="!immediate" class="exam-period">
+              <el-date-picker v-model="range[0]" type="datetime" :clearable="false"
+                aria-label="开始时间" placeholder="开始时间" format="YYYY-MM-DD HH:mm" />
+              <span>至</span>
+              <el-date-picker v-model="range[1]" type="datetime" :clearable="false"
+                aria-label="截止时间" placeholder="截止时间" format="YYYY-MM-DD HH:mm" />
+            </div></el-form-item
           ><el-form-item v-if="personal || immediate" :label="personal ? '模拟时长（分钟）' : '考试时长（分钟）'"
             ><el-input-number v-model="duration" :min="1" :max="personal ? 300 : 1440" :step="personal ? 15 : 5" :precision="0"
           /></el-form-item> </el-form
       ></template>
       <template v-if="step === 1"
         ><div class="section-intro">
-          <h2>选择题目，设定统一规则</h2>
+          <h2 tabindex="-1">选题与权重</h2>
           <p>
             已选择 {{ selection.length }} 道题目 · 总权重
             <b :class="totalWeight === 100 ? 'positive' : 'danger'"
@@ -285,7 +294,16 @@ async function publish(asDraft = false) {
             >
           </p>
         </div>
-        <div class="filter-row">
+        <div class="problem-tools">
+          <el-input v-model="problemSearch" :disabled="selectedOnly" clearable placeholder="搜索题号或题目" aria-label="搜索题号或题目">
+            <template #prefix><Icon name="search" :size="15" /></template>
+          </el-input>
+          <el-button :disabled="!selection.length" :aria-pressed="selectedOnly" @click="selectedOnly = !selectedOnly">
+            {{ selectedOnly ? "全部题目" : "只看已选" }}
+          </el-button>
+          <el-button v-if="selection.length > 1" @click="balance">均分权重</el-button>
+        </div>
+        <div v-show="!selectedOnly" class="filter-row">
           <el-select v-model="bank" placeholder="全部可用题库" clearable
             ><el-option
               v-if="!personal"
@@ -329,10 +347,10 @@ async function publish(asDraft = false) {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="p in available" :key="p.id">
+              <tr v-for="p in displayedProblems" :key="p.id">
                 <td>
                   <el-checkbox
-                    :model-value="selection.includes(p.id)"
+                    :model-value="selectedIds.has(p.id)"
                     :aria-label="'选择' + p.title"
                     @change="toggle(p.id)"
                   />
@@ -340,27 +358,28 @@ async function publish(asDraft = false) {
                 <td>
                   <b>{{ p.title }}</b
                   ><small class="table-sub"
-                    >{{ p.stack }} · {{ p.duration }} 分钟</small
+                    >{{ p.id }} · {{ p.version }} · {{ p.stack }} · {{ p.duration }} 分钟</small
                   >
                 </td>
                 <td>{{ p.type }}</td>
                 <td>{{ p.difficulty }}</td>
                 <td>
                   <el-input-number
-                    v-if="selection.includes(p.id)"
+                    v-if="selectedIds.has(p.id)"
                     v-model="weights[p.id]"
+                    :aria-label="p.id + ' 题目权重'"
                     :min="1"
                     :max="100"
                     size="small"
                   />
-                  <span v-if="selection.includes(p.id)">%</span
+                  <span v-if="selectedIds.has(p.id)">%</span
                   ><span v-else>—</span>
                 </td>
               </tr>
             </tbody>
           </table>
           <el-empty
-            v-if="!available.length"
+            v-if="!displayedProblems.length"
             :description="personal ? '暂无符合条件的私有题目' : '暂无匹配题目'"
             ><el-button @click="router.push('/banks')"
               >前往题库管理创建</el-button
@@ -419,7 +438,7 @@ async function publish(asDraft = false) {
       <template v-if="step === 2"
         >
         <div class="publish-summary">
-          <h2>{{ title }}</h2>
+          <h2 tabindex="-1">{{ title }}</h2>
           <p>
             {{
               personal
@@ -469,6 +488,36 @@ async function publish(asDraft = false) {
   </section>
 </template>
 <style scoped>
+.exam-period { display: flex; gap: 10px; align-items: center; width: 100%; color: var(--muted); }
+.exam-period :deep(.el-date-editor) { width: 100%; min-width: 0; }
+.problem-tools { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+.problem-tools .el-input { flex: 1 1 200px; max-width: 350px; }
+.problem-tools button[aria-pressed="true"] { color: var(--accent); background: var(--tint); }
+.builder-panel { scroll-margin-top: 16px; }
+.builder-footer { position: sticky; bottom: 0; background: white; z-index: 3; border-radius: 0 0 15px 15px; }
+.selection-table th { position: sticky; top: 0; background: var(--surface); z-index: 2; }
+.selection-table td:last-child { white-space: nowrap; }
+.selection-table tr:has(.is-checked) { background: #f1faf6; }
+@media (max-width: 760px) {
+  .exam-period { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .exam-period > span { text-align: center; line-height: 23px; }
+  .selection-table :is(table,tbody) { display: block; }
+  .selection-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .selection-table tr { display: grid; grid-template-columns: auto 1fr auto; gap: 6px 10px; padding: 12px; border-bottom: 1px solid var(--line); }
+  .selection-table td { padding: 0; border: 0; min-width: 0; font-size: 12px; }
+  .selection-table td:nth-child(2) { grid-column: span 2; overflow-wrap: anywhere; font-size: 13px; }
+  .selection-table td:nth-child(3) { grid-column: 2; }
+  .selection-table td:last-child { grid-column: 2 / -1; }
+  .selection-table td:last-child:not(:has(.el-input-number)) { display: none; }
+  .selection-table td:last-child::before { content: "权重 "; }
+  .builder-footer { flex-wrap: wrap; gap: 8px; }
+  .builder-footer .tiny { display: none; }
+  .builder-footer .el-button { padding-inline: 10px; }
+  .problem-tools .el-input { max-width: none; flex-basis: 100%; }
+  .selection-table { max-height: 52dvh; }
+  .builder-footer .button-row { margin-left: auto; }
+}
+
 .quota-field { min-width: 0; color: #738199; font-size: 14px; }
 .quota-field > div { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
 .quota-field .el-input-number { flex: 1; min-width: 0; }

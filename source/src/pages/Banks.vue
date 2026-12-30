@@ -146,7 +146,7 @@ async function down(p: BankProblem) {
         ><template #prefix><Icon name="search" :size="15" /></template
       ></el-input>
     </div>
-    <div class="table-scroll">
+    <div class="table-scroll compact-rows">
       <table>
         <thead>
           <tr>
@@ -164,9 +164,9 @@ async function down(p: BankProblem) {
               <b>{{ p.title }}</b
               ><small class="table-sub">{{ p.id }} · {{ p.bank }} · {{ p.tags.join(" / ") }}</small>
             </td>
-            <td>{{ p.type }}</td>
-            <td class="mono">{{ p.version }}</td>
-            <td>
+            <td data-label="题型">{{ p.type }}</td>
+            <td class="mono" data-label="版本">{{ p.version }}</td>
+            <td data-label="可见范围">
               <span class="status-label"
                 ><Icon
                   :name="p.bank_id === 'builtin' ? 'book' : 'lock'"
@@ -174,7 +174,7 @@ async function down(p: BankProblem) {
                 />{{ visibility(p) === "public" ? "公开题面" : visibility(p) === "class" ? "班级共享" : "仅自己" }}</span
               >
             </td>
-            <td>
+            <td class="row-status">
               <span
                 class="tag"
                 :class="
