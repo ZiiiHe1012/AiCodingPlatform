@@ -43,3 +43,18 @@ class ResultTests(ApiTestCase):
         self.assertEqual(row[:4], ["'=测验", self.uid, "'+学员,甲", "未交卷"])
         self.assertEqual(row[4:], [""] * 7)
         self.assertEqual(len(row), len(header))
+
+    def test_unequal_weights_follow_problem_ids_instead_of_snapshot_order(self):
+        self.open_paper()
+        lease = self.request(self.reader, "POST", self.path + "/sessions", data={"client_id": "writer"})
+        headers = {"X-Exam-Session": lease["session_id"]}
+        self.request(self.reader, "PUT", f"/drafts/{self.uid}:{self.path.split('/')[-1]}:E1002",
+                     headers=headers, data={"version": 0, "activeFile": "a.py", "files": {"a.py": "pass"}})
+        sheet = self.request(self.reader, "POST", self.path + "/answer-sheet", status=201, headers=headers)
+        with self.app.app_context():
+            db().execute("UPDATE submissions SET scores=?, status='COMPLETED' WHERE id=?",
+                         ("[80,80,80,80,80,80]", sheet["submissions"]["E1002"]))
+            db().commit()
+        grade, = self.request(self.teacher, "GET", self.path + "/grades")["items"]
+        self.assertEqual(grade["score"], 28)
+        self.assertEqual(grade["dimensions"], [28] * 6)
