@@ -45,3 +45,9 @@ class ExamPageTests(BrowserTestCase):
         row = page.get_by_role("row").filter(has_text=self.username)
         expect(row).to_contain_text("未交卷")
         expect(row.get_by_text("0", exact=True)).to_have_count(0)
+
+    def test_no_rankings_before_publication_and_no_student_freeze_control(self):
+        self.paper(leaderboard=True)
+        page = self.open_page("/leaderboard")
+        expect(page.locator(".el-empty")).to_contain_text("榜单")
+        expect(page.get_by_text("封存榜单")).to_have_count(0)
