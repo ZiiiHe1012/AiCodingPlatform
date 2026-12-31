@@ -15,7 +15,7 @@ from werkzeug.serving import run_simple
 
 from . import ai_settings, assessments, auth, catalog, evaluation, exams, frontend_bridge, workspaces, local_runner
 from .core import db, fail, ident, ok
-from . import capacity
+from . import api_usage, capacity
 
 
 @contextmanager
@@ -66,6 +66,7 @@ def create_app(config=None):
     Path(app.config["DATABASE"]).parent.mkdir(parents=True, exist_ok=True)
     app.json.ensure_ascii = False
     capacity.configure(app)
+    app.cli.add_command(api_usage.report)
 
     @app.teardown_appcontext
     def close_db(error):
@@ -119,6 +120,8 @@ def create_app(config=None):
                 g.db.commit()
             else:
                 g.db.rollback()
+        if getattr(g, "api_key_id", None):
+            api_usage.record(response.status_code)
         response.headers["X-Request-ID"] = g.request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "same-origin"
