@@ -61,3 +61,16 @@ class ExamPageTests(BrowserTestCase):
         row = page.get_by_role("row").filter(has_text="担任助教")
         expect(row).to_contain_text(self.student_id)
         expect(row).to_contain_text("student → teacher")
+
+    def test_created_api_secret_is_never_shown_again_after_reload(self):
+        page = self.open_page("/developer")
+        page.get_by_role("button", name="创建凭证").click()
+        dialog = page.get_by_role("dialog")
+        dialog.get_by_placeholder("例如：课程练习工具").fill("浏览器凭证")
+        dialog.get_by_role("button", name="创建凭证").click()
+        secret = page.locator(".secret-value").inner_text()
+        self.assertTrue(secret.startswith("cl_"))
+        page.get_by_role("button", name="我已保存").click()
+        page.reload()
+        expect(page.get_by_role("row").filter(has_text="浏览器凭证")).to_be_visible()
+        self.assertNotIn(secret, page.locator("body").inner_text())
