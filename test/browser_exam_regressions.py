@@ -82,3 +82,8 @@ class ExamPageTests(BrowserTestCase):
         page.get_by_role("button", name="重新加载").click(timeout=5000)
         expect(page.get_by_text("暂无任务", exact=True)).to_be_visible()
         expect(page.locator(".capacity").first).to_be_visible()
+
+    def test_exam_detail_shows_the_frozen_strength_and_context(self):
+        page = self.open_page(self.paper(aiStrength="medium", aiContext="当前文件"))
+        expect(page.get_by_text("当前文件 · 中档 · 详细指导", exact=True)).to_be_visible()
+        expect(page.get_by_text("高档 · 自主改码")).to_have_count(0)
