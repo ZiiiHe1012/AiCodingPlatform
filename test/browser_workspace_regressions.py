@@ -27,3 +27,11 @@ class WorkspaceRegressionTests(BrowserTestCase):
         expect(page.locator(".view-lines").first).to_contain_text("latest_value")
         page.get_by_role("button", name="草稿历史", exact=True).click()
         expect(page.get_by_role("button", name="恢复此版本")).to_have_count(1)
+
+    def test_corrupted_pane_storage_falls_back_to_valid_columns(self):
+        self.page.add_init_script("localStorage.setItem('codelab-pane-sizes', '{broken')")
+        page = self.open_workspace()
+        columns = page.locator(".workbench-grid").evaluate("el => el.style.gridTemplateColumns")
+        for size in ("21fr", "56fr", "23fr"):
+            self.assertIn(size, columns)
+        expect(page.locator(".pane-divider")).to_have_count(2)
