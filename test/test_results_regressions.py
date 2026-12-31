@@ -80,3 +80,26 @@ class ResultTests(ApiTestCase):
             self.assertTrue(all("nickname" not in entry and "user_id" not in entry for entry in entries))
             self.request(self.teacher, "PUT", board + "/freeze", data={"frozen": False})
             self.assertFalse(self.request(self.reader, "GET", board)["frozen"])
+
+    def test_review_requests_are_unique_per_grade_version_and_keep_previous_scores(self):
+        reader, _ = self.student("review_reader")
+        admin = self.login_builtin("builtin-admin")
+        submission = self.request(reader, "POST", "/submissions", status=202,
+                                  headers={"Idempotency-Key": "review"},
+                                  data={"problem_version_id": "E1002", "files": {"a.py": "pass"}})
+        path = "/submissions/" + submission["id"]
+        with self.app.app_context():
+            db().execute("UPDATE submissions SET status='PENDING_REVIEW' WHERE id=?", (submission["id"],))
+            db().commit()
+        change = {"grade_version": submission["version"], "dimensions": [60] * 6, "reason": "人工初评"}
+        self.request(reader, "POST", path + "/adjustments", data=change, status=403)
+        first = self.request(admin, "POST", path + "/adjustments", data=change)
+        reason = {"reason": "请复核边界用例"}
+        for status in (201, 409):
+            self.request(reader, "POST", path + "/reviews", data=reason, status=status)
+        self.request(admin, "POST", path + "/adjustments", data=change, status=409)
+        updated = self.request(admin, "POST", path + "/adjustments",
+                               data={**change, "grade_version": first["version"], "dimensions": [80] * 6})
+        self.assertEqual(updated["adjustment"]["oldScores"], [60] * 6)
+        self.assertIsNone(updated["review"])
+        self.request(reader, "POST", path + "/reviews", data=reason, status=201)
