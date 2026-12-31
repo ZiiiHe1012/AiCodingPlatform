@@ -35,3 +35,12 @@ class WorkspaceRegressionTests(BrowserTestCase):
         for size in ("21fr", "56fr", "23fr"):
             self.assertIn(size, columns)
         expect(page.locator(".pane-divider")).to_have_count(2)
+
+    def test_uppercase_python_extension_selects_python_language(self):
+        self.save_draft("NOTES.PY", "def example(): return True")
+        page = self.open_workspace()
+        expect(page.locator(".view-lines").first).to_contain_text("example")
+        # Python tokenization separates the keyword from the identifier, unlike plain text.
+        tokens = page.locator(".view-lines .view-line").first.locator("span > span")
+        expect(tokens.first).to_have_text("def")
+        expect(tokens.nth(1)).to_be_visible()
