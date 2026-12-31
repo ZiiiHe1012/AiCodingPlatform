@@ -1,0 +1,29 @@
+from unittest.mock import patch
+
+from playwright.sync_api import expect
+
+from backend import evaluation, model_client
+from test.browser_flow import BrowserTestCase
+
+
+class WorkspaceRegressionTests(BrowserTestCase):
+    def open_workspace(self, pid="E1002"):
+        self.login()
+        expect(self.page.locator(".personal-home")).to_be_visible()
+        self.page.goto(self.origin + "/workspace/" + pid)
+        expect(self.page.locator(".monaco-editor").first).to_be_visible(timeout=15000)
+        return self.page
+
+    def save_draft(self, filename, content, version=0):
+        path = f"/drafts/{self.student_id}:practice-E1002:E1002"
+        return self.request(self.student_client, "PUT", path, data={
+            "files": {filename: content}, "activeFile": filename, "version": version,
+        })
+
+    def test_draft_history_only_offers_restore_for_older_versions(self):
+        self.save_draft("app/payments.py", "old_value = 1")
+        self.save_draft("app/payments.py", "latest_value = 2", 1)
+        page = self.open_workspace()
+        expect(page.locator(".view-lines").first).to_contain_text("latest_value")
+        page.get_by_role("button", name="草稿历史", exact=True).click()
+        expect(page.get_by_role("button", name="恢复此版本")).to_have_count(1)
