@@ -42,7 +42,7 @@ python -m flask --app app serve
 ## AI与难题
 
 - **教师或管理员**在「AI服务设置」选择低、中、高档，教师还可在组卷时为单场考试设置更低的上限。低档只分析，中档以指导为主、必要时提出局部修改，高档允许整文件修改建议。学生在工作台预览并应用建议。
-- **题库**共36道题，包括12道基础题、2道课程缩编题和22道[SWE-bench Verified](https://huggingface.co/datasets/princeton-nlp/SWE-bench_Verified)原仓题，覆盖Django、pytest、SymPy、Sphinx和xarray。这22道原仓题每题可编辑源码至少一万行，未计入文档字符串、空行、注释和测试。来源、许可和统计详见[题目清单](backend/runner/upstream/SOURCES.md)。
+- **题库**共39道题，包括12道基础题、2道课程缩编题、3道原创工程练习和22道[SWE-bench Verified](https://huggingface.co/datasets/princeton-nlp/SWE-bench_Verified)原仓题，覆盖Django、pytest、SymPy、Sphinx和xarray。这22道原仓题每题可编辑源码至少一万行，未计入文档字符串、空行、注释和测试。来源、许可和统计详见[题目清单](backend/runner/upstream/SOURCES.md)。
 - **人工复核**覆盖原仓题和课程缩编题的正式交卷。评阅模型读取学生改动及相邻代码，引用的行号对应实际作答。教师核对独立诊断、设计取舍和验证结果。考试到时仍会封存已保存的作答。
 - **升级**后基础题与课程缩编题可再次选择，已有考试沿用发布时的题目版本。保留旧版程序与数据库备份，回退时成对恢复。
 
@@ -75,5 +75,7 @@ python -m flask --app app serve
 ```sh
 python -m unittest discover -s test -p "test_*.py"
 ```
+
+项目自身的 P2P 回归测试可单独运行 `python -m unittest -v test.test_p2p_contracts`，覆盖题库分页一致性、过期考试会话的写入隔离，以及交卷版本冲突后的事务完整性。
 
 实跑22道原仓题的公开测试和教师端隐藏用例时，先构建上述v6镜像，再将 `CODELAB_VERIFY_UPSTREAM` 设为 `1`，并将 `CODELAB_STUDENT_IMAGE` 和 `CODELAB_RUNNER_IMAGE` 均设为本机已有的v6镜像名，运行 `python -m unittest -v test.test_upstream_exams test.test_full_check`。浏览器验收另需安装Google Chrome和Python包 `playwright`，在项目根目录运行 `python -m unittest -v test.browser_classroom test.browser_draft_restart test.browser_exam_quota test.browser_flow test.browser_python test.browser_workspace_window test.browser_windows`。JavaScript运行时的独立浏览器用例还需要Node.js，先在 `source` 下执行 `npm ci`，再回到项目根目录运行 `python -m unittest -v test.browser_javascript`。

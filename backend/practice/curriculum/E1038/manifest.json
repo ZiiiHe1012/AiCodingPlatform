@@ -1,0 +1,41 @@
+{
+  "title": "预约时间窗：修复半开区间的合并",
+  "repository": "availability-windows",
+  "entryFile": "windows.py",
+  "duration": 80,
+  "difficulty": "中等",
+  "requiresHumanReview": false,
+  "tags": [
+    "缺陷修复",
+    "区间处理",
+    "边界条件"
+  ],
+  "description": "预约服务将占用区间压缩后展示。系统采用半开区间，但当前把仅在端点相接的两个区间错误合并，还会改变调用方的数据。",
+  "requirements": [
+    "merge(intervals) 接收 [start, end] 列表，端点为整数且 start < end，返回按起点排序的区间列表。",
+    "只合并有非空交集的区间，端点相接但没有交集的区间保持独立。负数、包含关系和空列表均需正确处理。",
+    "不得修改输入列表或内层区间，添加覆盖排序、相接与包含的回归测试。"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "scenario": "业务边界",
+      "expected": "只合并有非空交集的区间，端点相接但没有交集的区间保持独立。负数、包含关系和空列表均需正确处理。"
+    },
+    {
+      "id": "AC-2",
+      "scenario": "输入与回归",
+      "expected": "不得修改输入列表或内层区间，添加覆盖排序、相接与包含的回归测试。"
+    }
+  ],
+  "source": "原创课程练习",
+  "stack": "Python 3.12 / ???",
+  "constraints": [
+    "????????????????? Python ????",
+    "????????????????????"
+  ],
+  "deliverables": [
+    "???????????",
+    "?????????"
+  ]
+}

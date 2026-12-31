@@ -1,0 +1,41 @@
+{
+  "title": "操作历史：修复同一时间戳的游标分页",
+  "repository": "history-cursor",
+  "entryFile": "history.py",
+  "duration": 90,
+  "difficulty": "中等",
+  "requiresHumanReview": false,
+  "tags": [
+    "缺陷修复",
+    "游标分页",
+    "稳定排序"
+  ],
+  "description": "操作历史按时间和编号升序展示。旧游标只比较时间，同一时刻的记录跨页时会丢失。修复分页边界与下一页游标。",
+  "requirements": [
+    "page(records, cursor, limit) 返回 {items, next_cursor}。记录含整数 created 和唯一字符串 id，按 (created, id) 升序排序。limit 为正整数。",
+    "cursor 为 null 或 [created, id]，只返回严格大于游标的记录，即使游标对应的记录已删除也可继续。仅当后面仍有记录时 next_cursor 为本页末条的 [created, id]，否则为 null。",
+    "不得修改输入，补充同一时间戳跨页、空结果与已删除游标的测试。"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "scenario": "业务边界",
+      "expected": "cursor 为 null 或 [created, id]，只返回严格大于游标的记录，即使游标对应的记录已删除也可继续。仅当后面仍有记录时 next_cursor 为本页末条的 [created, id]，否则为 null。"
+    },
+    {
+      "id": "AC-2",
+      "scenario": "输入与回归",
+      "expected": "不得修改输入，补充同一时间戳跨页、空结果与已删除游标的测试。"
+    }
+  ],
+  "source": "原创课程练习",
+  "stack": "Python 3.12 / ???",
+  "constraints": [
+    "????????????????? Python ????",
+    "????????????????????"
+  ],
+  "deliverables": [
+    "???????????",
+    "?????????"
+  ]
+}

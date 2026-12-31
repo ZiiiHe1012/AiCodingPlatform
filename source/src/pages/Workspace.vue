@@ -100,6 +100,12 @@ const explanation = ref(initial?.explanation || ""),
   chat = ref<ChatMessage[]>([...(initial?.aiHistory || [])]),
   receipt = ref(exam.value?.receipt || "");
 const waitingForReply = computed(() => aiBusy.value && chat.value.at(-1)?.role === "user");
+const lastSyncedAt = ref(confirmed?.updatedAt || "");
+const sessionStatus = ref<"connected" | "disconnected" | "readonly">(platform?.examReadOnly ? "readonly" : "connected");
+function sessionChanged(event: Event) {
+  const detail = (event as CustomEvent<{examId: string; status: "connected" | "disconnected" | "readonly"}>).detail;
+  if (detail.examId === exam.value?.id) sessionStatus.value = detail.status;
+}
 const visibleChat = computed<ChatMessage[]>(() => {
   if (!waitingForReply.value) return chat.value;
   const task = aiTask.value;
@@ -294,6 +300,7 @@ async function saveDraft(): Promise<boolean> {
   try {
     const result = await api.saveDraft(key, outgoing);
     version.value = result.version;
+    lastSyncedAt.value = result.updatedAt;
     synced = sent;
     if (revision === sent) {
       draftStore.removeItem(unsyncedKey);
@@ -673,6 +680,7 @@ onMounted(() => {
     if (exam.value && remaining.value === 0 && !receipt.value) handIn(true);
   }, 1000);
   window.addEventListener("online", online);
+  window.addEventListener("codelab-exam-session", sessionChanged);
   window.addEventListener("focus", refreshUsage);
   window.addEventListener("offline", online);
   window.addEventListener("storage", storage);
@@ -698,6 +706,7 @@ onBeforeUnmount(() => {
   window.removeEventListener("pagehide", releasePracticeLock);
   releasePracticeLock();
   window.removeEventListener("online", online);
+  window.removeEventListener("codelab-exam-session", sessionChanged);
   window.removeEventListener("focus", refreshUsage);
   window.removeEventListener("offline", online);
   window.removeEventListener("storage", storage);
@@ -753,6 +762,9 @@ onBeforeUnmount(() => {
           >交卷</el-button
         >
       </div>
+    </div>
+    <div v-if="exam && !receipt && sessionStatus !== 'connected'" class="work-notice" role="status">
+      {{ sessionStatus === 'readonly' ? '考试会话当前不可写，请检查是否已交卷或在其他窗口作答。' : '考试会话续期失败，正在重试。请留意保存状态。' }}
     </div>
     <div v-if="offline || conflict || readOnly || receipt" class="work-notice">
       <Icon name="warning" :size="16" />{{
@@ -940,7 +952,7 @@ onBeforeUnmount(() => {
                   ><Icon
                     :name="conflict || offline ? 'warning' : 'success'"
                     :size="12"
-                  />{{ saveState }}</span
+                  />{{ saveState }}<span v-if="lastSyncedAt" :title="(isMock ? '上次保存时间 ' : '上次同步时间 ') + formatTime(lastSyncedAt)"> · {{ formatTime(lastSyncedAt) }}</span></span
                 ><span
                   >UTF-8 · v{{ version }}
                   <button class="text-link tiny" :disabled="frozen" @click="saveCurrent">

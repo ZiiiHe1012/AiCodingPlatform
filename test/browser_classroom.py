@@ -11,6 +11,30 @@ class ClassroomBrowserTests(BrowserTestCase):
         super().setUp()
         self.room = self.request(self.teacher, "POST", "/classes", data={"name": "工程实践班"}, status=201)
 
+    def test_exam_session_renewal_failure_and_recovery_are_visible(self):
+        self.request(self.student_client, "POST", "/classes/join", data={"code": self.room["code"]})
+        now = datetime.now(timezone.utc)
+        exam = self.request(self.teacher, "POST", "/exams", status=201, data={
+            "title": "会话恢复", "classId": self.room["id"], "problemIds": ["E1002"],
+            "weights": [100], "start": (now - timedelta(minutes=2)).isoformat(),
+            "end": (now + timedelta(minutes=30)).isoformat(),
+        })
+        self.request(self.teacher, "POST", "/exams/" + exam["id"] + "/publish", data={})
+        self.login()
+        page = self.page
+        expect(page.get_by_role("link", name=self.username)).to_be_visible()
+        page.add_init_script("""(() => {
+          const interval = window.setInterval;
+          window.setInterval = (callback, delay, ...args) => interval(callback, delay === 30000 ? 1000 : delay, ...args);
+        })()""")
+        page.goto(self.origin + "/workspace/E1002?exam=" + exam["id"])
+        expect(page.locator(".editor-status")).to_contain_text("已同步到服务器")
+        pattern = "**/api/v1/exams/*/sessions"
+        page.route(pattern, lambda route: route.abort() if route.request.method == "POST" else route.continue_())
+        expect(page.get_by_role("status").filter(has_text="考试会话续期失败")).to_be_visible(timeout=10000)
+        page.unroute(pattern)
+        expect(page.get_by_role("status").filter(has_text="考试会话续期失败")).to_have_count(0, timeout=10000)
+
     def test_invited_registration_and_lightweight_catalog(self):
         self.app.config["INVITE_ONLY"] = True
         page = self.page

@@ -1,0 +1,41 @@
+{
+  "title": "消息接收器：按租户隔离重复事件",
+  "repository": "tenant-event-inbox",
+  "entryFile": "inbox.py",
+  "duration": 70,
+  "difficulty": "中等",
+  "requiresHumanReview": false,
+  "tags": [
+    "缺陷修复",
+    "幂等处理",
+    "多租户"
+  ],
+  "description": "事件接收器按事件编号过滤重复消息。多个租户可能使用相同编号，目前一个租户的事件会错误地挡住另一个租户。修复去重范围并保留输入顺序。",
+  "requirements": [
+    "accepted(events) 接收包含 tenant、id、payload 字符串字段的事件列表，按输入顺序返回首次出现的完整事件。",
+    "同一租户内相同 id 只保留第一次，其他租户的相同 id 不互相影响。空输入返回空列表，不得修改输入。",
+    "自行添加跨租户、同租户重试与输入顺序的回归测试。"
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "scenario": "业务边界",
+      "expected": "同一租户内相同 id 只保留第一次，其他租户的相同 id 不互相影响。空输入返回空列表，不得修改输入。"
+    },
+    {
+      "id": "AC-2",
+      "scenario": "输入与回归",
+      "expected": "自行添加跨租户、同租户重试与输入顺序的回归测试。"
+    }
+  ],
+  "source": "原创课程练习",
+  "stack": "Python 3.12 / ???",
+  "constraints": [
+    "????????????????? Python ????",
+    "????????????????????"
+  ],
+  "deliverables": [
+    "???????????",
+    "?????????"
+  ]
+}

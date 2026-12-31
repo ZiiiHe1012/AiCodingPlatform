@@ -1,0 +1,145 @@
+[
+  {
+    "dimension": "D1",
+    "module": "inbox",
+    "function": "accepted",
+    "args": [
+      [
+        {
+          "tenant": "a",
+          "id": "1",
+          "payload": "x"
+        },
+        {
+          "tenant": "b",
+          "id": "1",
+          "payload": "y"
+        },
+        {
+          "tenant": "a",
+          "id": "1",
+          "payload": "z"
+        }
+      ]
+    ],
+    "expected": [
+      {
+        "tenant": "a",
+        "id": "1",
+        "payload": "x"
+      },
+      {
+        "tenant": "b",
+        "id": "1",
+        "payload": "y"
+      }
+    ]
+  },
+  {
+    "dimension": "D1",
+    "module": "inbox",
+    "function": "accepted",
+    "args": [
+      [
+        {
+          "tenant": "a",
+          "id": "x",
+          "payload": "1"
+        },
+        {
+          "tenant": "b",
+          "id": "x",
+          "payload": "2"
+        },
+        {
+          "tenant": "b",
+          "id": "y",
+          "payload": "3"
+        }
+      ]
+    ],
+    "expected": [
+      {
+        "tenant": "a",
+        "id": "x",
+        "payload": "1"
+      },
+      {
+        "tenant": "b",
+        "id": "x",
+        "payload": "2"
+      },
+      {
+        "tenant": "b",
+        "id": "y",
+        "payload": "3"
+      }
+    ]
+  },
+  {
+    "dimension": "D2",
+    "module": "inbox",
+    "function": "accepted",
+    "args": [
+      [
+        {
+          "tenant": "ab",
+          "id": "c",
+          "payload": "first"
+        },
+        {
+          "tenant": "a",
+          "id": "bc",
+          "payload": "second"
+        }
+      ]
+    ],
+    "expected": [
+      {
+        "tenant": "ab",
+        "id": "c",
+        "payload": "first"
+      },
+      {
+        "tenant": "a",
+        "id": "bc",
+        "payload": "second"
+      }
+    ]
+  },
+  {
+    "dimension": "D2",
+    "module": "inbox",
+    "function": "accepted",
+    "args": [
+      [
+        {
+          "tenant": "a",
+          "id": "x",
+          "payload": "first"
+        },
+        {
+          "tenant": "a",
+          "id": "x",
+          "payload": "again"
+        }
+      ]
+    ],
+    "expected": [
+      {
+        "tenant": "a",
+        "id": "x",
+        "payload": "first"
+      }
+    ]
+  },
+  {
+    "dimension": "D2",
+    "module": "inbox",
+    "function": "accepted",
+    "args": [
+      []
+    ],
+    "expected": []
+  }
+]

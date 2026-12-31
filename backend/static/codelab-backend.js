@@ -128,7 +128,14 @@ export function connectBackend(api, state, transport, executeBrowserTask, loadPa
           }
         };
         await acquire();
-        clearInterval(renew); renew=setInterval(()=>acquire().catch(()=>{}),30000);
+        clearInterval(renew); renew=setInterval(async () => {
+          try {
+            await acquire();
+            if (activeExam === eid) window.dispatchEvent(new CustomEvent('codelab-exam-session', {detail: {examId: eid, status: session ? 'connected' : 'readonly'}}));
+          } catch {
+            if (activeExam === eid) window.dispatchEvent(new CustomEvent('codelab-exam-session', {detail: {examId: eid, status: 'disconnected'}}));
+          }
+        },30000);
       }
       const scope=eid || 'practice-'+pid;
       const key=profile.id+':'+scope+':'+pid;

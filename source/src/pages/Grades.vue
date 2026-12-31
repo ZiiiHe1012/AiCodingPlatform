@@ -54,6 +54,10 @@ const processStatus: Record<string, string> = {
   queued: "排队中", running: "执行中", done: "已完成", failed: "执行失败",
   review: "待复核", cancelled: "已取消", code_error: "测试未通过",
 };
+const submissionStatus: Record<string, string> = {
+  ACCEPTED: "已接收", QUEUED: "排队中", TESTING: "客观测试中", AI_SCORING: "AI 评分中",
+  PENDING_REVIEW: "等待人工复核", COMPLETED: "评分完成", SYSTEM_FAILED: "系统故障 · 不记零分",
+};
 const busy = ref(false);
 const loading = ref(false);
 const refreshing = ref(false);
@@ -314,6 +318,10 @@ async function exportCSV() {
     </el-select>
     <template v-if="part && report">
       <p><router-link :to="'/reports/' + part.id">查看本题完整报告</router-link></p>
+      <p class="review-summary">
+        状态 {{ submissionStatus[part.status] }} · 当前得分 {{ report.score == null ? "尚未生成" : report.score.toFixed(2) + " 分" }}
+        <template v-if="report.grading_method"> · 评分方式 {{ { hybrid: "测试与模型", ai_static: "模型与静态分析", objective: "客观测试", manual: "人工调整" }[report.grading_method] }}</template>
+      </p>
       <p v-if="candidateEvidence?.review" class="notice"><b>学生复核申请</b> {{ candidateEvidence.review }}</p>
       <details v-if="candidateEvidence" :open="candidateEvidence.problemSnapshot?.requiresHumanReview">
         <summary>{{ candidateEvidence.problemSnapshot?.requiresHumanReview ? "学生独立研判与验证证据" : "查看答卷与验证说明" }}</summary>
@@ -354,6 +362,7 @@ async function exportCSV() {
 <style scoped>
 .grades-title { margin-right: auto; }
 .grades-search { max-width: 240px; }
+.review-summary { padding: 10px 12px; background: var(--surface); border-radius: 8px; overflow-wrap: anywhere; }
 @media (max-width: 760px) {
   .grades-search { order: 1; max-width: none; }
 }

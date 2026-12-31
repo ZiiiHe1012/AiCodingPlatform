@@ -23,6 +23,29 @@ EVIDENCE = """## 独立诊断
 
 
 class CurriculumTests(ApiTestCase):
+    def test_new_exercises_are_published_and_keep_author_material_private(self):
+        student, _ = self.student("new_exercise_student")
+        admin = self.login_builtin("builtin-admin")
+        with self.app.app_context():
+            connection = db()
+            catalog.init_db(connection)
+            catalog.init_db(connection)
+            for pid in ("E1037", "E1038", "E1039"):
+                self.assertEqual(connection.execute(
+                    "SELECT count(*) FROM problem_versions WHERE problem_id=?", (pid,)
+                ).fetchone()[0], 1)
+        for pid in ("E1037", "E1038", "E1039"):
+            with self.subTest(problem=pid):
+                problem = self.request(student, "GET", "/problems/" + pid)
+                self.assertFalse(catalog.problems_with(problem))
+                self.assertNotIn("private_tests", problem)
+                self.assertNotIn("reference_files", problem)
+                path = "/problem-versions/" + problem["problem_version_id"] + "/author-materials"
+                self.request(student, "GET", path, status=403)
+                materials = self.request(admin, "GET", path)
+                self.assertIn("cases.json", materials["private_tests"])
+                self.assertIn(problem["entryFile"], materials["reference_files"])
+
     def test_existing_catalog_and_student_export(self):
         student, _ = self.student("student_catalog")
         with self.app.app_context():
@@ -35,7 +58,7 @@ class CurriculumTests(ApiTestCase):
             self.assertEqual(connection.execute("SELECT metadata FROM problem_versions WHERE problem_id='E1001'").fetchone()[0], old)
         for client in (student, self.login_builtin("builtin-admin")):
             listed = self.request(client, "GET", "/problems?manage=1&view=summary&page_size=100")
-            self.assertEqual({p["id"] for p in listed["items"]}, {f"E{n}" for n in range(1001, 1037)})
+            self.assertEqual({p["id"] for p in listed["items"]}, {f"E{n}" for n in range(1001, 1040)})
             self.assertEqual(self.request(client, "GET", "/problems/E1001")["status"], "已发布")
         for pid in ("E1017", "E1036"):
             problem = self.request(student, "GET", "/problems/" + pid)
@@ -107,6 +130,44 @@ for case in json.load(sys.stdin):
                 probes = subprocess.run([sys.executable, "-c", script], cwd=temp, input=private["cases.json"],
                                         capture_output=True, text=True, timeout=10)
                 self.assertEqual(probes.returncode, 0, probes.stderr)
+
+    def test_new_exercises_preserve_passing_cases_and_repair_failing_cases(self):
+        script = """import importlib, json, sys
+out = []
+for case in json.load(sys.stdin):
+    try:
+        fn = getattr(importlib.import_module(case['module']), case['function'])
+        out.append(fn(*case.get('args', []), **case.get('kwargs', {})) == case['expected'])
+    except Exception:
+        out.append(False)
+print(json.dumps(out))
+"""
+        exercises = {p["id"]: (p, private, reference)
+                     for p, private, reference in curriculum.projects(curriculum.PRACTICE / "curriculum")}
+        for pid in ("E1037", "E1038", "E1039"):
+            with self.subTest(problem=pid), TemporaryDirectory() as temp:
+                problem, private, reference = exercises[pid]
+                cases = json.loads(private["cases.json"])
+                grading.parse_private_tests(private)
+
+                def write(files):
+                    for name, content in files.items():
+                        path = Path(temp, name)
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.write_text(content, encoding="utf-8")
+
+                def run():
+                    result = subprocess.run([sys.executable, "-B", "-c", script], cwd=temp,
+                                            input=json.dumps(cases), capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    return json.loads(result.stdout)
+
+                write(problem["files"])
+                initial = run()
+                self.assertTrue(all(not result for case, result in zip(cases, initial) if case["dimension"] == "D1"))
+                self.assertTrue(all(result for case, result in zip(cases, initial) if case["dimension"] == "D2"))
+                write(reference)
+                self.assertTrue(all(run()))
 
     def test_evidence_is_frozen_and_formal_grade_needs_teacher(self):
         student, sid = self.student("student_review")

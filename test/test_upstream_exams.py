@@ -39,7 +39,7 @@ class UpstreamExams(ApiTestCase):
     def test_mixed_catalog_and_editable_source_counts(self):
         student, _ = self.student("verified_reader")
         catalog_page = self.request(student, "GET", "/problems?view=summary&page_size=100")
-        self.assertEqual(catalog_page["total"], 36)
+        self.assertEqual(catalog_page["total"], 39)
         upstream = [p for p in catalog_page["items"] if p["id"] in curriculum.UPSTREAM_IDS]
         self.assertEqual(len({p["benchmark"]["instanceId"] for p in upstream}), 22)
         self.assertEqual(sum(p["benchmark"]["difficulty"] == ">4 hours" for p in upstream), 3)

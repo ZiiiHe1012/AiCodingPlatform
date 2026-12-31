@@ -16,7 +16,7 @@ class PythonBrowserTests(BrowserTestCase):
         expect(page.get_by_role("link", name=self.username)).to_be_visible()
         updated = {p["id"]: (p, fixes) for p, _, fixes in curriculum.projects(curriculum.PRACTICE / "curriculum")}
         with patch("backend.sandbox.execute", side_effect=AssertionError("Unexpected server-side container")) as docker:
-            for pid in ("E1002", "E1005", "E1007", "E1008", "E1013", "E1014"):
+            for pid in ("E1002", "E1005", "E1007", "E1008", "E1013", "E1014", "E1037", "E1038", "E1039"):
                 with self.subTest(problem=pid, stage="starter"):
                     page.goto(self.origin + "/workspace/" + pid)
                     page.get_by_role("button", name="检查项目").click()
@@ -67,7 +67,7 @@ class LargeProjectBrowserTests(BrowserTestCase):
         self.login()
         page = self.page
         page.get_by_role("navigation").get_by_role("link", name="探索题库").click()
-        expect(page.locator(".count-badge").first).to_have_text("36")
+        expect(page.locator(".count-badge").first).to_have_text("39")
         page.get_by_role("button", name="xarray").click()
         expect(page.locator(".count-badge").first).to_have_text("1")
         with page.expect_popup() as opened:

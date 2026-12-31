@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
-from backend import evaluation, local_runner
+from backend import create_app, evaluation, local_runner
 from test.support import ApiTestCase
 
 
@@ -36,6 +36,22 @@ class ExamFlowTests(ApiTestCase):
         return self.request(client, "PUT", path, headers=headers, status=status, data={
             "files": {"work.txt": content}, "activeFile": "work.txt", "version": version,
         })
+
+    def test_backup_restore_preserves_submitted_exam_and_receipt(self):
+        self.save(self.alice, self.alice_draft, self.alice_headers, 0, "保存在交卷前")
+        original = self.request(self.alice, "POST", self.exam + "/answer-sheet", headers=self.alice_headers, status=201)
+        cli = self.app.test_cli_runner()
+        backup = cli.invoke(args=["backup"])
+        self.assertEqual(backup.exit_code, 0, backup.output)
+        destination = self.root / "exam-restore.sqlite3"
+        restored = cli.invoke(args=["restore", backup.output.strip(), str(destination)])
+        self.assertEqual(restored.exit_code, 0, restored.output)
+        app = create_app({"TESTING": True, "DATABASE": str(destination), "BACKUP_DIR": str(self.root / "backups")})
+        student = app.test_client()
+        self.request(student, "POST", "/auth/login", data={"username": "alice", "password": "test-password"})
+        sheet = self.request(student, "GET", self.exam + "/answer-sheet")
+        self.assertEqual(sheet["receipt"], original["receipt"])
+        self.assertEqual(sheet["drafts"]["E1001"]["files"], {"work.txt": "保存在交卷前"})
 
     def test_exam_overview_keeps_progress_and_omits_project_contents(self):
         self.save(self.alice, self.alice_draft, self.alice_headers, 0, "work")
