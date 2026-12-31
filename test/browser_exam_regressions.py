@@ -51,3 +51,13 @@ class ExamPageTests(BrowserTestCase):
         page = self.open_page("/leaderboard")
         expect(page.locator(".el-empty")).to_contain_text("榜单")
         expect(page.get_by_text("封存榜单")).to_have_count(0)
+
+    def test_audit_tab_displays_the_change_reason_and_target(self):
+        admin = self.login_builtin("builtin-admin")
+        self.request(admin, "PATCH", f"/admin/users/{self.student_id}/role",
+                     data={"role": "teacher", "reason": "担任助教"})
+        page = self.open_page("/admin", "builtin-admin")
+        page.get_by_text("操作审计", exact=True).click()
+        row = page.get_by_role("row").filter(has_text="担任助教")
+        expect(row).to_contain_text(self.student_id)
+        expect(row).to_contain_text("student → teacher")
