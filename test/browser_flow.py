@@ -712,7 +712,8 @@ class SettingsBrowserTests(BrowserTestCase):
         toggle = page.get_by_role("button", name="展开左侧导航")
         toggle.click()
         nav = page.get_by_role("navigation", name="主导航")
-        expect(nav.get_by_role("link")).to_have_count(9)
+        expect(nav.get_by_role("link")).to_have_text(
+            ["个人主页", "探索题库", "考试中心", "我的班级", "学习记录", "排行榜", "开放 API"])
         expect(page.get_by_role("button", name="关闭导航")).to_be_focused()
         page.keyboard.press("Escape")
         expect(toggle).to_be_focused()

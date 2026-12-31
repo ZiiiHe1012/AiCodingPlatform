@@ -177,6 +177,7 @@ onBeforeUnmount(() => {
         </li>
       </ol>
       <p v-if="paper.receipt" class="receipt">交卷回执 <code>{{ paper.receipt }}</code></p>
+      <p v-else-if="!platform?.examReadOnly" class="receipt">「提交项目」只提交当前题。完成整卷后请点「交卷」，以各题最后保存的内容为准。</p>
     </template>
   </div>
 </template>

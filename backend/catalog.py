@@ -41,6 +41,10 @@ def init_db(conn):
           status TEXT NOT NULL, metadata TEXT NOT NULL, private_tests TEXT NOT NULL DEFAULT '{}',
           reference_files TEXT NOT NULL DEFAULT '{}', PRIMARY KEY(problem_id,version), UNIQUE(problem_id,seq));
         CREATE INDEX IF NOT EXISTS versions_by_status ON problem_versions(status,problem_id,seq);
+        CREATE TABLE IF NOT EXISTS problem_solutions (
+          problem_id TEXT NOT NULL, version TEXT NOT NULL, content TEXT NOT NULL,
+          PRIMARY KEY(problem_id,version),
+          FOREIGN KEY(problem_id,version) REFERENCES problem_versions(problem_id,version) ON DELETE CASCADE);
         CREATE TABLE IF NOT EXISTS project_imports (
           id TEXT PRIMARY KEY, bank_id TEXT NOT NULL REFERENCES banks(id),
           owner_id TEXT NOT NULL REFERENCES users(id), filename TEXT NOT NULL, contents BLOB,
@@ -61,6 +65,9 @@ def init_db(conn):
         conn.execute("""INSERT OR IGNORE INTO problem_versions
             (problem_id,seq,version,status,metadata,private_tests,reference_files) VALUES(?,?,?,?,?,?,?)""",
                      (p["id"], seq, p["version"], p["status"], obj(p), obj(private), obj(reference)))
+    solutions = json.loads((curriculum.PRACTICE / "solutions.json").read_text(encoding="utf-8"))
+    conn.executemany("INSERT OR IGNORE INTO problem_solutions VALUES(?,?,?)",
+                     [(*ref.split("@"), content) for ref, content in solutions.items()])
     conn.commit()
 
 
@@ -154,6 +161,14 @@ def get_project_row(problem_id, version=None, manage=False):
 
 def get_problem(problem_id, version=None):
     return problem_dict(get_project_row(problem_id, version))
+
+
+def practice_version(project):
+    # Reports can outlive a publication or membership. Check access without loading project files.
+    row = db().execute(f"""SELECT v.version FROM projects p JOIN banks b ON b.id=p.bank_id
+        JOIN problem_versions v ON v.problem_id=p.id WHERE p.id=? AND v.status='已发布'
+        AND {READ_BANK} ORDER BY v.seq DESC LIMIT 1""", (project, uid(), uid())).fetchone()
+    return row[0] if row else None
 
 
 def get_private_tests(problem_id, version):
@@ -338,7 +353,23 @@ def list_projects():
 @bp.get("/problems/<project>")
 def detail(project):
     row = get_project_row(project, request.args.get("version"), request.args.get("manage") == "1")
-    return ok(problem_dict(row))
+    data = problem_dict(row)
+    if solution_text(row["problem_id"], row["version"]):
+        data["hasSolution"] = True
+    return ok(data)
+
+
+def solution_text(project, version):
+    row = db().execute("SELECT content FROM problem_solutions WHERE problem_id=? AND version=?",
+                       (project, version)).fetchone()
+    return row[0] if row else ""
+
+
+def save_solution(project, version, content):
+    if not isinstance(content, str) or len(content) > 10000:
+        fail(400, "参考题解必须是 10000 字以内的文本")
+    if content.strip():
+        db().execute("INSERT INTO problem_solutions VALUES(?,?,?)", (project, version, content.strip()))
 
 
 def store_project(bank, data, private=None, reference=None):
@@ -359,6 +390,7 @@ def create_project():
     text_field(data.get("title"), "题名", 120)
     private, reference = packages.author_materials(raw)
     project = store_project(bank, data, private, reference)
+    save_solution(project, "v1.0", raw.get("solution", ""))
     audit("创建工程任务", project)
     db().commit()
     return ok(problem_dict(get_project_row(project, manage=True)), 201)
@@ -379,6 +411,7 @@ def new_version(project):
     version = f"v{seq}.0"
     db().execute("INSERT INTO problem_versions VALUES(?,?,?,'草稿',?,?,?)",
                  (project, seq, version, obj(data), obj(private), obj(reference)))
+    save_solution(project, version, raw["solution"] if "solution" in raw else solution_text(project, previous["version"]))
     audit("创建题目版本", f"{project}@{version}")
     db().commit()
     return ok(problem_dict(get_project_row(project, version, True)), 201)
@@ -481,8 +514,12 @@ def class_roster(class_id):
                ORDER BY m.user_id""", (class_id,))]
 
 
+def class_manager(row):
+    return g.user["role"] == "admin" or (g.user["role"] == "teacher" and row["teacher_id"] == uid())
+
+
 def classroom(row):
-    manager = g.user["role"] == "admin" or (g.user["role"] == "teacher" and row["teacher_id"] == uid())
+    manager = class_manager(row)
     teacher = db().execute("SELECT nickname FROM users WHERE id=?", (row["teacher_id"],)).fetchone()[0]
     members = db().execute("""SELECT u.id,u.nickname name,m.joined FROM memberships m JOIN users u
                   ON u.id=m.user_id WHERE m.class_id=? ORDER BY m.joined,u.id""", (row["id"],)).fetchall()
@@ -495,13 +532,16 @@ def invite_code():
     return secrets.token_hex(5).upper()
 
 
-@bp.get("/classes")
-def list_classes():
+def visible_classes():
     current = uid()
-    rows = db().execute("""SELECT * FROM classes c WHERE (c.teacher_id=? AND ?='teacher') OR ?='admin' OR EXISTS
+    return db().execute("""SELECT * FROM classes c WHERE (c.teacher_id=? AND ?='teacher') OR ?='admin' OR EXISTS
            (SELECT 1 FROM memberships m WHERE m.class_id=c.id AND m.user_id=?) ORDER BY c.name""",
                         (current, g.user["role"], g.user["role"], current))
-    return ok([classroom(r) for r in rows])
+
+
+@bp.get("/classes")
+def list_classes():
+    return ok([classroom(r) for r in visible_classes()])
 
 
 @bp.post("/classes")

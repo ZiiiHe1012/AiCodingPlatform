@@ -115,7 +115,7 @@ async function change(publish: boolean) {
         <RouterLink class="text-link" :to="{ path: '/exams', query: { room: route.query.room } }"><Icon name="back" :size="16" />考试中心</RouterLink>
         <h1>{{ exam.title }}</h1>
       </div>
-      <span class="tag" :class="started ? 'green' : 'blue'">{{ exam.receipt ? "已交卷" : exam.status }}</span>
+      <span class="tag" :class="started ? 'green' : 'blue'">{{ exam.receipt && !exam.published ? "已交卷" : exam.status }}</span>
     </PageHeading>
     <div class="paper-layout" :class="{ monitoring, compact: monitoring && !rulesOpen }">
       <section class="panel paper-info" :class="{ 'actions-first': monitoring || exam.receipt || (answering && resumeIndex >= 0) }">

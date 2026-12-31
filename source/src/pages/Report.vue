@@ -4,8 +4,10 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import { downloadProject } from "../project";
-import { examOverviewPath } from "../workspaceWindow";
+import { examOverviewPath, workspacePath } from "../workspaceWindow";
 import GradeEvidence from "../components/GradeEvidence.vue";
+import ReferenceSolution from "../components/ReferenceSolution.vue";
+import ProblemDiscussions from "../components/ProblemDiscussions.vue";
 import Icon from "../components/Icon.vue";
 import { state, userId } from "../store";
 import type { Submission } from "../types";
@@ -47,6 +49,7 @@ const exam = computed(() =>
 const latestReport = ref<AssessmentReport | null>(null);
 const report = computed(() => latestReport.value?.submission_id === selected.value?.id ? latestReport.value : null);
 const loadError = ref("");
+const reading = ref(false);
 const allowed = computed(
   () =>
     selected.value &&
@@ -137,6 +140,7 @@ async function review() {
 }
 watch(() => selected.value?.id, () => {
   reviewDialog.value = false;
+  reading.value = false;
   reason.value = "";
   active.value = null;
   loadError.value = "";
@@ -169,13 +173,17 @@ onBeforeUnmount(() => {
 <template>
   <PageHeading scene="chart" compact>
     <div>
-      <RouterLink v-if="selected?.examId && route.query.paper === selected.examId"
-        class="text-link" :to="examOverviewPath(selected.examId)"><Icon name="back" :size="16" />返回试卷总览</RouterLink>
       <h1>成绩与学习报告</h1>
     </div>
-    <el-button @click="router.push('/problems')"
-      ><Icon name="book" :size="16" />继续练习</el-button
-    >
+    <RouterLink v-if="exam?.receipt" class="text-link" :to="examOverviewPath(exam.id)">
+      <Icon name="back" :size="16" />返回试卷总览
+    </RouterLink>
+    <el-button v-else-if="allowed && selected && !selected.examId && report?.can_practice" @click="router.push(workspacePath(selected.problemId))">
+      <Icon name="code" :size="16" />继续本题
+    </el-button>
+    <el-button v-else @click="router.push(selected?.examId ? '/exams' : '/problems')">
+      {{ selected?.examId ? '考试中心' : '探索题库' }}
+    </el-button>
   </PageHeading>
   <div class="report-layout">
     <aside v-if="history.length" class="panel report-history">
@@ -219,17 +227,27 @@ onBeforeUnmount(() => {
             >
           </div>
           <code class="submission-id">{{ selected.id }}</code>
+          <div v-if="released" class="report-actions">
+            <button v-if="report?.has_solution && (!exam || (exam.personal ? exam.receipt : exam.showSolutions))"
+              class="text-link" :aria-expanded="reading" @click="reading = !reading">
+              <Icon name="book" :size="16" />{{ reading ? "收起题解" : "参考题解" }}
+            </button>
+            <ProblemDiscussions v-if="exam && !exam.personal" :problem="selected.problemId" :exam="exam.id" />
+          </div>
         </div>
-        <div v-if="released && report?.exam_result" class="report-score">
+        <div v-if="released && report?.exam_result && report.exam_result.total > 1" class="report-score">
           <b>{{ report.exam_result.score.toFixed(2) }}</b>
           <span>全卷总分 · 已答 {{ report.exam_result.answered }}/{{ report.exam_result.total }} 题</span>
         </div>
         <div class="report-score">
           <b>{{ released ? score : "—" }}</b>
-          <span v-if="report?.exam_result">本题得分 · 占 {{ report.exam_result.weight }}%</span>
+          <span v-if="report?.exam_result?.total === 1">试卷得分 / 100</span>
+          <span v-else-if="report?.exam_result">本题得分 · 占 {{ report.exam_result.weight }}%</span>
           <span v-else>{{ released ? "综合得分 / 100" : "成绩尚未发布" }}</span>
         </div>
       </section>
+      <ReferenceSolution v-if="reading && released && problem?.version" class="panel"
+        :problem="selected.problemId" :version="problem.version" :exam="selected.examId" />
       <p v-if="loadError" role="status" class="notice">{{ loadError }}，正在重新获取报告。</p>
       <template v-if="selected.scores && released"
         ><div class="report-score-grid">
@@ -447,6 +465,9 @@ onBeforeUnmount(() => {
 .history-list { position: relative; display: grid; gap: 6px; max-height: calc(100dvh - 96px); overflow: auto; }
 .history-picker { display: none; }
 .submission-id { display: block; margin-top: 8px; }
+.report-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.report-actions button { min-height: 36px; }
+.report-actions button[aria-expanded=true] { font-weight: 600; }
 .history-row {
   display: block;
   text-align: left;

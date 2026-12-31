@@ -113,6 +113,7 @@ async function down(p: BankProblem) {
 <template>
   <PageHeading scene="folder">
     <div>
+      <RouterLink to="/problems" class="text-link"><Icon name="back" :size="16" />探索题库</RouterLink>
       <h1>题库管理</h1>
     </div>
     <div class="button-row">
@@ -142,9 +143,6 @@ async function down(p: BankProblem) {
           {{ b.visibility === "class" ? "班级共享" : "仅自己" }}
         </p>
       </div>
-    </button>
-    <button class="text-link" @click="router.push('/mock')">
-      <Icon name="code" />创建个人模拟<Icon name="arrow" :size="15" />
     </button>
   </div>
   <section class="panel">

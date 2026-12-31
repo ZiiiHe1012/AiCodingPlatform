@@ -10,7 +10,7 @@ from flask import request, send_file, url_for
 from werkzeug.exceptions import HTTPException
 
 from .catalog import (bp, owned_bank, problems_with, public_metadata, store_project,
-                      text_field, reserve_write, get_project_row, managed_bank_by_project, version_parts)
+                      text_field, reserve_write, get_project_row, managed_bank_by_project, version_parts, solution_text)
 from .core import audit, body, db, fail, files, ident, obj, ok, uid
 from .grading import parse_private_tests
 
@@ -176,7 +176,10 @@ def get_author_materials(ref):
     project, version = version_parts(ref, None)
     managed_bank_by_project(project)
     row = get_project_row(project, version, manage=True)
-    return ok({key: json.loads(row[key]) for key in ("private_tests", "reference_files")})
+    materials = {key: json.loads(row[key]) for key in ("private_tests", "reference_files")}
+    if content := solution_text(project, row["version"]):
+        materials["solution"] = content
+    return ok(materials)
 
 
 @bp.get("/problem-versions/<ref>/package")

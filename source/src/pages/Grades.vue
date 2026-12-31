@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import LoadState from "../components/LoadState.vue";
 import PageHeading from "../components/PageHeading.vue";
-import { ref, computed, onMounted, onBeforeUnmount, toRefs } from "vue";
+import { ref, computed, onMounted, onBeforeUnmount, toRefs, watch } from "vue";
 import { useListView } from "../listView";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
@@ -31,6 +31,8 @@ if ((requested && requested !== examId.value) || !exams.value.some(e => e.id ===
 }
 if (!filters.includes(filter.value)) filter.value = filters[0];
 const exam = computed(() => exams.value.find(e => e.id === examId.value));
+const shareSolutions = ref(false);
+watch(examId, () => { shareSolutions.value = false; });
 const allRows = ref<GradeRow[]>([]);
 const shown = computed(() => allRows.value.filter(r => filter.value === "全部状态" || r.status === filter.value));
 const average = computed(() => {
@@ -154,12 +156,15 @@ async function publish() {
   const current = exam.value;
   if (!current) return;
   try {
-    await ElMessageBox.confirm("成绩将对本场考生开放。", "确认发布成绩");
+    const share = current.published || shareSolutions.value;
+    const message = current.published ? "本场考生将可以查看已填写的参考题解。"
+      : share ? "成绩和已填写的参考题解将同时对本场考生开放。" : "本次仅公布成绩，之后仍可开放参考题解。";
+    await ElMessageBox.confirm(message, current.published ? "开放参考题解" : "确认发布成绩");
     busy.value = true;
-    const updated = await request<Exam>("POST", "/exams/" + encodeURIComponent(current.id) + "/grades/publish", {});
+    const updated = await request<Exam>("POST", "/exams/" + encodeURIComponent(current.id) + "/grades/publish", { showSolutions: share });
     Object.assign(current, updated);
     await refresh();
-    ElMessage.success("成绩已发布");
+    ElMessage.success(share ? "参考题解已开放" : "成绩已发布");
   } catch (e) { showError(e); await refresh(); } finally { busy.value = false; }
 }
 async function exportCSV() {
@@ -208,6 +213,9 @@ async function exportCSV() {
       ><span class="tag blue">{{
         exam?.published ? "成绩已发布" : !ended ? "考试未结束" : unresolved ? "有未完成的评分" : "待发布成绩"
       }}</span>
+      <el-checkbox v-if="exam && ended && !exam.published" v-model="shareSolutions">同时开放参考题解</el-checkbox>
+      <button v-else-if="exam?.published && !exam.showSolutions" class="text-link" :disabled="busy" @click="publish">开放参考题解</button>
+      <span v-else-if="exam?.showSolutions" class="muted tiny">参考题解已开放</span>
     </div>
   </section>
   <div class="stats-grid">

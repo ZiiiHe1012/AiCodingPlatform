@@ -1,0 +1,1 @@
+import{u as i,h as n}from"./index-ZA9fmICy.js";function a(e){return!!e&&(e.owner_id===i()||e.id==="builtin"&&n.role==="admin")}function o(e){return[e.file,e.field,e.message].filter(Boolean).join(" · ")}export{a as c,o as i};

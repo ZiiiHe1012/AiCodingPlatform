@@ -56,6 +56,12 @@ const routes = [
     meta: { title: "我的班级" },
   },
   {
+    path: "/classes/:room/discussions/:id",
+    name: "discussion",
+    component: () => import("./pages/Discussion.vue"),
+    meta: { title: "班级讨论" },
+  },
+  {
     path: "/exams",
     component: () => import("./pages/Exams.vue"),
     meta: { title: "考试中心" },
@@ -123,6 +129,7 @@ export const router = createRouter({
   routes,
   async scrollBehavior(to, from) {
     if (to.name === "exam-overview") return false;
+    if (to.path === "/classes" && to.query.tab === "discussion") return false;
     if (to.path === "/developer/docs" && to.hash) {
       // On a direct link the app mounts after router.isReady().
       await new Promise(requestAnimationFrame);
