@@ -94,3 +94,13 @@ class QueueRegressionTests(ApiTestCase):
             self.assertEqual((summary["queued_over_60"], summary["queued_over_180"]), (expected, expected))
             if expected:
                 self.request(owner, "POST", "/jobs/" + job["id"] + "/cancel")
+
+    def test_interrupted_model_output_only_recovers_a_complete_read(self):
+        read = '{"action":"read","file":"a.py"}'
+        edit = '{"action":"edit","file":"a.py","before":"a","after":"b"}'
+        suffix = '{"action":"finish","text":"done"}'
+        self.assertEqual(model_client.parse_answer(read + '{"action":', truncated=True)["file"], "a.py")
+        self.assertEqual(model_client.parse_answer(edit + suffix)["action"], "edit")
+        for interrupted in (edit, suffix, edit + suffix):
+            with self.subTest(interrupted=interrupted), self.assertRaises(ValueError):
+                model_client.parse_answer(interrupted, truncated=True)
