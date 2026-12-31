@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import LoadState from "../components/LoadState.vue";
+import ApiExample from "../components/ApiExample.vue";
 import PageHeading from "../components/PageHeading.vue";
 import { ref, onMounted, onBeforeUnmount } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
@@ -7,6 +8,7 @@ import { request } from "../services/api";
 import { errorText, showError } from "../services/management";
 import type { ApiKey } from "../types";
 import Icon from "../components/Icon.vue";
+import { apiRoot, endpoints } from "./apiEndpoints";
 const loadError = ref("");
 const keys = ref<ApiKey[]>();
 const dialog = ref(false);
@@ -46,26 +48,31 @@ async function revoke(id: string) {
     ElMessage.success("凭证已撤销");
   } catch(e) { showError(e); }
 }
-const copied = ref("");
+const copied = ref(false);
 let copyTimer: number;
-async function copy(value: string) {
+async function copySecret() {
   try {
-    await navigator.clipboard.writeText(value);
-    copied.value = value === sample ? "sample" : "secret";
+    await navigator.clipboard.writeText(secret.value);
+    copied.value = true;
     clearTimeout(copyTimer);
-    copyTimer = window.setTimeout(() => { copied.value = ""; }, 1800);
+    copyTimer = window.setTimeout(() => { copied.value = false; }, 1800);
   } catch { ElMessage.warning("当前浏览器无法使用剪贴板，请选中文字复制"); }
 }
 onMounted(load);
 onBeforeUnmount(() => clearTimeout(copyTimer));
-const sample = `curl "${location.origin}/api/v1/problems?view=summary&page_size=100" \\\n  -H "Authorization: Bearer <YOUR_API_KEY>"`;
+const sample = `curl "${apiRoot}/problems?view=summary&page_size=100" \\\n  -H "Authorization: Bearer <YOUR_API_KEY>"`;
 </script>
 <template>
   <PageHeading scene="terminal">
     <div><h1>开放 API 与凭证</h1></div>
-    <el-button type="primary" @click="dialog = true"
-      ><Icon name="plus" :size="16" />创建凭证</el-button
-    >
+    <div class="button-row">
+      <el-button type="primary" @click="dialog = true">
+        <Icon name="plus" :size="16" />创建凭证
+      </el-button>
+      <RouterLink class="el-button" to="/developer/docs">
+        <Icon name="book" :size="16" />API 文档
+      </RouterLink>
+    </div>
   </PageHeading>
   <div class="api-limits">
     <span><Icon name="activity" />每个凭证每分钟可读取 <b>60 次</b></span>
@@ -128,36 +135,23 @@ const sample = `curl "${location.origin}/api/v1/problems?view=summary&page_size=
     <section class="panel form-panel">
       <h2>获取可用题目</h2>
       <p class="muted">使用题目读取权限，按返回的题目编号获取完整工程。</p>
-      <div class="code-block-header">
-        <span>GET /api/v1/problems</span
-        ><button
-          class="icon-btn"
-          :aria-label="copied === 'sample' ? '已复制' : '复制 API 示例'"
-          @click="copy(sample)"
-        >
-          <Icon :name="copied === 'sample' ? 'success' : 'copy'" :size="16" />
-        </button>
-      </div>
-      <pre class="api-code">{{ sample }}</pre>
+      <ApiExample label="GET /api/v1/problems" :code="sample" copy-label="复制 API 示例" />
     </section>
     <section class="panel form-panel">
-      <h2>最小接口契约</h2>
-      <div
-        v-for="[method, path, desc] in [
-          ['GET', '/problems', '查询授权题目与版本'],
-          ['POST', '/submissions', '幂等提交个人练习'],
-          ['GET', '/submissions/{id}', '获取提交状态'],
-          ['GET', '/submissions/{id}/report', '获取报告，未就绪时 score=null'],
-        ]"
-        :key="path + method"
+      <h2>接口速查</h2>
+      <RouterLink
+        v-for="{ id, method, path, title } in endpoints"
+        :key="id"
+        :to="'/developer/docs#' + id"
         class="endpoint"
       >
         <span class="tag" :class="method === 'GET' ? 'green' : 'blue'">{{
           method
         }}</span
         ><code>{{ path }}</code>
-        <p>{{ desc }}</p>
-      </div>
+        <span>{{ title }}</span>
+        <Icon name="right" :size="14" />
+      </RouterLink>
       <details>
         <summary>请求格式与限制</summary>
         <p>统一前缀 /api/v1，响应包含 code、message、data、request_id。</p>
@@ -192,7 +186,7 @@ const sample = `curl "${location.origin}/api/v1/problems?view=summary&page_size=
     v-model="secretDialog"
     title="保存你的凭证"
     width="560px"
-    @closed="secret = ''; copied = ''"
+    @closed="secret = ''; copied = false"
     ><el-alert
       title="明文仅显示这一次，关闭后将无法再次查看。"
       type="warning"
@@ -202,8 +196,8 @@ const sample = `curl "${location.origin}/api/v1/problems?view=summary&page_size=
       <code>{{ secret }}</code>
     </div>
     <el-button
-      @click="copy(secret)"
-      ><Icon :name="copied === 'secret' ? 'success' : 'copy'" :size="16" />{{ copied === 'secret' ? '已复制' : '复制凭证' }}</el-button
+      @click="copySecret"
+      ><Icon :name="copied ? 'success' : 'copy'" :size="16" />{{ copied ? '已复制' : '复制凭证' }}</el-button
     >
 
     <template #footer
@@ -224,12 +218,12 @@ const sample = `curl "${location.origin}/api/v1/problems?view=summary&page_size=
 .api-doc-grid h2 { font-size: 18px; color: var(--ink); }
 .api-doc-grid details { font-size: 14px; line-height: 1.7; color: var(--secondary); }
 .api-doc-grid summary { padding: 16px 0; cursor: pointer; color: var(--blue); }
-.code-block-header { color: #c0dbff; background: #233858; border: 0; padding: 6px 14px; border-radius: 12px 12px 0 0; font-family: monospace; }
-.code-block-header button { color: white; }
-.code-block-header button:hover { background: #ffffff1f; }
-.api-code { color: #cdeafe; border-radius: 0 0 12px 12px; white-space: pre-wrap; }
-.endpoint code { color: var(--ink); font-size: 13px; }
-.endpoint p { color: var(--secondary); font-size: 13px; }
+.button-row a { margin-left: 0; gap: 7px; color: var(--blue); }
+.endpoint { display: flex; align-items: center; gap: 8px; color: var(--secondary); }
+.endpoint > .tag { margin: 0; }
+.endpoint code { color: var(--ink); font-size: 13px; margin-right: auto; }
+.endpoint span { white-space: nowrap; }
+.endpoint:hover, .endpoint:hover code { color: var(--blue); }
 @media (max-width: 1024px) {
   .api-doc-grid { grid-template-columns: minmax(0,1fr); gap: 6px; margin-top: 12px; }
   .api-limits { font-size: 13px; margin-bottom: 20px; }
