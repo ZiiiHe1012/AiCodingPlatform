@@ -52,3 +52,13 @@ class CatalogBrowserTests(BrowserTestCase):
         page.reload()
         page.get_by_role("button", name="实验题库").click()
         expect(page.get_by_placeholder("搜索题目名称")).to_be_visible()
+
+    def test_search_whitespace_does_not_hide_the_matching_problem(self):
+        page = self.open_page("/problems")
+        search = page.locator(".search-input input")
+        search.fill("   E1002   ")
+        rows = page.locator("tbody tr")
+        expect(rows).to_have_count(1)
+        expect(rows.first).to_contain_text("E1002")
+        search.fill("   ")
+        expect(rows.nth(1)).to_be_visible()
