@@ -74,3 +74,12 @@ class CatalogBrowserTests(BrowserTestCase):
         prompt.get_by_role("button", name="取消").click()
         expect(prompt).to_be_hidden()
         self.assertEqual(self.request(self.student_client, "GET", "/classes"), [])
+
+    def test_phone_width_reflows_catalog_and_keeps_search_usable(self):
+        self.page.set_viewport_size({"width": 375, "height": 812})
+        page = self.open_page("/problems")
+        search = page.locator(".search-input input")
+        search.fill("E1002")
+        expect(page.locator("tbody tr")).to_have_count(1)
+        expect(search).to_be_in_viewport()
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
