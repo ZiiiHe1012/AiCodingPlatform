@@ -119,3 +119,15 @@ class WorkspaceRegressionTests(BrowserTestCase):
             editor.get_by_role("button", name="返回题库").click()
         expect(page.locator(".search-input input")).to_have_value("E1002")
         expect(page.locator("tbody tr")).to_have_count(1)
+
+    def test_closing_preview_does_not_close_terminal_or_editor(self):
+        page = self.open_workspace("E1001")
+        with page.expect_popup() as opened:
+            page.get_by_role("button", name="个人沙箱").click()
+        terminal = opened.value
+        with terminal.expect_popup() as preview:
+            terminal.get_by_role("button", name="构建网页预览").click()
+        expect(preview.value.get_by_role("main", name="网页预览")).to_be_visible()
+        preview.value.close()
+        expect(terminal.get_by_label("终端命令")).to_be_enabled()
+        expect(page.locator(".monaco-editor").first).to_be_visible()
