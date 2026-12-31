@@ -38,3 +38,17 @@ class QueueRegressionTests(ApiTestCase):
                     with self.assertRaisesRegex(TransientServiceFault, text):
                         model_client.chat([{"role": "user", "content": "test"}], 32)
                     connect.return_value.close.assert_called()
+
+    def test_cancel_is_owner_only_idempotent_and_prevents_worker_claim(self):
+        owner, _ = self.student("queue_owner")
+        self.pair_runner(owner)
+        other, _ = self.student("queue_other")
+        job = self.request(owner, "POST", "/runs", status=202,
+                           data={"async": True, "problem_version_id": "E1002", "files": {"a.py": "pass"}})
+        path = "/jobs/" + job["id"]
+        self.request(other, "POST", path + "/cancel", status=403)
+        for _ in range(2):
+            self.assertEqual(self.request(owner, "POST", path + "/cancel")["status"], "cancelled")
+        with self.app.app_context():
+            self.assertFalse(evaluation.work_once(job["id"]))
+        self.assertEqual(self.request(owner, "GET", path)["status"], "cancelled")
