@@ -37,3 +37,16 @@ class AgentWorkspaceTests(TestCase):
             with self.subTest(level=level):
                 work = self.workspace(level, aiContext="当前文件")
                 self.assertEqual(set(work.tools), allowed)
+
+    def test_overlapping_reads_merge_and_edits_invalidate_cached_observations(self):
+        work = self.workspace(read_size=5)
+        work.read({"file": "a.py"})
+        work.read({"file": "a.py", "offset": 4})
+        self.assertFalse(work.read({"file": "a.py", "offset": 2}).progress)
+        with self.assertRaises(InvalidArguments):
+            work.read({"file": "a.py", "offset": True})
+        work.search({"find": "a ="})
+        self.assertFalse(work.search({"find": "a ="}).progress)
+        work.edit({"file": "a.py", "before": "a = 1", "after": "a = 9"})
+        self.assertTrue(work.search({"find": "a ="}).progress)
+        self.assertEqual(work.read({"file": "a.py"}).value["text"], "a = 9")
