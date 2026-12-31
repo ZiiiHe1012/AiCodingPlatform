@@ -14,3 +14,18 @@ class CatalogDeliveryTests(ApiTestCase):
                     "explanation": "\n".join(sections[:count])}
             self.request(reader, "POST", "/submissions", data=data, status=status,
                          headers={"Idempotency-Key": "marker-evidence"})
+
+    def test_course_project_preserves_human_review_metadata_in_public_export(self):
+        from backend.packages import inspect_package
+
+        reader, _ = self.student("course_export")
+        project = self.request(reader, "GET", "/problems/E1014")
+        self.assertTrue(project["requiresHumanReview"])
+        url = f"/api/v1/problem-versions/{project['problem_version_id']}/package"
+        with reader.get(url) as response:
+            self.assertEqual(response.status_code, 200)
+            package, warnings = inspect_package(response.data)
+        self.assertTrue(package["project"]["requiresHumanReview"])
+        self.assertEqual(package["project"]["entryFile"], project["entryFile"])
+        self.assertEqual((package["private"], package["reference"]), ({}, {}))
+        self.assertEqual([item["severity"] for item in warnings], ["warning"])
