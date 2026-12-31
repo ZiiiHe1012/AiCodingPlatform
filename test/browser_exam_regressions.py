@@ -38,3 +38,10 @@ class ExamPageTests(BrowserTestCase):
         page = self.open_page("/reports?exam=" + path.split("/")[-1])
         expect(page.get_by_text("本场考试暂无可查看的答卷报告")).to_be_visible()
         expect(page.get_by_text("申请复核", exact=True)).to_have_count(0)
+
+    def test_teacher_sees_unsubmitted_participant_without_a_numeric_grade(self):
+        self.paper()
+        page = self.open_page("/grades", "builtin-teacher")
+        row = page.get_by_role("row").filter(has_text=self.username)
+        expect(row).to_contain_text("未交卷")
+        expect(row.get_by_text("0", exact=True)).to_have_count(0)
