@@ -58,3 +58,25 @@ class ResultTests(ApiTestCase):
         grade, = self.request(self.teacher, "GET", self.path + "/grades")["items"]
         self.assertEqual(grade["score"], 28)
         self.assertEqual(grade["dimensions"], [28] * 6)
+
+    def test_freeze_preserves_ties_and_public_view_omits_names(self):
+        deadline = self.open_paper()
+        board = self.path + "/leaderboard"
+        self.request(self.reader, "GET", board, status=403)
+        scores = [{"user_id": uid, "nickname": name, "score": score, "dimensions": [70], "status": "已评分"}
+                  for uid, name, score in ((self.uid, "甲", 90), ("second", "乙", 90), ("third", "丙", 70))]
+        with patch("backend.assessments.now", return_value=deadline), \
+                patch.object(assessments, "rows_for", return_value=scores):
+            self.request(self.teacher, "POST", self.path + "/grades/publish", data={})
+            self.request(self.teacher, "PUT", board + "/freeze", data={"frozen": 1}, status=422)
+            for _ in range(2):
+                self.request(self.teacher, "PUT", board + "/freeze", data={"frozen": True})
+            internal = self.request(self.reader, "GET", board)
+            self.assertTrue(internal["frozen"])
+            self.assertEqual([entry["rank"] for entry in internal["entries"]], [1, 1, 3])
+            public = "/leaderboards/public/" + self.path.split("/")[-1]
+            entries = self.request(self.reader, "GET", public)["entries"]
+            self.assertEqual(sum(entry["mine"] for entry in entries), 1)
+            self.assertTrue(all("nickname" not in entry and "user_id" not in entry for entry in entries))
+            self.request(self.teacher, "PUT", board + "/freeze", data={"frozen": False})
+            self.assertFalse(self.request(self.reader, "GET", board)["frozen"])
