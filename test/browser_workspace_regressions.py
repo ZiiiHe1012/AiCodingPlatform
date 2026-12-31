@@ -44,3 +44,11 @@ class WorkspaceRegressionTests(BrowserTestCase):
         tokens = page.locator(".view-lines .view-line").first.locator("span > span")
         expect(tokens.first).to_have_text("def")
         expect(tokens.nth(1)).to_be_visible()
+
+    def test_python_terminal_does_not_offer_web_preview_for_nonweb_task(self):
+        page = self.open_workspace()
+        with page.expect_popup() as opened:
+            page.get_by_role("button", name="个人沙箱").click()
+        terminal = opened.value.get_by_role("main", name="个人沙箱")
+        expect(terminal.get_by_label("终端命令")).to_be_visible()
+        expect(terminal.get_by_role("button", name="构建网页预览")).to_have_count(0)
