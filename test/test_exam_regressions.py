@@ -67,3 +67,11 @@ class ExamRegressionTests(ApiTestCase):
         self.assertEqual(self.request(self.student_client, "POST", path, headers=headers), first)
         url = f"/workspaces/{paper['id']}/E1002?runtime=browser"
         self.assertEqual(self.request(self.student_client, "GET", url)["runner_status"], "closed")
+
+    def test_roster_subset_is_revalidated_when_publishing_a_draft(self):
+        options = {**self.paper, "selectedParticipants": [self.uid]}
+        draft = self.request(self.teacher, "POST", "/exams", status=201, data=options)
+        self.request(self.teacher, "DELETE", f"/classes/{self.room['id']}/members/{self.uid}")
+        path = "/exams/" + draft["id"]
+        self.request(self.teacher, "POST", path + "/publish", data={}, status=422)
+        self.assertEqual(self.request(self.teacher, "GET", path)["status"], "草稿")
