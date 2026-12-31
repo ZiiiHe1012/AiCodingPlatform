@@ -85,3 +85,13 @@ class WorkspaceRegressionTests(BrowserTestCase):
         expect(result.locator("strong")).to_have_text(["检查金额", "测试"])
         expect(result.locator("li")).to_have_count(2)
         expect(result.locator("li code")).to_have_text("total()")
+
+    def test_javascript_browser_check_reports_the_failed_public_test_without_submitting(self):
+        page = self.open_workspace("E1001")
+        with page.expect_response(lambda r: r.url.endswith("/runs")) as sent:
+            page.get_by_role("button", name="检查项目").click()
+        self.assertIs(sent.value.request.post_data_json["browser"], True)
+        output = page.locator(".run-output pre")
+        expect(output).to_contain_text("tests/project.test.ts", timeout=90000)
+        expect(output).to_contain_text("退出码 1")
+        self.assertEqual(self.request(self.student_client, "GET", "/submissions"), [])
