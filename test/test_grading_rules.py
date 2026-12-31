@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from werkzeug.exceptions import UnprocessableEntity
 
-from backend import assessments, exams, grading
+from backend import assessments, curriculum, exams, grading
 
 
 class WeightTests(unittest.TestCase):
@@ -24,6 +24,40 @@ class WeightTests(unittest.TestCase):
 
 
 class ObjectiveScoreTests(unittest.TestCase):
+    def test_practice_cases_are_distinct_and_preserve_weighted_scores(self):
+        projects = json.loads((curriculum.PRACTICE / "catalog_seed.json").read_text(encoding="utf-8"))
+        by_id = {p["id"]: p for p in projects}
+        for number in range(1001, 1013):
+            problem = by_id[f"E{number}"]
+            with self.subTest(problem=problem["id"]):
+                cases = grading.builtin_cases(problem)
+                probes = {json.dumps(probe, sort_keys=True) for _, probe, _ in cases}
+                self.assertEqual(len(probes), len(cases))
+                self.assertEqual(problem["weights"], [40, 15, 15, 10, 10, 10])
+                for dimension in ("D1", "D2"):
+                    self.assertGreaterEqual(sum(d == dimension for d, _, _ in cases), 3)
+                runs = [{"code": 0, "output": json.dumps(expected)} for _, _, expected in cases]
+                with patch.object(grading, "sandbox", side_effect=runs):
+                    rows = grading.objective_scores({}, problem, {}, lambda: None)
+                self.assertEqual([(r["id"], r["score"], r["weight"]) for r in rows],
+                                 [("D1", 100, 40), ("D2", 100, 15)])
+
+    def test_retry_limit_and_partial_credit(self):
+        projects = json.loads((curriculum.PRACTICE / "catalog_seed.json").read_text(encoding="utf-8"))
+        problem = next(p for p in projects if p["id"] == "E1010")
+
+        def retry_get_only_on_503(project, probe, problem, checkpoint):
+            request = probe["input"]
+            for calls, response in enumerate(request["responses"], 1):
+                if request["method"] != "GET" or response != 503 or calls == 3:
+                    break
+            return {"code": 0, "output": json.dumps([200 if response == 200 else None, calls])}
+
+        with patch.object(grading, "sandbox", side_effect=retry_get_only_on_503):
+            rows = grading.objective_scores({}, problem, {}, lambda: None)
+        self.assertEqual([r["score"] for r in rows], [50, 100])
+        self.assertEqual(assessments.weighted([50, 100, 100, 100, 100, 100], problem["weights"]), 80)
+
     def test_only_matching_output_with_a_successful_exit_counts(self):
         cases = [{"dimension": dim, "module": "main", "function": "double",
                   "args": [n], "expected": 2 * n}
