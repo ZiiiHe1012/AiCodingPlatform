@@ -39,3 +39,16 @@ class CatalogBrowserTests(BrowserTestCase):
         expect(page.get_by_text("个人资料已保存")).to_be_visible()
         page.reload()
         expect(field).to_have_value("软件测试二班")
+
+    def test_create_private_bank_and_reopen_it_after_refresh(self):
+        page = self.open_page("/banks")
+        page.get_by_role("button", name="新建题库", exact=True).click()
+        dialog = page.get_by_role("dialog", name="新建题库")
+        create = dialog.get_by_role("button", name="创建题库")
+        expect(create).to_be_disabled()
+        dialog.locator("input").first.fill("实验题库")
+        create.click()
+        expect(page.get_by_text("题库已创建")).to_be_visible()
+        page.reload()
+        page.get_by_role("button", name="实验题库").click()
+        expect(page.get_by_placeholder("搜索题目名称")).to_be_visible()
