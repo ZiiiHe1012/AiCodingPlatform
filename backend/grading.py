@@ -97,6 +97,9 @@ def builtin_cases(problem):
         # A duplicate may be acknowledged or explicitly rejected. Only state changes are graded.
         add("D1", "payment", [paid("p-20"), paid("p-20")], [ok, [None, 8, "paid", True]])
         add("D1", "payment", [paid("p-21"), paid("p-22")], [ok, [None, 8, "paid", None]])
+        add("D1", "payment", [paid("single")], [ok])
+        add("D1", "payment", [{"stock": 2}, paid("last")], [[False, 0, "paid", True]])
+        add("D2", "payment", [paid("overpaid", amount=9901)], [[True, 10, "pending", False]])
         add("D2", "payment", [paid("p-23", amount=9899)], [[True, 10, "pending", False]])
         add("D2", "payment", [paid("p-24", order="O-404")], [[True, 10, "pending", False]])
         add("D2", "payment", [{"stock": 1}, paid("p-25"), {"stock": 10}, paid("p-25")],
@@ -107,12 +110,18 @@ def builtin_cases(problem):
         a, b = person("A", "a@ex.cn"), person("B", "b@ex.cn")
         add("D1", "contacts", [person(" A ", " A@EX.CN "), b, a], [[a, b], [[3, True]], []])
         add("D1", "contacts", [b, a], [[b, a], [], []])
+        add("D1", "contacts", [a, person("Other", "A@EX.CN")], [[a], [[2, True]], []])
+        add("D1", "contacts", [person(" B ", " B@EX.CN ")], [[b], [], []])
+        add("D2", "contacts", [person("", a["email"]), a], [[a], [], [[1, True]]])
+        add("D2", "contacts", [a, a, a], [[a], [[2, True], [3, True]], []])
         add("D2", "contacts", [], [[], [], []])
         add("D2", "contacts", [person("", "x@ex.cn"), b, person("C", "bad"), b],
             [[b], [[4, True]], [[1, True], [3, True]]])
     elif problem["id"] == "E1008" and problem.get("repository") == "billing-core":
         for dimension, order_id, amount, member, coupon, due in [
                 ("D1", "BK-7", 805, True, 100, 624), ("D1", "BK-8", 317, False, 53, 264),
+                ("D1", "BK-9", 1200, True, 0, 1080), ("D1", "BK-10", 999, False, 0, 999),
+                ("D2", "BK-11", 100, True, 90, 0), ("D2", "BK-12", 1, False, 0, 1),
                 ("D2", "BK-9", 52, True, 70, 0), ("D2", "BK-10", 0, False, 0, 0)]:
             order = {"id": order_id, "amount": amount}
             user = {"id": "member-3", "member": member}
@@ -126,6 +135,11 @@ def builtin_cases(problem):
             add(dim, "approval", {"amount": amount, "steps": steps}, expected)
         approval("D1", 5000, [decision(manager)], [["approved", 1]])
         approval("D1", 5001, [decision(manager), decision(finance)], [["finance_pending", 1], ["approved", 2]])
+        rejection = {**decision(manager, "reject"), "reason": "缺少凭证"}
+        approval("D1", 1200, [rejection], [["rejected", 1]])
+        approval("D1", 8000, [decision(manager)], [["finance_pending", 1]])
+        approval("D2", 350, [decision({"id": "candidate", "role": "manager"})], [["pending", 0]])
+        approval("D2", 350, [rejection, decision(manager)], [["rejected", 1], ["rejected", 1]])
         approval("D2", 100, [decision(manager), decision(manager)], [["approved", 1], ["approved", 1]])
         approval("D2", 200, [decision(manager, "reject")], [["pending", 0]])
     elif problem["id"] == "E1001" and problem.get("repository") == "support-desk":
@@ -133,6 +147,13 @@ def builtin_cases(problem):
         def ticket_case(dim, steps, result):
             add(dim, "ticket", {"ticket": ticket, "steps": steps}, result)
         ticket_case("D1", [{"assignee": "lin"}], ["ok", "open", "lin", True])
+        active = [{"assignee": "lin"}, {"status": "active"}]
+        ticket_case("D1", active, ["ok", "active", "lin", True])
+        add("D1", "ticket", {"ticket": {**ticket, "assignee": "lin"}, "steps": [{"status": "active"}]},
+            ["ok", "active", "lin", True])
+        ticket_case("D2", active + [{"status": "resolved", "resolution": ""}], ["rejected", True])
+        ticket_case("D2", [{"assignee": "lin"}, {"status": "resolved", "resolution": "完成"}],
+                    ["rejected", True])
         ticket_case("D1", [{"assignee": "lin"}, {"status": "active"}, {"resolution": "已修复", "status": "resolved"}],
                     ["ok", "resolved", "lin", True])
         ticket_case("D2", [{"assignee": "chen"}], ["rejected", True])
@@ -141,6 +162,9 @@ def builtin_cases(problem):
         teammate = {"id": "fixture-member", "team": "B"}
         add("D1", "document", {"id": "D-1", "actor": teammate}, "D-1")
         add("D1", "document", {"id": "D-2", "actor": teammate}, "D-2")
+        external = {"id": "fixture-external", "team": "A"}
+        add("D1", "document", {"id": "D-2", "actor": external}, "D-2")
+        add("D2", "document", {"id": "D-1", "actor": external}, "forbidden")
         add("D2", "document", {"id": "missing-fixture", "actor": teammate}, "not_found")
         # Reuse the author-supplied permission contract from the immutable problem snapshot.
         add("D2", "published_checks", {"source": problem["files"]["tests/project.test.ts"]}, True)
@@ -148,6 +172,10 @@ def builtin_cases(problem):
         for dim, channel, outcomes, result in [
             ("D1", "email", ["temporary", "temporary", "ok"], [True, 3]),
             ("D1", "sms", ["ok"], [True, 1]),
+            ("D1", "sms", ["temporary", "ok"], [True, 2]),
+            ("D1", "email", ["ok"], [True, 1]),
+            ("D2", "sms", ["temporary", "permanent", "ok"], [False, 2]),
+            ("D2", "email", ["temporary"] * 3 + ["ok"], [False, 3]),
             ("D2", "email", ["permanent"], [False, 1]),
             ("D2", "unsupported", ["ok"], [False, 0]),
         ]:
@@ -155,13 +183,21 @@ def builtin_cases(problem):
     elif problem["id"] == "E1006" and problem.get("repository") == "customer-search":
         add("D1", "search", ["slow", "latest"], [["latest"], False, False])
         add("D1", "search", ["broken", "retry"], [["retry"], False, False])
+        add("D1", "search", ["first", "second"], [["second"], False, False])
+        add("D1", "search", ["first", "", "again"], [["again"], False, False])
+        add("D2", "search", ["first", ""], [[], False, False])
+        add("D2", "search", ["slow", "broken"], [[], False, True])
         add("D2", "search", ["slow", ""], [[], False, False])
         add("D2", "search", ["broken"], [[], False, True])
     elif problem["id"] == "E1009" and problem.get("repository") == "event-booking":
         joined = [["join", "N"], ["join", "O"], ["join", "P"]]
         queue = [["N", "confirmed"], ["O", "waiting"], ["P", "waiting"]]
-        def booking(dim, steps, result):
-            add(dim, "booking", {"capacity": 1, "steps": steps}, result)
+        def booking(dim, steps, result, capacity=1):
+            add(dim, "booking", {"capacity": capacity, "steps": steps}, result)
+        booking("D1", joined, [["N", "confirmed"], ["O", "confirmed"], ["P", "waiting"]], capacity=2)
+        booking("D1", joined + [["cancel", "O"], ["cancel", "N"]], [["P", "confirmed"]])
+        booking("D2", joined + [["cancel", "P"]], queue[:2])
+        booking("D2", joined + [["cancel", "N"], ["cancel", "N"]], [["O", "confirmed"], ["P", "waiting"]])
         booking("D1", joined, queue)
         booking("D1", joined + [["cancel", "N"]], [["O", "confirmed"], ["P", "waiting"]])
         booking("D2", joined + [["join", "N"], ["join", "P"]], queue)
@@ -170,6 +206,9 @@ def builtin_cases(problem):
         for dim, method, responses, result in [
             ("D1", "GET", [503, 503, 200], [200, 3]),
             ("D1", "GET", ["network", 200], [200, 2]),
+            ("D1", "GET", [200], [200, 1]),
+            ("D1", "GET", [500, "network", 200], [200, 3]),
+            ("D2", "GET", [503, 503, 503, 200], [None, 3]),
             ("D2", "POST", [503, 200], [None, 1]),
             ("D2", "GET", [404, 200], [None, 1]),
             ("D2", "GET", ["abort", 200], [None, 1]),
@@ -182,6 +221,9 @@ def builtin_cases(problem):
         a, b = release("first", 1), release("previous", 3)
         for dim, history, result in [
             ("D1", [b, a], "previous"), ("D1", [a, release("test", 4, env="test")], "first"),
+            ("D1", [a, b, release("other", 4, service="worker")], "previous"),
+            ("D1", [a, release("newest", 4), b], "newest"),
+            ("D2", [], None), ("D2", [release("same-time", 5), a], "first"),
             ("D2", [a, release("future", 6), release("failure", 4, status="failed")], "first"),
             ("D2", [release("other", 4, service="other")], None),
         ]:
@@ -191,8 +233,13 @@ def builtin_cases(problem):
                   {"id": "two", "month": "2026-02", "status": "refunded", "amount": 400},
                   {"id": "three", "month": "2026-03", "status": "paid", "amount": 800}]
         feb, mar, empty = {"count": 1, "total": 123}, {"count": 1, "total": 800}, {"count": 0, "total": 0}
+        extra = {**orders[0], "id": "four", "amount": 77}
         for dim, rows, months, values in [
             ("D1", orders, ["2026-02"], [feb]), ("D1", orders, ["2026-03"], [mar]),
+            ("D1", orders + [extra], ["2026-02"], [{"count": 2, "total": 200}]),
+            ("D1", [extra, orders[2]], ["2026-03", "2026-02"], [mar, {"count": 1, "total": 77}]),
+            ("D2", orders[1:2], ["2026-02"], [empty]),
+            ("D2", orders, ["2026-04", "2026-03"], [empty, mar]),
             ("D2", orders, ["2026-03", "2026-02", "2026-03"], [mar, feb, mar]),
             ("D2", [], ["2026-04"], [empty]),
         ]:
