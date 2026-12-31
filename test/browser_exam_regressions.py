@@ -1,0 +1,34 @@
+from playwright.sync_api import expect
+
+from backend.auth import BUILTIN_ACCOUNTS
+from test.browser_flow import BrowserTestCase
+
+
+class ExamPageTests(BrowserTestCase):
+    def open_page(self, path, account=None):
+        username, password = BUILTIN_ACCOUNTS[account][:2] if account else (self.username, "test-password")
+        response = self.page.request.post(self.origin + "/api/v1/auth/login",
+                                          data={"username": username, "password": password})
+        self.assertTrue(response.ok)
+        self.page.goto(self.origin + path)
+        return self.page
+
+    def paper(self, **settings):
+        room = self.request(self.teacher, "POST", "/classes", data={"name": "成绩班"}, status=201)
+        self.request(self.student_client, "POST", "/classes/join", data={"code": room["code"]})
+        paper = self.request(self.teacher, "POST", "/exams", status=201, data={
+            "title": "项目测验", "classId": room["id"], "durationMinutes": 30,
+            "problemIds": ["E1002"], "weights": [100], **settings,
+        })
+        path = "/exams/" + paper["id"]
+        self.request(self.teacher, "POST", path + "/publish", data={})
+        return path
+
+    def test_entry_requires_explicit_rule_acceptance_on_each_visit(self):
+        page = self.open_page(self.paper())
+        enter = page.get_by_role("button", name="进入考试", exact=True)
+        expect(enter).to_be_disabled()
+        page.get_by_text("我已阅读并理解上述考试规则", exact=True).click()
+        expect(enter).to_be_enabled()
+        page.reload()
+        expect(enter).to_be_disabled()
