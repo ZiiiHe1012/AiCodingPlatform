@@ -33,11 +33,15 @@ class CatalogBrowserTests(BrowserTestCase):
         page.get_by_role("button", name="登录", exact=True).click()
         expect(page.locator(".personal-home")).to_be_visible()
         page.goto(self.origin + "/settings")
+        edit = page.get_by_role("link", name="编辑资料")
+        edit.click()
         field = page.get_by_placeholder("填写你所属的班级")
         field.fill("软件测试二班")
-        page.get_by_role("button", name="保存资料").click()
+        page.get_by_role("button", name="保存修改").click()
         expect(page.get_by_text("个人资料已保存")).to_be_visible()
+        expect(page.get_by_text("软件测试二班", exact=True)).to_be_visible()
         page.reload()
+        edit.click()
         expect(field).to_have_value("软件测试二班")
 
     def test_create_private_bank_and_reopen_it_after_refresh(self):
