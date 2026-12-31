@@ -33,3 +33,13 @@ class ExamRegressionTests(ApiTestCase):
                 data = {**self.paper, "problemIds": ["E1002@v2.0", second], "weights": [40, 60]}
                 self.request(self.teacher, "POST", "/exams", data=data, status=422)
         self.assertEqual(self.request(self.teacher, "GET", "/exams"), [])
+
+    def test_failed_restore_does_not_append_history_or_change_active_file(self):
+        path = f"/drafts/{self.uid}:practice-E1002:E1002"
+        data = {"version": 0, "files": {"calc.py": "value = 1"}, "activeFile": "calc.py"}
+        saved = self.request(self.student_client, "PUT", path, data=data)
+        for version, expected, status in ((99, 1, 404), (1, 0, 409)):
+            self.request(self.student_client, "POST", path + "/restore", status=status,
+                         data={"version": version, "expected_version": expected})
+        self.assertEqual(self.request(self.student_client, "GET", path), saved)
+        self.assertEqual(len(self.request(self.student_client, "GET", path + "/versions")), 1)
