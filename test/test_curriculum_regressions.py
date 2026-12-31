@@ -49,3 +49,16 @@ class CatalogDeliveryTests(ApiTestCase):
                                                 "files": {entry: edited}, "activeFile": entry})
         self.assertEqual(self.request(reader, "GET", path)["files"], {**project["files"], entry: edited})
         self.assertNotEqual(self.request(reader, "GET", "/problems/E1015")["files"][entry], edited)
+
+    def test_sympy_checkout_can_be_summarized_without_disclosing_teacher_materials(self):
+        reader, _ = self.student("sympy_catalog")
+        result = self.request(reader, "GET", "/problems?q=E1016&view=summary")
+        item, = result["items"]
+        self.assertEqual(item["id"], "E1016")
+        self.assertTrue(item["verifiedTests"])
+        self.assertNotIn("files", item)
+        self.assertNotIn("reference_files", item)
+        self.assertNotIn("private_tests", item)
+        path = "/problem-versions/" + item["problem_version_id"]
+        self.request(reader, "GET", path + "/author-materials", status=403)
+        self.request(reader, "GET", path + "/package?author=1", status=403)
