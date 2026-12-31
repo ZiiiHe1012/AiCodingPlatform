@@ -106,3 +106,16 @@ class WorkspaceRegressionTests(BrowserTestCase):
             expect(output).to_contain_text("sample-assertion", timeout=60000)
             expect(output).to_contain_text("退出码 1")
             docker.assert_not_called()
+
+    def test_return_from_separate_editor_keeps_filtered_catalog_open(self):
+        self.login()
+        page = self.page
+        expect(page.locator(".personal-home")).to_be_visible()
+        page.goto(self.origin + "/problems?q=E1002")
+        with page.expect_popup() as popup:
+            page.locator('a[href="/workspace/E1002"]').first.click()
+        editor = popup.value
+        with editor.expect_event("close"):
+            editor.get_by_role("button", name="返回题库").click()
+        expect(page.locator(".search-input input")).to_have_value("E1002")
+        expect(page.locator("tbody tr")).to_have_count(1)
