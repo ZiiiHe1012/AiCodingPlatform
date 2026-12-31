@@ -22,12 +22,25 @@ const routes = [
     meta: { title: "个人设置" },
   },
   {
+    path: "/settings/edit",
+    component: () => import("./pages/Settings.vue"),
+    props: { editing: true },
+    meta: { title: "编辑资料" },
+  },
+  {
     path: "/problems",
     component: () => import("./pages/Problems.vue"),
     meta: { title: "探索题库" },
   },
   {
+    path: "/workspace/exam/:examId",
+    name: "exam-overview",
+    component: () => import("./pages/ExamOverview.vue"),
+    meta: { title: "试卷总览" },
+  },
+  {
     path: "/workspace/:id",
+    name: "workspace",
     component: () => import("./pages/Workspace.vue"),
     meta: { title: "编程工作台" },
   },
@@ -104,6 +117,7 @@ export const router = createRouter({
   history: createWebHistory(),
   routes,
   scrollBehavior(to, from) {
+    if (to.name === "exam-overview") return false;
     if (["/problems", "/exams", "/banks", "/grades"].includes(to.path)) return false;
     if (to.name === "reports" && from.name === "reports")
       return (document.querySelector(".report-layout")?.getBoundingClientRect().top ?? 0) < 0
@@ -123,7 +137,7 @@ function finishNavigation(to: RouteLocationNormalized) {
 router.afterEach(finishNavigation);
 router.onError((_, to) => finishNavigation(to));
 router.beforeEach(async (to) => {
-  if (to.path.startsWith("/workspace/")) void import("./components/CodeEditor.vue").catch(() => {});
+  if (to.name === "workspace") void import("./components/CodeEditor.vue").catch(() => {});
   pending = to;
   clearTimeout(loadingTimer);
   loadingTimer = window.setTimeout(() => { loadingPage.value = true; }, 160);

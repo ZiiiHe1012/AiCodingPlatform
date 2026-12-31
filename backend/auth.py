@@ -1,3 +1,4 @@
+import base64
 import json
 import re
 import secrets
@@ -27,6 +28,8 @@ def init_db(conn):
       nickname TEXT NOT NULL,password_hash TEXT NOT NULL,role TEXT NOT NULL DEFAULT 'student',
       enabled INTEGER NOT NULL DEFAULT 1,revision INTEGER NOT NULL DEFAULT 1,
       profile TEXT NOT NULL DEFAULT '{}',joined_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS user_avatars(user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      image BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),
       revision INTEGER NOT NULL,expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS login_limits(name TEXT PRIMARY KEY,count INTEGER NOT NULL,since INTEGER NOT NULL);
@@ -204,14 +207,47 @@ def logout():
     return response
 
 
+@bp.get("/users/me/avatar")
+def avatar():
+    row = db().execute("SELECT image FROM user_avatars WHERE user_id=?", (uid(),)).fetchone()
+    if not row:
+        fail(404, "尚未上传头像")
+    return row["image"], 200, {"Content-Type": "image/png"}
+
+
+def save_avatar(value):
+    if not isinstance(value, str):
+        fail(422, "头像格式不正确")
+    # Older clients send a color identifier or the unchanged avatar with profile edits.
+    if re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,159}", value) or value == profile(g.user)["avatar"]:
+        return value
+    prefix = "data:image/png;base64,"
+    if not value.startswith(prefix):
+        fail(422, "头像格式不正确")
+    if len(value) > 400 * 1024:
+        fail(422, "头像文件过大")
+    try:
+        image = base64.b64decode(value[len(prefix):], validate=True)
+    except ValueError:
+        fail(422, "头像数据无效")
+    # Only accept the 256 x 256 PNG thumbnail produced by the settings page.
+    if (not image.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x01\x00\x00\x00\x01\x00")
+            or b"IDAT" not in image or not image.endswith(b"\x00\x00\x00\x00IEND\xaeB\x60\x82")):
+        fail(422, "请上传有效的头像图片")
+    db().execute("INSERT OR REPLACE INTO user_avatars(user_id,image) VALUES(?,?)", (uid(), image))
+    return "/api/v1/users/me/avatar?v=" + ident("img")
+
+
 @bp.route("/users/me", methods=["GET", "PATCH"])
 def me():
     if request.method == "PATCH":
         data = body()
         values = json.loads(g.user["profile"])
-        for field, limit in (("bio", 500), ("className", 80), ("avatar", 160)):
+        for field, limit in (("bio", 500), ("className", 80)):
             if field in data:
                 values[field] = string(data[field], field, limit, optional=True)
+        if "avatar" in data:
+            values["avatar"] = save_avatar(data["avatar"])
         if "skills" in data:
             if not isinstance(data["skills"], list) or len(data["skills"]) > 20:
                 fail(422, "技术标签最多 20 项")

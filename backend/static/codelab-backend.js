@@ -101,7 +101,9 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
     }
     await Promise.all(tasks);
     const workspace = to.path.startsWith('/workspace/');
-    const eid = workspace ? to.query.exam : (to.name !== 'exam-builder' && to.params.id && to.path.startsWith('/exams/') ? to.params.id : null);
+    const overview = to.name === 'exam-overview';
+    const eid = workspace ? to.params.examId || to.query.exam
+      : to.path.startsWith('/exams/') && to.name !== 'exam-builder' && to.params.id;
     if (activeExam && (!workspace || activeExam!==eid)) endSession();
     if (eid) {
       const paper = await request('/exams/'+encodeURIComponent(eid));
@@ -111,7 +113,7 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
     if (workspace) {
       const pid = to.params.id;
       const exam = eid && state.exams.find(e=>e.id===eid);
-      if (exam && (!exam.participating || !exam.problemIds.includes(pid))) return user;
+      if (exam && (!exam.participating || !exam.problemIds.length || (!overview && !exam.problemIds.includes(pid)))) return user;
       if(exam && !exam.receipt && !session) {
         activeExam = eid;
         const acquire = async () => {
@@ -125,6 +127,7 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
         await acquire();
         clearInterval(renew); renew=setInterval(()=>acquire().catch(()=>{}),30000);
       }
+      if (overview) return user;
       const scope=eid || 'practice-'+pid;
       const key=profile.id+':'+scope+':'+pid;
       const [saved, usage, project] = await Promise.all([

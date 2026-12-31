@@ -212,6 +212,7 @@ export const api = {
           scores: null,
           version: 1,
           examId,
+          kind: "final",
           idempotencyKey: "final-" + examId + "-" + pid,
         });
       }

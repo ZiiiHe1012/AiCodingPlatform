@@ -102,8 +102,8 @@ function selectYear(value: number) {
     <section class="panel personal-header">
       <CodeScene studio />
       <div class="personal-identity">
-        <RouterLink to="/settings" class="personal-edit" aria-label="编辑资料" title="编辑资料">
-          <ProfileAvatar :name="profile.nickname" :color="profile.avatar" :size="92" />
+        <RouterLink to="/settings/edit" class="personal-edit" aria-label="编辑资料" title="编辑资料">
+          <ProfileAvatar :name="profile.nickname" :avatar="profile.avatar" :size="92" />
           <span><Icon name="edit" :size="16" /></span>
         </RouterLink>
         <div class="personal-name">
@@ -146,7 +146,7 @@ function selectYear(value: number) {
         {{ nextExam.status === "进行中" ? "参加考试" : "查看安排" }}<Icon name="arrow" :size="16" />
       </RouterLink>
       <a v-if="latestDraft" :href="workspacePath(latestDraft.id)" target="_blank" rel="noopener"
-        @click="openWorkspaceWindow(latestDraft.id, undefined, $event)">
+        @click="openWorkspaceWindow(latestDraft.id, $event)">
         <Icon name="code" /><span><b>{{ latestDraft.title }}</b><small>最近保存于 {{ formatTime(latestDraft.draftAt!) }}</small></span>
         继续练习<Icon name="diagonal" :size="16" />
       </a>
@@ -164,7 +164,7 @@ function selectYear(value: number) {
             v-for="entry in recent"
             :key="entry.id"
             :href="workspacePath(entry.problemId)" target="_blank" rel="noopener"
-            @click="openWorkspaceWindow(entry.problemId, undefined, $event)"
+            @click="openWorkspaceWindow(entry.problemId, $event)"
             ><span class="personal-project-icon"
               ><Icon name="code" :size="19"
             /></span>
@@ -242,7 +242,7 @@ function selectYear(value: number) {
             v-for="p in selectedEntries"
             :key="p!.id"
             :href="workspacePath(p!.id)" target="_blank" rel="noopener"
-            @click="openWorkspaceWindow(p!.id, undefined, $event)"
+            @click="openWorkspaceWindow(p!.id, $event)"
             >{{ p!.title }}<Icon name="diagonal" :size="13"
           /></a>
         </div>
