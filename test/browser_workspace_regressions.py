@@ -52,3 +52,28 @@ class WorkspaceRegressionTests(BrowserTestCase):
         terminal = opened.value.get_by_role("main", name="个人沙箱")
         expect(terminal.get_by_label("终端命令")).to_be_visible()
         expect(terminal.get_by_role("button", name="构建网页预览")).to_have_count(0)
+
+    def ask(self, replies):
+        admin = self.login_builtin("builtin-admin")
+        self.request(admin, "PUT", "/settings/ai", data={"name": "offline", "url": "https://model.invalid"})
+        self.save_draft("app/payments.py", "def total(): return 0")
+        page = self.open_workspace()
+        page.get_by_placeholder("描述你的问题…").fill("检查当前返回值")
+        with page.expect_response(lambda r: r.url.endswith("/ai/messages")) as sent:
+            page.get_by_role("button", name="发送 AI 消息").click()
+        job_id = sent.value.json()["data"]["job_id"]
+        with self.app.app_context(), patch.object(model_client, "chat", side_effect=replies):
+            self.assertTrue(evaluation.work_once(job_id))
+        expect(page.locator(".ai-header .assistant-mark")).to_have_attribute("data-state", "done")
+        return page
+
+    def test_dismissing_suggestion_preserves_saved_work(self):
+        edit = {"action": "edit", "file": "app/payments.py", "before": "return 0", "after": "return 7"}
+        page = self.ask([(edit, 3), ({"action": "finish", "text": "已生成修改建议。"}, 4)])
+        page.get_by_role("button", name="预览文件建议").click()
+        dialog = page.get_by_role("dialog", name="确认应用 AI 建议")
+        expect(dialog).to_contain_text("return 7")
+        page.keyboard.press("Escape")
+        expect(dialog).to_be_hidden()
+        page.reload()
+        expect(page.locator(".view-lines").first).to_contain_text("return 0")
