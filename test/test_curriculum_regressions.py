@@ -37,3 +37,15 @@ class CatalogDeliveryTests(ApiTestCase):
         self.request(reader, "POST", "/runs", data=data, status=422)
         admin = self.login_builtin("builtin-admin")
         self.assertEqual(self.request(admin, "GET", "/admin/tasks")["total"], 0)
+
+    def test_marker_checkout_draft_keeps_import_tree_when_editing_one_source(self):
+        reader, uid = self.student("marker_checkout")
+        project = self.request(reader, "GET", "/problems/E1015")
+        entry = "src/_pytest/mark/structures.py"
+        self.assertEqual(project["entryFile"], entry)
+        path = f"/drafts/{uid}:practice-E1015:E1015"
+        edited = project["files"][entry] + "\n# candidate notes\n"
+        self.request(reader, "PUT", path, data={"baseVersion": project["version"], "version": 0,
+                                                "files": {entry: edited}, "activeFile": entry})
+        self.assertEqual(self.request(reader, "GET", path)["files"], {**project["files"], entry: edited})
+        self.assertNotEqual(self.request(reader, "GET", "/problems/E1015")["files"][entry], edited)
