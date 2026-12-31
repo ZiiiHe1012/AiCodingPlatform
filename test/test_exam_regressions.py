@@ -26,3 +26,10 @@ class ExamRegressionTests(ApiTestCase):
         self.assertEqual(self.request(self.teacher, "GET", self.path)["participantIds"], [self.uid])
         self.assertNotIn("participantIds", visible)
         self.assertEqual(visible["id"], paper["id"])
+
+    def test_pinned_and_unpinned_references_cannot_duplicate_one_problem(self):
+        for second in ("E1002", "E1002@v1.0", "E1002@v2.0"):
+            with self.subTest(second=second):
+                data = {**self.paper, "problemIds": ["E1002@v2.0", second], "weights": [40, 60]}
+                self.request(self.teacher, "POST", "/exams", data=data, status=422)
+        self.assertEqual(self.request(self.teacher, "GET", "/exams"), [])
