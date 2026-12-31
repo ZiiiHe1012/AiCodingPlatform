@@ -27,3 +27,12 @@ class ContainerStartupTests(TestCase):
         commands = [call.args[0] for call in start.call_args_list]
         names = [cmd[cmd.index("--name") + 1] for cmd in commands]
         self.assertNotEqual(names[0], names[1])
+
+    def test_missing_docker_and_failed_start_are_distinct_from_student_failures(self):
+        with patch.object(student_runner.shutil, "which", return_value=None):
+            with self.assertRaisesRegex(sandbox.RunnerUnavailable, "找不到 Docker"):
+                student_runner.execute("runner:6", self.task)
+        with patch.object(student_runner.shutil, "which", return_value="docker"), \
+                patch.object(student_runner.subprocess, "Popen", side_effect=OSError):
+            with self.assertRaisesRegex(sandbox.RunnerUnavailable, "未能启动 Docker"):
+                student_runner.execute("runner:6", self.task)
