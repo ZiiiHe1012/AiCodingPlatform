@@ -231,7 +231,7 @@ function clear() {
 
 <style scoped>
 .catalog-filters, .catalog-search { display: flex; align-items: center; gap: 12px; }
-.catalog-filters { flex-wrap: wrap; padding: 16px; margin-bottom: 16px; }
+.catalog-filters { flex-wrap: wrap; padding: 16px; margin-bottom: 18px; }
 .catalog-search { flex: 1 1 210px; }
 .catalog-filters .filter-row { flex: 2 1 660px; gap: 8px; }
 .catalog-filters .el-select { min-width: 104px; width: auto; flex: 1; }
@@ -239,9 +239,10 @@ function clear() {
 .catalog-filters .text-link { font-size: 13px; padding-inline: 6px; }
 .catalog-filters button:disabled { opacity: .55; }
 .toggle-filters, .compact-reset { display: none; }
-.problem-type-grid { gap: 12px; margin-bottom: 16px; }
-.problem-type-grid > button { border-radius: 13px; padding: 17px; transition: border-color .15s, background .15s; }
+.problem-type-grid { gap: 12px; margin-bottom: 18px; }
+.problem-type-grid > button { border-radius: 14px; padding: 18px; transition: border-color .15s, background .15s, box-shadow .15s; }
 .problem-type-grid > button:is(:hover,.active) { border-color: #79aa9f; background: var(--tint); }
+.problem-type-grid > button.active { box-shadow: inset 0 0 0 1px #79aa9f; }
 .problem-type-grid > button:is(:hover,.active) .icon-tile { color: white; background: var(--accent); }
 .problem-type-grid > button b { font-size: 15px; overflow-wrap: anywhere; }
 .catalog-tag {
@@ -249,7 +250,7 @@ function clear() {
   padding: 1px 6px;
   border: none;
   border-radius: 5px;
-  background: #f0f4f2;
+  background: #edf3ef;
   color: #4d615a;
   font-size: 11px;
 }
@@ -281,7 +282,7 @@ function clear() {
   .compact-reset { display: block; font-size: 13px; }
   .problem-list :is(table, tbody) { display: block; }
   .problem-list thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-  .problem-list tr { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; padding: 14px 16px; border-top: 1px solid var(--line); }
+.problem-list tr { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; padding: 16px; border-top: 1px solid var(--line); }
   .problem-list td { display: flex; align-items: center; border-bottom: 0; padding: 0; font-size: 12px; }
   .problem-list td:first-child { grid-column: 1/-1; display: block; overflow-wrap: anywhere; }
   .problem-list td:nth-child(3) { display: flex; }

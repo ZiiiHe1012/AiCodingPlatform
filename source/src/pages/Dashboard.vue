@@ -117,6 +117,7 @@ function selectYear(value: number) {
         <path v-for="i in 44" :key="i" fill="none" stroke="url(#contours)" stroke-width="1.25"
           :d="`M0 ${120+i*3} C130 ${-85+i*7} 205 ${362-i*6} 335 ${115+i*2} S480 ${22+i*6} 580 ${-40+i*4}`" />
       </svg>
+      <span class="personal-eyebrow">个人学习空间</span>
       <div class="personal-identity">
         <ProfileAvatar :name="profile.nickname" :color="profile.avatar" :size="58" />
         <div class="personal-name">

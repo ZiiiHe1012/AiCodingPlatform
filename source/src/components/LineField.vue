@@ -76,7 +76,7 @@ function draw(t = 0) {
         best = { v: value, x: px, y: py };
       }
     }
-  ctx.strokeStyle = props.ink ? "#236051" : "#9fb8ff";
+  ctx.strokeStyle = props.ink ? "#236051" : "#a5ddca";
   weights.forEach((w, i) => {
     ctx.globalAlpha = alpha[i];
     ctx.lineWidth = (w * cell) / 5.25;
@@ -84,7 +84,7 @@ function draw(t = 0) {
   });
   if (active.value && pointer.x > 0) {
     ctx.globalAlpha = 0.6;
-    ctx.strokeStyle = props.ink ? "#141716" : "#d6e2ff";
+    ctx.strokeStyle = props.ink ? "#141716" : "#e2f6ec";
     ctx.lineWidth = 1;
     ctx.strokeRect(best.x - 20, best.y - 14, 40, 28);
   }

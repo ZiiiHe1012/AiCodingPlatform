@@ -53,12 +53,19 @@
   overflow: hidden;
   position: relative;
   display: grid;
-  gap: 18px;
+  gap: 16px;
   align-content: center;
   border-radius: 18px;
-  background: linear-gradient(108deg, #e0f2e9 20%, #d4eee3 58%, #a9d9cf);
-  padding: 32px 40% 32px 34px;
-  min-height: 202px;
+  border: 1px solid #c9e6d9;
+  background: linear-gradient(108deg, #e9f6ee 12%, #d8f0e4 58%, #b7ded3);
+  padding: 29px 40% 29px 34px;
+  min-height: 220px;
+}
+.personal-eyebrow {
+  color: #3f7865;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .08em;
 }
 .practice-art {
   position: absolute;
@@ -83,6 +90,7 @@
   line-height: 1.25;
   margin: 0 0 6px;
   overflow-wrap: anywhere;
+  letter-spacing: -.04em;
 }
 .personal-header p, .personal-name span {
   color: #465e56;
@@ -299,7 +307,7 @@
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 17px 0;
+  padding: 18px 0;
   border-top: 1px solid var(--line);
   transition: background 150ms ease-out;
 }
@@ -307,11 +315,11 @@
   background: #f4f9f7;
 }
 .personal-project-icon {
-  width: 38px;
-  height: 38px;
+  width: 42px;
+  height: 42px;
   display: grid;
   place-items: center;
-  border-radius: 9px;
+  border-radius: 12px;
   background: var(--tint);
   color: var(--accent);
   flex: none;
@@ -384,8 +392,9 @@
   color: var(--muted);
 }
 .personal-overview dd {
-  font-size: 20px;
+  font-size: 22px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: var(--ink);
   margin: 0;
 }
@@ -764,7 +773,7 @@
   .personal-home {
     gap: 16px;
   }
-  .personal-header { padding: 22px 18px; min-height: 165px; }
+  .personal-header { padding: 22px 18px; min-height: 180px; gap: 13px; }
   .personal-identity { gap: 12px; }
   .personal-name h1 { font-size: 20px; }
   .personal-name span { font-size: 12px; }

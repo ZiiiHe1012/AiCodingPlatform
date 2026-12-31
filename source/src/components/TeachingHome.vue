@@ -92,32 +92,35 @@ const schedule = computed(() => [
   display: grid;
   grid-template-columns: repeat(4, 1fr) 24%;
   align-items: center;
-  margin-bottom: 22px;
-  padding: 0 2%;
-  border-radius: 14px;
-  background: linear-gradient(112deg, #142e59, #24589a 70%, #286e96);
+  margin-bottom: 24px;
+  padding: 8px 2%;
+  border-radius: 18px;
+  background: linear-gradient(110deg, #173b34, #1b5d51 72%, #247b6c);
   color: white;
   overflow: hidden;
 }
-.overview a { display: grid; gap: 9px; color: inherit; padding: 25px 0 25px 12%; }
+.overview a { display: grid; gap: 10px; color: inherit; padding: 23px 12%; border-radius: 10px; }
+.overview a + a { border-left: 1px solid #ffffff24; border-radius: 0; }
 .submission-count { white-space: nowrap; }
-.overview span { color: #dae6ff; font-size: 14px; }
-.overview strong { font-size: 32px; line-height: 1.12; font-variant-numeric: tabular-nums; }
+.overview span { color: #d5e9e1; font-size: 13px; }
+.overview strong { font-size: 34px; line-height: 1.12; font-variant-numeric: tabular-nums; }
 .overview a:hover { background: #ffffff12; }
 .overview :deep(.line-field) { margin: 0; width: 100%; min-width:0; height:120px; }
 .overview :deep(canvas) { width:100%; height:100%; min-height:0; }
+.overview :deep(.line-field::before), .overview :deep(.line-field::after) { color:#8bc7b4; }
+.overview :deep(.field-caption button) { border-color:#80b8a6; color:#d0eee1; }
 .teaching-columns { display:grid; grid-template-columns:minmax(0,1.85fr) minmax(286px,1fr); gap:22px; align-items:start; }
 .teaching-columns .panel { padding: 0 22px; overflow:hidden; }
 .teaching-columns .panel-heading { margin:0; min-height:66px; padding:0; }
-.event { display:flex; align-items:center; gap:14px; border-top:1px solid var(--line); padding:18px 0; color:inherit; }
+.event { display:flex; align-items:center; gap:14px; border-top:1px solid var(--line); padding:19px 0; color:inherit; }
 .event div { flex:1; min-width:0; }
 .event b { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:15px; }
 .event:hover b, .shortcuts a:hover { color:var(--blue); }
 .event p, .empty { margin:6px 0 0; color:var(--muted); font-size:13px; }
-.date { color:var(--blue); background:var(--tint); padding:10px; border-radius:8px; font-weight:600; }
+.date { color:var(--accent); background:var(--tint); padding:11px 10px; border-radius:10px; font-weight:600; font-variant-numeric:tabular-nums; }
 .no-exams, .empty { display:grid; justify-items:center; align-content:center; gap:12px; padding:36px 8px; border-top:1px solid var(--line); }
-.no-exams { min-height:239px; color:#7891ba; }
-.no-exams h3 { color:#41526b; font-size:16px; }
+.no-exams { min-height:239px; color:#78978a; }
+.no-exams h3 { color:var(--ink); font-size:16px; }
 .shortcuts { border-top:1px solid var(--line); padding:18px 0; display:flex; justify-content:space-around; }
 .shortcuts a { display:grid; gap:7px; justify-items:center; font-size:13px; color:var(--muted); }
 @media (max-width:1050px) {
@@ -126,9 +129,13 @@ const schedule = computed(() => [
   .overview > :last-child { display:none; }
 }
 @media (max-width:550px) {
-  .overview a { padding:20px 0; text-align:center; }
+  .overview { grid-template-columns:repeat(2, minmax(0, 1fr)); padding:8px; }
+  .overview a { padding:16px 18px; text-align:left; }
+  .overview a + a { border-left:0; }
+  .overview a:nth-child(even) { border-left:1px solid #ffffff24; }
+  .overview a:nth-child(n+3) { border-top:1px solid #ffffff24; }
   .submission-count { white-space: nowrap; }
-.overview span { font-size:12px; }
+  .overview span { font-size:12px; }
   .overview strong { font-size:25px; }
   .date { display:none; }
   .event { gap:8px; }
