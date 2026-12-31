@@ -21,3 +21,21 @@ class CatalogBrowserTests(BrowserTestCase):
         self.assertEqual(len(set(ids)), 16)
         for value in ids:
             self.assertRegex(value, r"^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$")
+
+    def test_failed_login_then_edit_and_reload_class_name(self):
+        page = self.page
+        page.goto(self.origin + "/login")
+        page.get_by_placeholder("输入用户名").fill(self.username)
+        page.get_by_placeholder("输入密码").fill("invalid-password")
+        page.get_by_role("button", name="登录", exact=True).click()
+        expect(page.get_by_text("用户名或密码不正确")).to_be_visible()
+        page.get_by_placeholder("输入密码").fill("test-password")
+        page.get_by_role("button", name="登录", exact=True).click()
+        expect(page.locator(".personal-home")).to_be_visible()
+        page.goto(self.origin + "/settings")
+        field = page.get_by_placeholder("填写你所属的班级")
+        field.fill("软件测试二班")
+        page.get_by_role("button", name="保存资料").click()
+        expect(page.get_by_text("个人资料已保存")).to_be_visible()
+        page.reload()
+        expect(field).to_have_value("软件测试二班")
