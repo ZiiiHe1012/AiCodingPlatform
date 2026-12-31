@@ -52,3 +52,15 @@ class AccessAndRecoveryTests(ApiTestCase):
         invalid = cli.invoke(args=["restore", str(target), str(new)])
         self.assertNotEqual(invalid.exit_code, 0)
         self.assertFalse(new.exists())
+
+    def test_windows_acl_failure_stops_backup_and_keeps_path_out_of_command_text(self):
+        target = self.root / "备份 副本.sqlite3"
+        with patch.object(backups, "os") as windows, patch.object(backups.subprocess, "run") as apply:
+            windows.name = "nt"
+            windows.environ = {"SystemRoot": str(self.root)}
+            apply.side_effect = OSError("permission denied")
+            with self.assertRaisesRegex(OSError, "Windows"):
+                backups._restrict(target)
+        self.assertEqual(apply.call_args.kwargs["env"]["CODELAB_PRIVATE_TARGET"], str(target))
+        self.assertNotIn(str(target), apply.call_args.args[0][-1])
+        self.assertTrue(apply.call_args.kwargs["check"])
