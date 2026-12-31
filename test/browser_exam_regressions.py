@@ -74,3 +74,11 @@ class ExamPageTests(BrowserTestCase):
         page.reload()
         expect(page.get_by_role("row").filter(has_text="浏览器凭证")).to_be_visible()
         self.assertNotIn(secret, page.locator("body").inner_text())
+
+    def test_monitor_refresh_recovers_from_a_transient_request_failure(self):
+        page = self.page
+        page.route("**/admin/tasks*", lambda route: route.abort(), times=1)
+        self.open_page("/monitor", "builtin-admin")
+        page.get_by_role("button", name="重新加载").click(timeout=5000)
+        expect(page.get_by_text("暂无任务", exact=True)).to_be_visible()
+        expect(page.locator(".capacity").first).to_be_visible()
