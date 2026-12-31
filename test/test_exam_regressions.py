@@ -43,3 +43,16 @@ class ExamRegressionTests(ApiTestCase):
                          data={"version": version, "expected_version": expected})
         self.assertEqual(self.request(self.student_client, "GET", path), saved)
         self.assertEqual(len(self.request(self.student_client, "GET", path + "/versions")), 1)
+
+    def test_browser_workspace_identity_depends_on_owner_and_scope(self):
+        practice = "/workspaces/practice-E1002/E1002?runtime=browser"
+        other, _ = self.student("another_user")
+        own = self.request(self.student_client, "GET", practice)
+        self.assertEqual(own["runner_status"], "ready")
+        self.assertEqual(self.request(self.student_client, "GET", practice)["id"], own["id"])
+        self.assertNotEqual(self.request(other, "GET", practice)["id"], own["id"])
+        self.request(other, "GET", "/workspaces/practice-E1001/E1002", status=404)
+        paper = self.publish()
+        url = f"/workspaces/{paper['id']}/E1002?runtime=browser"
+        self.assertNotEqual(self.request(self.student_client, "GET", url)["id"], own["id"])
+        self.request(other, "GET", url, status=404)
