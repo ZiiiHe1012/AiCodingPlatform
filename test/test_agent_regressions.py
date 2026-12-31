@@ -30,3 +30,10 @@ class AgentWorkspaceTests(TestCase):
         self.assertNotIn("test", work.tools)
         self.assertIn("b = 1", work.tools["read"]({"file": "a.py"}).value["text"])
         self.assertTrue(work.tools["edit"]({"file": "a.py", "before": "b = 1", "after": "b = 2"}).progress)
+
+    def test_current_file_policy_removes_project_execution_at_each_strength(self):
+        for level, allowed in (("low", {"read"}), ("medium", {"read", "search", "edit"}),
+                               ("high", {"read", "search", "edit", "write"})):
+            with self.subTest(level=level):
+                work = self.workspace(level, aiContext="当前文件")
+                self.assertEqual(set(work.tools), allowed)
