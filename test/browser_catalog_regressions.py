@@ -83,3 +83,14 @@ class CatalogBrowserTests(BrowserTestCase):
         expect(page.locator("tbody tr")).to_have_count(1)
         expect(search).to_be_in_viewport()
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def test_new_url_search_takes_precedence_over_cached_catalog_filter(self):
+        page = self.open_page("/problems")
+        query = page.locator(".search-input input")
+        query.fill("E1001")
+        expect(page.locator("tbody tr").first).to_contain_text("E1001")
+        page.reload()
+        expect(query).to_have_value("E1001")
+        page.goto(self.origin + "/problems?q=E1002")
+        expect(query).to_have_value("E1002")
+        expect(page.locator("tbody tr").first).to_contain_text("E1002")
