@@ -131,3 +131,13 @@ class WorkspaceRegressionTests(BrowserTestCase):
         preview.value.close()
         expect(terminal.get_by_label("终端命令")).to_be_enabled()
         expect(page.locator(".monaco-editor").first).to_be_visible()
+
+    def test_cancelling_restart_keeps_the_resumed_draft_after_reload(self):
+        self.save_draft("app/payments.py", "saved_example = 17")
+        page = self.open_workspace()
+        expect(page.locator(".view-lines").first).to_contain_text("saved_example")
+        page.get_by_role("button", name="从头开始", exact=True).first.click(timeout=5000)
+        dialog = page.get_by_role("dialog", name="从头开始")
+        dialog.get_by_role("button", name="取消").click()
+        page.reload()
+        expect(page.locator(".view-lines").first).to_contain_text("saved_example")
