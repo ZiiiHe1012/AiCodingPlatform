@@ -52,3 +52,13 @@ class QueueRegressionTests(ApiTestCase):
         with self.app.app_context():
             self.assertFalse(evaluation.work_once(job["id"]))
         self.assertEqual(self.request(owner, "GET", path)["status"], "cancelled")
+
+    def test_monitoring_summary_groups_practice_jobs_without_disclosing_them_to_teachers(self):
+        owner, _ = self.student("queue_summary")
+        self.pair_runner(owner)
+        self.request(owner, "POST", "/runs", status=202,
+                     data={"async": True, "problem_version_id": "E1002", "files": {"a.py": "pass"}})
+        path = "/admin/monitoring/summary"
+        self.request(self.teacher, "GET", path, status=403)
+        self.assertEqual(self.request(self.admin, "GET", path)["counts"], {"queued": 1})
+        self.assertEqual(self.request(self.teacher, "GET", "/admin/tasks")["total"], 0)
