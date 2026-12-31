@@ -2,6 +2,7 @@
 import PageHeading from "../components/PageHeading.vue";
 import { computed, toRefs } from "vue";
 import { useListView } from "../listView";
+import { examOverviewPath } from "../workspaceWindow";
 import { useRouter, useRoute } from "vue-router";
 import type { Exam } from "../types";
 import { state } from "../store";
@@ -101,8 +102,8 @@ const exams = computed(() => {
       </div>
       <el-button
         :type="exam.status === '进行中' && !exam.receipt ? 'primary' : 'default'"
-        @click="router.push(exam.receipt && exam.published && (!exam.canManage || exam.personal)
-          ? { path: '/reports', query: { exam: exam.id } } : detail(exam.id))"
+        @click="router.push(exam.receipt && (!exam.canManage || exam.personal)
+          ? examOverviewPath(exam.id) : detail(exam.id))"
       >{{ action(exam) }} <Icon name="arrow" :size="15" /></el-button>
     </section>
   </div>

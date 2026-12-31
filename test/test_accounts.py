@@ -2,6 +2,14 @@ from test.support import ApiTestCase
 
 
 class AccountTests(ApiTestCase):
+    def test_invalid_avatar_does_not_overwrite_profile(self):
+        student, _ = self.student("avatar_student")
+        for invalid in ["https://example.org/a.png", "data:image/png;base64,??", "data:image/png;base64,YQ==",
+                        "data:image/png;base64," + "A" * (400 * 1024)]:
+            self.request(student, "PATCH", "/users/me", status=422, data={"avatar": invalid})
+        self.assertEqual(self.request(student, "GET", "/users/me")["avatar"], "blue")
+        self.assertEqual(student.get("/api/v1/users/me/avatar").status_code, 404)
+
     def test_student_can_sign_back_in_after_logout_only_with_the_correct_password(self):
         student, user_id = self.student("returning_student")
         self.request(student, "POST", "/auth/logout")

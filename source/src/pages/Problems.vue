@@ -168,7 +168,7 @@ function clear() {
                 <a
                   class="table-title"
                   :href="workspacePath(p.id)" target="_blank" rel="noopener"
-                  @click.stop="openWorkspaceWindow(p.id, undefined, $event)"
+                  @click.stop="openWorkspaceWindow(p.id, $event)"
                   >{{ p.title }}</a
                 >
                 <div class="table-sub">

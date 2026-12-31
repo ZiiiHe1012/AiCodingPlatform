@@ -82,6 +82,7 @@ class WorkspaceWindowTests(BrowserTestCase):
         with page.expect_popup() as first:
             enter.click()
         editor = first.value
+        editor.get_by_role("button", name="订单回调").click()
         expect(editor.get_by_label("项目文件编辑器")).to_be_visible()
         editor.locator(".view-lines").click()
         editor.keyboard.press("ControlOrMeta+a")
@@ -96,6 +97,7 @@ class WorkspaceWindowTests(BrowserTestCase):
         with page.expect_popup() as again:
             page.get_by_role("button", name="继续作答", exact=True).click()
         reopened = again.value
+        reopened.get_by_role("button", name="订单回调").click()
         expect(reopened.get_by_role("button",name="提交项目")).to_be_enabled(timeout=8000)
         expect(reopened.locator(".view-lines")).to_contain_text("answer")
         expect(reopened.locator(".work-notice")).to_have_count(0)

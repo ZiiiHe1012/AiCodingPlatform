@@ -166,11 +166,12 @@ onBeforeUnmount(() => {
         <RouterLink
           to="/settings"
           class="profile-link"
+          :class="{ selected: route.path === '/settings/edit' }"
           exact-active-class="selected"
           title="个人设置"
           @click="mobileNavOpen = false"
         >
-          <ProfileAvatar :name="displayName" :color="state.profile?.avatar" :size="34" />
+          <ProfileAvatar :name="displayName" :avatar="state.profile?.avatar" :size="34" />
           <span>
             <b>{{ displayName }}</b>
             <small>{{ roleName }}</small>
@@ -218,7 +219,7 @@ onBeforeUnmount(() => {
           ><RouterLink to="/settings" aria-label="个人设置"
             ><ProfileAvatar
               :name="displayName"
-              :color="state.profile?.avatar"
+              :avatar="state.profile?.avatar"
               :size="32"
           /></RouterLink>
         </div>

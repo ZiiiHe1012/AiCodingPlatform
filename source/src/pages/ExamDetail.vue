@@ -4,7 +4,7 @@ import PageHeading from "../components/PageHeading.vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
-import { openWorkspaceWindow } from "../workspaceWindow";
+import { examOverviewPath, openExamWindow } from "../workspaceWindow";
 import { state } from "../store";
 import { examNow, formatCountdown, secondsLeft } from "../examClock";
 import { aiStrengthLabels, formatAIQuota, formatTime } from "../domain";
@@ -105,10 +105,6 @@ async function change(publish: boolean) {
   } catch (error) { showError(error); }
   finally { busy.value = false; }
 }
-function enter() {
-  const paper = exam.value;
-  if (paper?.problemIds.length) openWorkspaceWindow(paper.resumeProblemId || paper.problemIds[0], paper.id);
-}
 </script>
 
 <template>
@@ -153,14 +149,15 @@ function enter() {
         </div>
         <div v-else-if="exam.receipt" class="actions">
           <span>回执 {{ exam.receipt }}</span>
-          <el-button v-if="exam.published" type="primary" @click="router.push({ path: '/reports', query: { exam: exam.id } })">查看成绩</el-button>
-          <el-button @click="enter">查看只读工作台</el-button>
+          <el-button type="primary" @click="router.push(examOverviewPath(exam.id))">
+            {{ exam.published ? "查看成绩" : "查看答卷" }}
+          </el-button>
         </div>
         <template v-else-if="exam.participating !== false">
           <p class="rule">请独立作答。交卷后不可修改，到时自动提交已同步的内容。</p>
           <el-checkbox v-model="agreed">我已阅读并理解上述考试规则</el-checkbox>
           <div class="actions">
-            <el-button type="primary" :disabled="!agreed || !started || !exam.problemIds.length" @click="enter">
+            <el-button type="primary" :disabled="!agreed || !started || !exam.problemIds.length" @click="openExamWindow(exam.id)">
               {{ started ? (exam.resumeProblemId ? "继续作答" : "进入考试") : exam.status === "已发布" ? "等待开考" : exam.status }}
             </el-button>
           </div>

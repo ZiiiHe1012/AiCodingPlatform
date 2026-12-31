@@ -70,6 +70,9 @@ class ResumeBrowserTests(BrowserTestCase):
         with page.expect_popup() as popup:
             page.get_by_role("button", name="继续作答", exact=True).click()
         editor = popup.value
+        last = editor.get_by_role("button", name="工单协作台")
+        expect(last).to_contain_text("上次作答")
+        last.click()
         expect(editor).to_have_url(self.origin + "/workspace/E1001?exam=" + paper["id"])
         expect(editor.locator(".view-lines")).to_contain_text("previous")
         editor.get_by_role("button", name="从头开始", exact=True).click()

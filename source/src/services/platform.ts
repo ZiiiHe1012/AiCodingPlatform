@@ -1,5 +1,5 @@
 import type { RouteLocationNormalized } from "vue-router";
-import type { Profile } from "./accounts";
+import type { Profile, ProfileChanges } from "./accounts";
 import { request, type api } from "./api";
 import type { state } from "../store";
 import type { AssessmentReport } from "./contracts";
@@ -50,7 +50,7 @@ interface PlatformClient {
   route(to: RouteLocationNormalized, local: Profile | null): Promise<Profile | null>;
   logout(): Promise<void>;
   changePassword(oldPassword: string, newPassword: string): Promise<void>;
-  updateProfile(data: Pick<Profile, "nickname" | "bio" | "className" | "avatar" | "skills">): Promise<Profile>;
+  updateProfile(data: ProfileChanges): Promise<Profile>;
 }
 
 export let platform: PlatformClient | undefined;

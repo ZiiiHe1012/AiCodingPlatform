@@ -166,6 +166,7 @@ class StudentBrowserTests(BrowserTestCase):
             page.get_by_role("button", name="进入考试").click()
         page = work.value
 
+        page.get_by_role("button", name="订单回调").click()
         source = "app/payments.py"
         code = "def browser_total(items): return 0"
         editor = page.get_by_label("项目文件编辑器")
@@ -225,7 +226,8 @@ class StudentBrowserTests(BrowserTestCase):
         self.assertEqual(sheet["drafts"]["E1002"]["files"][source], answer)
         self.assertNotEqual(sheet["submissions"]["E1002"], submit.value.json()["data"]["id"])
         expect(page.locator(".work-notice")).to_contain_text(sheet["receipt"])
-        expect(page.get_by_role("button", name="交卷", exact=True)).to_be_disabled()
+        expect(page.get_by_role("button", name="交卷", exact=True)).to_have_count(0)
+        expect(page.get_by_role("timer")).to_have_count(0)
 
     def test_assistant_mark_follows_the_last_step_and_stops_after_failure(self):
         self.request(self.login_builtin("builtin-admin"), "PUT", "/settings/ai",
@@ -347,6 +349,9 @@ class StudentBrowserTests(BrowserTestCase):
         with page.expect_popup() as work:
             page.get_by_role("button", name="进入考试").click()
         page = work.value
+        question = page.get_by_role("list", name="考试题目").get_by_role("button")
+        question.click()
+        expect(page.get_by_role("navigation", name="考试题目")).to_have_count(0)
         page.get_by_text("题目来源", exact=True).click()
         expect(page.get_by_role("link", name="下载完整原仓基线")).to_be_visible()
         expect(page.get_by_role("link", name="上游 PR")).to_have_count(0)
@@ -361,6 +366,15 @@ class StudentBrowserTests(BrowserTestCase):
         answers = {"独立诊断":"左右插件同名但值不同，读取属性时只找到第一个父类。",
                    "方案取舍":"保留每个直接声明并按方法解析顺序合并，不在写入时缓存继承数据。",
                    "验证证据":"新增左右分支相同标记测试，旧结果少一项，修复后返回两项。"}
+        page.get_by_role("textbox", name="独立诊断", exact=True).fill(answers["独立诊断"])
+        page.get_by_role("button", name="返回试卷总览").click()
+        expect(question).to_contain_text("待补说明")
+        page.get_by_role("button", name="交卷", exact=True).click()
+        expect(page.get_by_text("请补全验证说明")).to_be_visible()
+        page.get_by_role("button", name="继续作答", exact=True).click()
+        question.click()
+        page.get_by_role("button", name="验证说明", exact=True).click()
+        expect(page.get_by_role("textbox", name="独立诊断", exact=True)).to_have_value(answers["独立诊断"])
         for label, value in answers.items():
             page.get_by_role("textbox", name=label, exact=True).fill(value)
         with page.expect_response(lambda r: r.url.endswith("/submissions") and r.request.method == "POST") as accepted:
@@ -559,46 +573,119 @@ class PhoneLayoutTests(BrowserTestCase):
 
 
 class SettingsBrowserTests(BrowserTestCase):
-    def test_profile_preview_tabs_save_and_logout(self):
+    def test_profile_editor_saves_changes_together_and_logout(self):
         self.login()
         page = self.page
         page.get_by_role("link", name=self.username).click()
+        panel = page.get_by_role("tabpanel")
+        expect(panel.get_by_role("textbox")).to_have_count(0)
+        expect(panel.get_by_role("button")).to_have_count(0)
+        expect(page.get_by_text("头像颜色")).to_have_count(0)
+        edit = page.get_by_role("link", name="编辑资料")
+        expect(edit).to_have_count(1)
+        expect(page.locator(".settings-navigation").get_by_role("link", name="编辑资料")).to_be_visible()
+        edit.click()
+        expect(page).to_have_url(self.origin + "/settings/edit")
+        expect(page.get_by_role("dialog")).to_have_count(0)
         nickname = page.get_by_role("textbox", name="昵称")
+        save = page.get_by_role("button", name="保存修改")
+        expect(nickname).to_have_value(self.username)
+        expect(save).to_be_disabled()
+        nickname.fill("不保存")
+        page.get_by_role("button", name="取消").click()
+        expect(page).to_have_url(self.origin + "/settings")
+        expect(page.get_by_role("heading", name=self.username)).to_be_visible()
+        edit.click()
         expect(nickname).to_have_value(self.username)
         nickname.fill("林晓")
         page.get_by_role("textbox", name="所属班级").fill("软件工程 1 班")
         page.get_by_role("textbox", name="个人简介").fill("在做编程练习")
-        page.get_by_role("button", name="薄荷头像").click()
-        expect(page.locator(".settings-identity .avatar-mint")).to_have_text("林")
-        expect(page.get_by_role("heading", name="林晓")).to_be_visible()
-        expect(page.locator(".profile-link")).to_contain_text(self.username)
         page.get_by_text("选择或输入技术标签").click()
         page.get_by_role("option", name="Python").click()
         page.keyboard.press("Escape")
+        page.route("**/api/v1/users/me", lambda route: route.fulfill(
+            status=503, json={"message": "资料保存暂时不可用"}), times=1)
+        save.click()
+        expect(page.get_by_text("资料保存暂时不可用")).to_be_visible()
+        expect(nickname).to_have_value("林晓")
+        expect(page.locator(".profile-link")).to_contain_text(self.username)
+        with page.expect_request(lambda req: req.method == "PATCH" and req.url.endswith("/users/me")) as saved:
+            save.click()
+        self.assertEqual(saved.value.post_data_json, {"nickname": "林晓", "className": "软件工程 1 班",
+                                                     "bio": "在做编程练习", "skills": ["Python"]})
+        expect(page).to_have_url(self.origin + "/settings")
+        expect(page.locator(".profile-link")).to_contain_text("林晓")
+        expect(page.locator(".profile-story")).to_contain_text("在做编程练习")
+        page.reload()
+        for value in ["林晓", "软件工程 1 班", "在做编程练习", "Python"]:
+            expect(panel).to_contain_text(value)
+        dialog = page.get_by_role("dialog")
         page.get_by_role("tab", name="个人资料").press("ArrowRight")
         expect(page.get_by_role("tab", name="账户安全")).to_be_focused()
-        expect(nickname).to_be_hidden()
-        page.get_by_role("tab", name="个人资料").click()
-        expect(nickname).to_have_value("林晓")
-        page.get_by_role("button", name="保存资料").click()
-        expect(page.locator(".profile-link")).to_contain_text("林晓")
-        page.reload()
-        expect(nickname).to_have_value("林晓")
-        expect(page.get_by_role("button", name="薄荷头像")).to_have_attribute("aria-pressed", "true")
-        expect(page.get_by_role("tabpanel")).to_contain_text("Python")
-        expect(page.get_by_role("textbox", name="所属班级")).to_have_value("软件工程 1 班")
-        expect(page.get_by_role("textbox", name="个人简介")).to_have_value("在做编程练习")
-        page.get_by_role("tab", name="账户安全").click()
+        expect(edit).to_be_hidden()
+        expect(page.get_by_placeholder("输入当前密码")).to_have_count(0)
+        page.get_by_role("button", name="修改密码").click()
         page.get_by_placeholder("8–64 位密码").fill("new-password")
         page.get_by_role("button", name="修改并重新登录").click()
-        expect(page.get_by_role("alert")).to_have_text("两次输入的新密码不一致")
+        expect(dialog.get_by_role("alert")).to_have_text("两次输入的新密码不一致")
+        dialog.get_by_role("button", name="取消").click()
         page.get_by_role("button", name="退出登录").click()
         expect(page.get_by_placeholder("输入用户名")).to_be_visible()
+
+    def test_dashboard_edit_previews_avatar_without_changing_profile_on_cancel(self):
+        self.login()
+        page = self.page
+        edit = page.get_by_role("link", name="编辑资料")
+        edit.click()
+        expect(page).to_have_url(self.origin + "/settings/edit")
+        page.reload()
+        source = page.locator(".profile-landscape").screenshot()
+        with page.expect_file_chooser() as picker:
+            page.get_by_role("button", name="更换头像").click()
+        picker.value.set_files({"name": "avatar.png", "mimeType": "image/png", "buffer": source})
+        expect(page.locator(".avatar-upload img")).to_be_visible()
+        expect(page.locator(".profile-link img")).to_have_count(0)
+        page.get_by_role("button", name="取消").click()
+        expect(page).to_have_url(self.origin + "/")
+        expect(page.locator(".personal-edit img")).to_have_count(0)
+        edit.click()
+        page.get_by_role("textbox", name="个人简介").fill("仅修改简介")
+        with page.expect_request(lambda req: req.method == "PATCH" and req.url.endswith("/users/me")) as saved:
+            page.get_by_role("button", name="保存修改").click()
+        self.assertEqual(saved.value.post_data_json, {"bio": "仅修改简介"})
+        expect(page.locator(".personal-details")).to_contain_text("仅修改简介")
+
+    def test_avatar_upload_is_persistent_and_private(self):
+        self.login()
+        page = self.page
+        page.get_by_role("link", name="个人设置").click()
+        upload = page.get_by_role("button", name="更换头像")
+        photo = upload.locator("img")
+        source = page.locator(".profile-landscape").screenshot()
+        with page.expect_file_chooser() as picker:
+            upload.click()
+        picker.value.set_files({"name": "avatar.png", "mimeType": "image/png", "buffer": source})
+        expect(photo).to_be_visible()
+        self.assertEqual(photo.evaluate("img => [img.naturalWidth, img.naturalHeight]"), [256, 256])
+        src = photo.get_attribute("src")
+        for selector in [".profile-link", ".topbar-actions"]:
+            expect(page.locator(selector + " .personal-avatar img")).to_have_attribute("src", src)
+        self.assertEqual(self.teacher.get(src).status_code, 404)
+        self.assertEqual(self.client.get(src).status_code, 401)
+        page.reload()
+        expect(photo).to_have_attribute("src", src)
+        with page.expect_file_chooser() as picker:
+            upload.click()
+        picker.value.set_files({"name": "broken.png", "mimeType": "image/png", "buffer": b"broken"})
+        expect(page.get_by_text("无法读取图片，请换一张试试")).to_be_visible()
+        expect(photo).to_have_attribute("src", src)
+        page.get_by_role("link", name="返回个人主页").click()
+        expect(page.locator(".personal-edit img")).to_have_attribute("src", src)
 
     def test_logout_failure_and_already_expired_session(self):
         self.login()
         page = self.page
-        page.get_by_role("link", name="编辑资料").click()
+        page.get_by_role("link", name="个人设置").click()
         page.get_by_role("tab", name="账户安全").click()
         logout = page.get_by_role("button", name="退出登录")
         page.route("**/api/v1/auth/logout", lambda route: route.fulfill(
@@ -615,8 +702,12 @@ class SettingsBrowserTests(BrowserTestCase):
         page.set_viewport_size({"width": 390, "height": 844})
         self.login()
         page.get_by_role("link", name="个人设置").click()
-        expect(page.get_by_role("button", name="保存资料")).to_be_in_viewport(ratio=1)
+        expect(page.get_by_role("link", name="返回个人主页")).to_be_in_viewport(ratio=1)
+        expect(page.locator(".profile-story")).to_be_in_viewport(ratio=1)
+        page.get_by_role("link", name="编辑资料").click()
         page.get_by_role("textbox", name="昵称").fill("长昵称" * 8)
+        page.get_by_role("button", name="保存修改").click()
+        expect(page.get_by_role("heading", name="长昵称" * 8)).to_be_visible()
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
         toggle = page.get_by_role("button", name="展开左侧导航")
         toggle.click()
@@ -654,7 +745,8 @@ class SettingsBrowserTests(BrowserTestCase):
                 ai = nav.get_by_role("link", name="AI 服务设置")
                 expect(ai).to_have_attribute("href", "/settings/ai")
                 expect(ai).to_be_in_viewport(ratio=1)
-                expect(page.get_by_role("button", name="保存资料")).to_be_in_viewport(ratio=1)
+                expect(page.get_by_role("link", name="返回教学工作台")).to_be_in_viewport(ratio=1)
+                expect(page.get_by_role("link", name="编辑资料")).to_be_in_viewport(ratio=1)
                 page.set_viewport_size({"width": 320, "height": 650})
                 page.get_by_role("button", name="展开左侧导航").click()
                 expect(ai).to_be_in_viewport(ratio=1)

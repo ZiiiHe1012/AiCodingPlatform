@@ -4,6 +4,7 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import { downloadProject } from "../project";
+import { examOverviewPath } from "../workspaceWindow";
 import GradeEvidence from "../components/GradeEvidence.vue";
 import Icon from "../components/Icon.vue";
 import { state, userId } from "../store";
@@ -168,6 +169,8 @@ onBeforeUnmount(() => {
 <template>
   <PageHeading scene="chart" compact>
     <div>
+      <RouterLink v-if="selected?.examId && route.query.paper === selected.examId"
+        class="text-link" :to="examOverviewPath(selected.examId)"><Icon name="back" :size="16" />返回试卷总览</RouterLink>
       <h1>成绩与学习报告</h1>
     </div>
     <el-button @click="router.push('/problems')"

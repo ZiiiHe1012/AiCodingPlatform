@@ -40,14 +40,7 @@ const publicProfile = ({
   ...profile
 }: LocalAccount): Profile => profile;
 
-export const avatarColors = [
-  "blue",
-  "mint",
-  "violet",
-  "amber",
-  "rose",
-  "slate",
-];
+export type ProfileChanges = Partial<Pick<Profile, "nickname" | "bio" | "className" | "avatar" | "skills">>;
 export function validateCredentials(username: string, password: string) {
   if (!/^[a-zA-Z0-9_]{4,32}$/.test(username))
     throw new Error("用户名须为 4–32 位字母、数字或下划线");
@@ -174,26 +167,17 @@ export function enterDemo(role: Role = "student") {
   }
   return setSession(account, true);
 }
-export function updateProfile(
-  changes: Pick<Profile, "nickname" | "bio" | "className" | "avatar" | "skills">,
-) {
+export function updateProfile(changes: ProfileChanges) {
   const active = currentProfile();
   if (!active) throw new Error("请先登录");
-  if (!changes.nickname.trim() || changes.nickname.trim().length > 24)
+  const next = { ...active, ...changes };
+  if (!next.nickname.trim() || next.nickname.trim().length > 24)
     throw new Error("昵称须为 1–24 个字符");
-  if (
-    changes.bio.length > 120 ||
-    changes.className.length > 40 ||
-    changes.skills.length > 5
-  )
+  if (next.bio.length > 120 || next.className.length > 40 || next.skills.length > 5)
     throw new Error("个人资料超过长度限制");
   const accounts = readAccounts();
   const index = accounts.findIndex((a) => a.id === active.id);
-  accounts[index] = {
-    ...accounts[index],
-    ...changes,
-    nickname: changes.nickname.trim(),
-  };
+  accounts[index] = { ...accounts[index], ...changes, nickname: next.nickname.trim() };
   writeAccounts(accounts);
   return publicProfile(accounts[index]);
 }

@@ -23,6 +23,8 @@ import ResizableWorkspace from "../components/ResizableWorkspace.vue";
 import ProjectExplorer from "../components/ProjectFiles.vue";
 import { state, userId } from "../store";
 import { examNow, formatCountdown, secondsLeft } from "../examClock";
+import { examOverviewPath, workspacePath } from "../workspaceWindow";
+import { handInPaper } from "../examPaper";
 import StudentSandbox from "../components/StudentSandbox.vue";
 import { platform, type JobProgress, type WorkspaceInfo } from "../services/platform";
 import { api, isMock, ApiError, request } from "../services/api";
@@ -202,6 +204,19 @@ const frozen = computed(
     confirming.value || restarting.value || conflict.value || readOnly.value || !!receipt.value || (!!exam.value && remaining.value <= 0),
 );
 const changingDraft = computed(() => frozen.value || offline.value || aiBusy.value || busy.value || running.value);
+const questionIndex = computed(() => exam.value?.problemIds.indexOf(String(route.params.id)) ?? -1);
+const switching = ref(false);
+const switchDisabled = computed(() => switching.value || busy.value || restarting.value);
+async function switchQuestion(index: number) {
+  const paper = exam.value;
+  if (!paper || !paper.problemIds[index] || index === questionIndex.value || switchDisabled.value) return;
+  switching.value = true;
+  try {
+    await router.replace(workspacePath(paper.problemIds[index], paper.id));
+  } finally {
+    switching.value = false;
+  }
+}
 const currentFile = computed({
   get: () => files.value[file.value] || "",
   set: (value: string) => {
@@ -575,40 +590,15 @@ async function handIn(auto = false) {
   if (auto) nextAutoAttempt = baseNow() + 10000;
   operation.value = "handIn";
   try {
-    let versions: Record<string, number> | undefined;
     if (!auto) {
       if (!await saveCurrent()) return ElMessage.warning("请先同步草稿再交卷");
       confirming.value = true;
-      let message = "交卷后无法继续修改。";
-      if (platform?.live) {
-        const summary = await platform.answerSummary(paper.id);
-        const missing = summary.items.filter(item => item.missing.length);
-        if (missing.length) {
-          mobileView.value = "代码";
-          openPanel("验证说明");
-          await ElMessageBox.alert(missing.map(item => item.title + " · " + item.missing.join("、")).join("\n"),
-            "请补全验证说明", { confirmButtonText: "继续作答" }).catch(() => {});
-          return;
-        }
-        versions = summary.versions;
-        const blank = summary.items.flatMap((item, i) => item.answered ? [] : [i + 1]);
-        message = "已作答 " + (summary.items.length - blank.length) + " / " + summary.items.length
-          + (blank.length ? "，第 " + blank.join("、") + " 题未作答。" : "。") + message;
-      }
-      try {
-        await ElMessageBox.confirm(message, "确认交卷", {
-          confirmButtonText: "确认交卷", cancelButtonText: "继续作答", type: "warning",
-        });
-      } catch { return; }
     }
-    const drafts: Record<string, Draft> = {};
-    if (isMock) {
-      for (const id of paper.problemIds) {
-        const draft = localDraft("codelab-draft-" + userId() + ":" + scope + ":" + id);
-        if (draft) drafts[id] = draft;
-      }
-    }
-    const sheet = await api.handIn(paper.id, drafts, auto ? { auto: true } : { versions });
+    const sheet = await handInPaper(paper, auto, () => {
+      mobileView.value = "代码";
+      openPanel("验证说明");
+    });
+    if (!sheet) return;
     receipt.value = sheet.receipt;
     ElMessage.success(auto ? "考试已结束，已自动交卷" : "交卷成功");
   } catch (e) {
@@ -635,13 +625,18 @@ async function beforeChange() {
   }
 }
 async function returnToCourse() {
-  const path = exam.value ? "/exams/" + encodeURIComponent(exam.value.id) : "/problems";
+  if (exam.value) {
+    const path = examOverviewPath(exam.value.id);
+    if (history.state?.back === path) router.back();
+    else await router.replace(path);
+    return;
+  }
   if (window.name.startsWith("codelab-workspace-") && window.opener && !window.opener.closed) {
     if (await beforeChange() === false) return;
     window.opener.focus();
     window.close();
   } else {
-    await router.push(path);
+    await router.push("/problems");
   }
 }
 function releasePracticeLock() {
@@ -724,28 +719,23 @@ onBeforeUnmount(() => {
     v-else
     ><div class="work-toolbar">
       <div>
-        <button
-          class="icon-btn"
-          :aria-label="exam ? '返回考试详情' : '返回题库'"
-          @click="returnToCourse"
-        >
-          <Icon name="back" /></button
-        ><b :title="problem.title">{{ problem.title }}</b
-        ><span class="tag blue">{{ exam ? "考试模式" : "自由练习" }}</span
-        ><el-select
-          v-if="exam"
-          :model-value="problem.id"
-          style="width: 150px"
-          aria-label="切换考试题目"
-          @change="
-            (v: string) => router.push('/workspace/' + v + '?exam=' + exam!.id)
-          "
-          ><el-option
-            v-for="(id, i) in exam.problemIds"
-            :key="id"
-            :label="'第 ' + (i + 1) + ' 题 · ' + id"
-            :value="id"
-        /></el-select>
+        <button class="icon-btn" :class="{ 'paper-back': exam }" :disabled="!!exam && switchDisabled"
+          :aria-label="exam ? '返回试卷总览' : '返回题库'" @click="returnToCourse">
+          <Icon name="back" /><span v-if="exam">试卷总览</span>
+        </button>
+        <b :title="problem.title">{{ problem.title }}</b>
+        <span class="tag blue">{{ receipt ? "只读答卷" : exam ? "考试模式" : "自由练习" }}</span>
+        <nav v-if="exam && exam.problemIds.length > 1" class="question-nav" aria-label="考试题目">
+          <button aria-label="上一题" title="上一题" :disabled="switchDisabled || questionIndex === 0"
+            @click="switchQuestion(questionIndex - 1)">
+            <Icon name="right" :size="17" /><span>上一题</span>
+          </button>
+          <strong aria-live="polite">{{ questionIndex + 1 }}/{{ exam.problemIds.length }}</strong>
+          <button aria-label="下一题" title="下一题" :disabled="switchDisabled || questionIndex === exam.problemIds.length - 1"
+            @click="switchQuestion(questionIndex + 1)">
+            <span>下一题</span><Icon name="right" :size="17" />
+          </button>
+        </nav>
       </div>
       <div class="project-actions">
         <el-button v-if="platform?.live" @click="studentSandbox?.openTerminal()"><Icon name="terminal" :size="15" />个人沙箱</el-button><el-button :loading="running" :disabled="frozen" @click="run()"
@@ -757,8 +747,8 @@ onBeforeUnmount(() => {
           @click="submit"
           ><Icon name="send" :size="15" />提交项目</el-button>
       </div>
-      <div v-if="exam" class="exam-controls">
-        <span class="countdown" role="timer" :class="{ urgent: remaining <= 300 && !receipt }">
+      <div v-if="exam && !receipt" class="exam-controls">
+        <span class="countdown" role="timer" :class="{ urgent: remaining <= 300 }">
           <Icon name="clock" :size="16" />{{ timeText }}
         </span>
         <el-button
@@ -1166,7 +1156,20 @@ onBeforeUnmount(() => {
 .work-toolbar > div:first-child { flex: 1; }
 .work-toolbar > div > b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .work-toolbar .exam-controls { border-left: 1px solid var(--line); padding-left: 16px; }
-.work-toolbar .el-select, .work-toolbar .icon-btn { flex-shrink: 0; }
+.work-toolbar .icon-btn { flex-shrink: 0; }
+.question-nav {
+  display: flex; flex: none; align-items: center; margin-left: auto; gap: 3px;
+  background: var(--ice); border-radius: 9px; font-variant-numeric: tabular-nums;
+}
+.question-nav button {
+  border: 0; border-radius: 8px; height: 34px; min-width: 36px; padding: 0 10px;
+  gap: 3px; font-size: 13px; font-weight: 500; background: transparent; color: var(--ink);
+}
+.question-nav button:first-child svg { transform: rotate(180deg); }
+.question-nav button:enabled:hover { color: var(--blue); background: #e6edff; }
+.question-nav button:disabled { color: var(--secondary); }
+.work-toolbar .paper-back { font-size: 13px; font-weight: 600; height: 34px; padding-inline: 10px; }
+.question-nav strong { color: var(--blue); font-size: 14px; text-align: center; min-width: 50px; }
 .work-code .editor-top { padding: 0 10px 0 4px; gap: 6px; background: var(--ice); }
 .work-code .editor-top .icon-btn { width: 36px; height: 100%; flex: none; }
 .editor-top .text-link { flex: none; font-size: 13px; height: 100%; }
@@ -1205,6 +1208,8 @@ p.run-state > svg { animation: spin 1.2s linear infinite; }
     box-shadow: 6px 0 20px #193f9924;
   }
   .work-toolbar:has(.countdown) .tag { display: none; }
+  .question-nav button { padding: 0 6px; font-size: 12px; white-space: nowrap; }
+  .question-nav button svg { display: none; }
 }
 @media (max-width: 960px) {
   .statement-pane, .work-code, .work-ai {
@@ -1230,7 +1235,6 @@ p.run-state > svg { animation: spin 1.2s linear infinite; }
     color: var(--blue); background: white; box-shadow: 0 2px 6px #1d3e7114; font-weight: 600;
   }
   .work-toolbar { padding: 6px 10px; gap: 5px; }
-  .work-toolbar .el-select { width: 144px !important; }
   .work-toolbar > div { gap: 5px; }
   .work-toolbar > div > b { flex: 1; }
   .work-toolbar :deep(.el-button) { padding-inline: 7px; margin: 0; flex: auto; }
@@ -1246,12 +1250,22 @@ p.run-state > svg { animation: spin 1.2s linear infinite; }
   .work-toolbar .project-actions { order: 1; flex-basis: 100%; }
   .work-toolbar .exam-controls { border: none; padding-left: 0; }
 }
-@media (max-width: 480px) {
-  .work-toolbar:has(.countdown) b { display: none; }
-  .work-toolbar .el-select { width: 0 !important; flex: 1; margin: 0; }
+@media (max-width: 560px) {
+  .work-toolbar:has(.question-nav) b { display: none; }
+  .work-toolbar .paper-back { font-size: 12px; padding-inline: 6px; gap: 3px; }
+  .question-nav { flex: 1; justify-content: space-between; gap: 0; }
+  .question-nav button { padding: 0 3px; }
+  .question-nav strong { font-size: 12px; min-width: 36px; }
+}
+@media (max-width: 410px) {
+  .question-nav button { padding: 0; min-width: 32px; }
+  .question-nav button svg { display: block; }
+  .question-nav button span { display: none; }
 }
 @media (max-width: 380px) {
   .work-toolbar :deep(.el-button:not(.is-loading) svg) { display: none; }
+  .work-toolbar:has(.question-nav) { padding-inline: 6px; }
+  .work-toolbar:has(.question-nav) .countdown svg { display: none; }
 }
 @media (max-width: 960px) and (max-height: 580px) {
   .workbench-grid { min-height: 300px; }
