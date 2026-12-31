@@ -87,6 +87,16 @@ def participant(row, user):
     return db().execute("SELECT 1 FROM participants WHERE exam_id=? AND user_id=?", (row["id"], user)).fetchone()
 
 
+def exam_windows(clock):
+    # The frozen roster still applies after early submission or removal from the class.
+    windows = db().execute("""SELECT e.id,e.start,e.end FROM exams e JOIN participants p ON e.id=p.exam_id
+        WHERE p.user_id=? AND e.state='published' AND e.end>? AND json_extract(e.config,'$.personal')=0""",
+                           (uid(), clock)).fetchall()
+    active_ids = [r["id"] for r in windows if r["start"] <= clock]
+    change = min((r["end"] if r["start"] <= clock else r["start"] for r in windows), default=None)
+    return active_ids, change
+
+
 def accessible(exam_id):
     row = exam_row(exam_id)
     if not manager(row) and not participant(row, uid()):
@@ -147,6 +157,9 @@ def exam_data(row, include_files=True):
             data["finalDrafts"] = sheet_data(row["id"], uid())["drafts"]
     if include_files and open_paper:
         data["snapshots"] = json.loads(row["snapshots"])
+        if receipt and (data["personal"] or (data["published"] and data.get("showSolutions"))):
+            for problem in data["snapshots"]:
+                problem["hasSolution"] = bool(catalog.solution_text(problem["id"], problem["version"]))
         if data["participating"] and not receipt and data["status"] == "进行中":
             data["resumeProblemId"] = last_progress(row["id"], data["snapshots"])
     return data
@@ -391,6 +404,43 @@ def context(problem_version_id, exam_id=None, write=False):
     if not problem or (version and problem["version"] != version):
         fail(409, "题目或版本与考试发布快照不符")
     return problem, exam_data(row, False)
+
+
+@bp.get("/problems/<pid>/solution")
+def read_solution(pid):
+    clock = now()
+    locked, change = exam_windows(clock)
+    if locked:
+        fail(403, "考试期间暂不开放参考题解，提前交卷后仍需等待考试结束")
+    version = request.args.get("version")
+    eid = request.args.get("exam")
+    if eid:
+        problem, paper = context(pid + ("@" + version if version else ""), eid)
+        if paper["personal"]:
+            if not paper.get("receipt"):
+                fail(403, "模拟考试交卷后可查看题解")
+        elif not paper["published"] or not paper.get("showSolutions") or paper["end"] > clock:
+            fail(403, "本场考试尚未开放参考题解")
+        pid, version = problem["id"], problem["version"]
+    else:
+        pid, version = catalog.version_parts(pid, version)
+        current = catalog.practice_version(pid)
+        if not current or (version and version != current):
+            fail(404, "题目版本不存在或当前不可用")
+        version = current
+    # A practice link must respect the release policy of the same frozen exam question.
+    withheld = db().execute("""SELECT 1 FROM exams e JOIN participants p ON p.exam_id=e.id
+        WHERE p.user_id=? AND e.state='published' AND e.end<=? AND json_extract(e.config,'$.personal')=0
+        AND (e.published_at IS NULL OR NOT coalesce(json_extract(e.config,'$.showSolutions'),0))
+        AND EXISTS (SELECT 1 FROM json_each(e.config,'$.problemIds') item
+            WHERE item.value IN (?,?) AND json_extract(e.snapshots,'$['||item.key||'].version')=?) LIMIT 1""",
+                            (uid(), clock, pid, pid + "@" + version, version)).fetchone()
+    if withheld:
+        fail(403, "本题需等待教师开放参考题解")
+    content = catalog.solution_text(pid, version)
+    if not content:
+        fail(404, "本题暂无参考题解")
+    return ok({"content": content, "serverTime": clock, "nextChange": change})
 
 
 def saved(user, scope, pid, version=None):

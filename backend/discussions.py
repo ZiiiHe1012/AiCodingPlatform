@@ -45,12 +45,7 @@ def access():
         fail(404, "班级不存在或已退出")
     g.manager = bool(cid and catalog.class_manager(g.rooms[cid]))
     g.clock = now()
-    # The frozen roster, including early finishers, is independent of current class membership.
-    windows = db().execute("""SELECT e.id,e.start,e.end FROM exams e JOIN participants p ON e.id=p.exam_id
-        WHERE p.user_id=? AND e.state='published' AND e.end>? AND json_extract(e.config,'$.personal')=0""",
-                           (uid(), g.clock)).fetchall()
-    g.active = [r["id"] for r in windows if r["start"] <= g.clock]
-    g.change = min((r["end"] if r["start"] <= g.clock else r["start"] for r in windows), default=None)
+    g.active, g.change = exams.exam_windows(g.clock)
     if writing and g.active:
         fail(403, "考试期间仅可查看教师考试通知，提前交卷后仍需等待考试结束")
     if writing and g.rooms[cid]["archived"]:

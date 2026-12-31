@@ -16,7 +16,7 @@ const old = ref<BankProblem>();
 const banks = ref<Bank[]>([]), bankId = ref(""), ready = ref(false), busy = ref(false);
 const forbidden = ref(false);
 const tab = ref("任务与需求"), errors = ref<string[]>([]);
-const hiddenCases = ref(""), references = ref("{}");
+const hiddenCases = ref(""), references = ref("{}"), solution = ref("");
 const savedSnapshot = ref(""), checkedSnapshot = ref("");
 const form = ref<Problem>({
         id: "",
@@ -66,8 +66,8 @@ const form = ref<Problem>({
       });
 const tags = ref(form.value.tags.join(", ")),
   file = ref(form.value.entryFile);
-type Materials = { private_tests: Record<string,string>; reference_files: Record<string,string> };
-const snapshot = computed(() => JSON.stringify([form.value, tags.value, hiddenCases.value, references.value, bankId.value]));
+type Materials = { solution?: string; private_tests: Record<string,string>; reference_files: Record<string,string> };
+const snapshot = computed(() => JSON.stringify([form.value, tags.value, hiddenCases.value, references.value, solution.value, bankId.value]));
 const checked = computed(() => !!checkedSnapshot.value && checkedSnapshot.value === snapshot.value);
 function applySaved(p: BankProblem) {
   old.value = p; form.value = JSON.parse(JSON.stringify(p));
@@ -85,6 +85,7 @@ onMounted(async () => {
     if (!banks.value.some(b => b.id === p.bank_id)) { forbidden.value = true; return; }
     const m = await request<Materials>("GET","/problem-versions/"+encodeURIComponent(p.problem_version_id)+"/author-materials");
     hiddenCases.value = m.private_tests["cases.json"] || "";
+    solution.value = m.solution || "";
     references.value = JSON.stringify(m.reference_files,null,2);
     file.value = p.entryFile; applySaved(p);
   } catch (e) { forbidden.value = true; showError(e); }
@@ -138,7 +139,7 @@ async function persist() {
   let reference: unknown;
   try { reference = JSON.parse(references.value.trim() || "{}"); }
   catch { invalidField("验收与评分", "problem-references", "参考实现须填写有效的 JSON 文件映射"); }
-  const payload = {...form.value, bank_id:bankId.value, tags:tags.value.split(/[,，]/).map(t=>t.trim()).filter(Boolean),
+  const payload = {...form.value, solution: solution.value, bank_id:bankId.value, tags:tags.value.split(/[,，]/).map(t=>t.trim()).filter(Boolean),
     author_materials:{private_tests:hiddenCases.value.trim() ? {"cases.json":hiddenCases.value.trim()} : {}, reference_files:reference}};
   const path = previous ? "/problems/"+encodeURIComponent(previous.id)+"/versions" : "/problems";
   const saved = await request<BankProblem>("POST",path,payload);
@@ -336,6 +337,10 @@ async function save(action: "draft" | "precheck" | "publish") {
             "
             >添加验收场景</el-button
           >
+          <h3 class="project-field">参考题解（选填）</h3>
+          <p class="muted tiny">练习时可按需查看，正式考试需教师在考后开放。支持 Markdown。</p>
+          <el-input v-model="solution" type="textarea" aria-label="参考题解" maxlength="10000" show-word-limit
+            :rows="6" placeholder="建议依次写出解题思路、关键代码和易错点。请勿粘贴隐藏验收数据。" />
           <h3 class="project-field">出题人专用材料</h3>
           <p class="muted tiny">隐藏验收与参考文件单独保存。考生的题面、工作区与 AI 上下文只使用公开项目文件。</p>
           <el-form label-position="top">

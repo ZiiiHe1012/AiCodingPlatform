@@ -10,7 +10,7 @@ from flask import Blueprint, Response, g, request
 
 from . import curriculum, evaluation, exams, grading
 from .ai_settings import model_options
-from .catalog import get_private_tests, pagination
+from .catalog import get_private_tests, pagination, practice_version, solution_text
 from .core import audit, body, db, digest, fail, files, ident, now, obj, ok, string, uid
 
 bp = Blueprint("assessments", __name__)
@@ -238,7 +238,11 @@ def report(sid):
             weights = exams.problem_weights(json.loads(exam["config"]))
             exam_result = {"score": grades[0]["score"], "weight": weights[row["problem_id"]],
                            "answered": len(grades[0]["submissions"]), "total": len(weights)}
+    pid, version = row["problem_id"], submitted["problemSnapshot"]["version"]
+    can_practice = not row["exam_id"] and practice_version(pid) == version
     return ok({"submission_id": sid, "report_status": "completed" if scores is not None else "pending",
+               "can_practice": can_practice,
+               "has_solution": allowed and bool(row["exam_id"] or can_practice) and bool(solution_text(pid, version)),
                "exam_result": exam_result,
                "status": row["status"], "score": round(weighted(scores, submitted["problemSnapshot"]["weights"]), 2) if scores is not None else None,
                "dimensions": dims, "scoring_version": f"{rubric}/r{row['version']}" if allowed else None,
@@ -357,6 +361,9 @@ def grades(eid):
 def release(eid):
     exams.lock()
     exam = exams.manage(eid)
+    show = body().get("showSolutions", False) if request.data else False
+    if type(show) is not bool:
+        fail(400, "参考题解开放设置应为布尔值")
     if exam["state"] != "published" or exam["end"] > now():
         fail(409, "请在正式考试结束后公布成绩")
     for r in db().execute("SELECT user_id FROM participants WHERE exam_id=?", (eid,)).fetchall():
@@ -367,6 +374,8 @@ def release(eid):
         db().commit()
         fail(409, "仍有答卷等待评分")
     db().execute("UPDATE exams SET published_at=COALESCE(published_at,?) WHERE id=?", (now(),eid))
+    if show:
+        db().execute("UPDATE exams SET config=json_set(config,'$.showSolutions',json('true')) WHERE id=?", (eid,))
     if json.loads(exam["config"])["leaderboard"]:
         board_snapshot(exam)
     audit("公布成绩", eid)

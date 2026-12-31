@@ -6,7 +6,7 @@ import { examOverviewPath } from "../workspaceWindow";
 import { useRouter, useRoute } from "vue-router";
 import type { Exam } from "../types";
 import { state } from "../store";
-import { formatAIQuota, formatTime } from "../domain";
+import { formatTime } from "../domain";
 import Icon from "../components/Icon.vue";
 const router = useRouter(),
   route = useRoute();
@@ -15,7 +15,8 @@ const { filter } = toRefs(view);
 const month = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", month: "numeric" });
 const day = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", day: "2-digit" });
 const staff = computed(() => state.role !== "student");
-const tabs = staff.value ? ["全部考试","草稿","已发布","进行中","已结束"] : ["全部考试","待参加","已结束","个人模拟"];
+const tabs = staff.value ? ["全部考试","草稿","已发布","进行中","已结束"] : ["全部考试","待参加","已结束"];
+if (!route.query.room) tabs.push("个人模拟");
 if (!tabs.includes(filter.value)) filter.value = tabs[0];
 function detail(id: string) {
   return { path: "/exams/" + id, query: { room: route.query.room } };
@@ -48,17 +49,17 @@ const exams = computed(() => {
 });
 </script>
 <template>
-  <PageHeading scene="calendar">
+  <PageHeading scene="calendar" compact>
     <div>
       <h1>考试中心</h1>
       <RouterLink v-if="route.query.room" class="text-link" to="/exams">查看全部班级</RouterLink>
     </div>
     <el-button
-      v-if="state.role !== 'student'"
+      v-if="staff && filter !== '个人模拟'"
       type="primary"
       @click="router.push('/exams/new')"
       ><Icon name="plus" :size="16" />创建班级考试</el-button
-    ><el-button v-else @click="router.push('/mock')"
+    ><el-button v-else-if="!route.query.room" @click="router.push('/mock')"
       ><Icon name="plus" :size="16" />创建个人模拟</el-button
     >
   </PageHeading>
@@ -86,7 +87,7 @@ const exams = computed(() => {
         <div class="exam-name">
           <h2><RouterLink :to="detail(exam.id)">{{ exam.title }}</RouterLink></h2>
           <span class="tag" :class="exam.receipt ? 'gray' : exam.status === '进行中' ? 'green' : 'blue'">
-            {{ exam.receipt ? "已交卷" : exam.status }}
+            {{ exam.receipt && !exam.published ? "已交卷" : exam.status }}
           </span>
         </div>
         <div class="exam-facts">
@@ -94,10 +95,9 @@ const exams = computed(() => {
             <template v-if="exam.status === '草稿' && exam.durationMinutes">发布后立即开始 · {{ exam.durationMinutes }} 分钟</template>
             <template v-else>{{ formatTime(exam.start) }} — {{ formatTime(exam.end) }} · 北京时间</template>
           </span>
-          <span><Icon :name="exam.personal ? 'lock' : 'users'" :size="15" />{{ exam.className }} · {{ exam.personal ? "仅自己可见" : "班级考试" }}</span>
+          <span><Icon :name="exam.personal ? 'lock' : 'users'" :size="15" />{{ exam.className }}</span>
           <span><Icon name="file" :size="15" />{{ exam.problemCount ?? exam.problemIds.length }} 道题目</span>
           <span v-if="exam.canManage && !exam.personal && exam.participantIds?.length">已交卷 {{ exam.submittedCount }} / {{ exam.participantIds.length }}</span>
-          <span class="exam-quota"><Icon name="sparkles" :size="15" />{{ exam.model === "course-coder-v1" ? "AI 助手" : exam.model }} · {{ formatAIQuota(exam.requests, exam.tokens) }}</span>
         </div>
       </div>
       <el-button
@@ -107,8 +107,8 @@ const exams = computed(() => {
       >{{ action(exam) }} <Icon name="arrow" :size="15" /></el-button>
     </section>
   </div>
-  <el-empty v-if="!exams.length" description="暂无考试安排">
-    <el-button v-if="!staff && !state.exams.length" @click="router.push('/classes?new=1')">加入班级</el-button>
+  <el-empty v-if="!exams.length" :description="filter === '个人模拟' ? '暂无个人模拟，可从自己的题库组卷练习' : '暂无考试安排'">
+    <el-button v-if="!staff && !state.exams.length && filter !== '个人模拟'" @click="router.push('/classes?new=1')">加入班级</el-button>
   </el-empty>
 </template>
 
@@ -143,7 +143,6 @@ const exams = computed(() => {
 .exam-copy h2 a:hover { color: var(--blue); }
 .exam-facts { margin-top: 10px; color: var(--secondary); font-size: 13px; }
 .exam-facts svg { flex: none; color: #7086aa; }
-.exam-quota { flex-basis: 100%; }
 .exam-entry .el-button svg { transition: transform .18s; }
 .exam-entry .el-button:hover svg { transform: translateX(3px); }
 @media (max-width: 900px) {

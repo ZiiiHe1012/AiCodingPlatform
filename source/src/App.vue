@@ -37,22 +37,20 @@ const updateViewport = () => { viewportWidth.value = window.innerWidth; };
 const homeTitle = computed(() => state.role === "student" ? "个人主页" : "教学工作台");
 const nav = computed(() => [
   {
-    label: "工作空间",
+    label: "学习空间",
     management: false,
     items: [
       { path: "/problems", text: "探索题库", icon: "book" },
       { path: "/exams", text: "考试中心", icon: "calendar" },
+      { path: "/classes", text: "我的班级", icon: "users" },
       { path: "/reports", text: "学习记录", icon: "chart" },
-      { path: "/leaderboard", text: "排行榜", icon: "trophy" },
     ],
   },
   {
-    label: "我的资源",
+    label: "更多",
     management: false,
     items: [
-      { path: "/classes", text: "我的班级", icon: "users" },
-      { path: "/banks", text: "我的题库", icon: "folder" },
-      { path: "/mock", text: "个人模拟", icon: "code" },
+      { path: "/leaderboard", text: "排行榜", icon: "trophy" },
       { path: "/developer", text: "开放 API", icon: "key" },
     ],
   },
@@ -72,7 +70,8 @@ const navPath = computed(() => {
   if (route.name === "discussion") return "/classes";
   if (route.path === "/developer/docs") return "/developer";
   if (route.path.startsWith("/exams/") && route.path !== "/exams/new") return "/exams";
-  if (route.path.startsWith("/problem-edit")) return "/banks";
+  if (route.path === "/mock") return "/exams";
+  if (route.path === "/banks" || route.path.startsWith("/problem-edit")) return "/problems";
   return route.path;
 });
 const roleName = computed(

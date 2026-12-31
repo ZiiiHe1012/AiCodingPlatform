@@ -15,6 +15,7 @@ export type SubmissionStatus =
   | "COMPLETED"
   | "SYSTEM_FAILED";
 export interface Problem {
+  hasSolution?: boolean;
   draftAt?: string;
   id: string;
   title: string;
@@ -62,6 +63,7 @@ export interface ExamUsage {
   tokens: number;
 }
 export interface Exam {
+  showSolutions?: boolean;
   classId?: string;
   serverTime?: string;
   canManage?: boolean;

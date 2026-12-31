@@ -2,6 +2,7 @@ from playwright.sync_api import expect
 
 from backend.auth import BUILTIN_ACCOUNTS
 from test.browser_flow import BrowserTestCase
+from test.test_catalog_versions import project_data
 
 
 class CatalogBrowserTests(BrowserTestCase):
@@ -12,6 +13,30 @@ class CatalogBrowserTests(BrowserTestCase):
         self.assertTrue(response.ok)
         self.page.goto(self.origin + path)
         return self.page
+
+    def test_teacher_writes_one_solution_on_the_existing_problem_form(self):
+        room = self.request(self.teacher, "POST", "/classes", data={"name": "课堂示例"}, status=201)
+        self.request(self.student_client, "POST", "/classes/join", data={"code": room["code"]})
+        bank = self.request(self.teacher, "POST", "/banks", status=201, data={
+            "name": "课堂共享", "visibility": "class", "class_id": room["id"]})
+        project = self.request(self.teacher, "POST", "/problems", status=201,
+                               data={**project_data(), "bank_id": bank["id"]})
+        path = "/problem-edit/" + project["id"]
+        page = self.open_page(path, "builtin-teacher")
+        page.get_by_role("button", name="验收与评分").click()
+        solution = "## 解题思路\n\n从冰点和沸点推算斜率。"
+        page.get_by_label("参考题解").fill(solution)
+        page.get_by_role("button", name="环境与发布").click()
+        page.get_by_role("button", name="保存并预检").click()
+        page.get_by_role("button", name="发布任务").click()
+        expect(page.get_by_role("heading", name="题库管理")).to_be_visible()
+        page.goto(self.origin + path)
+        page.get_by_role("button", name="验收与评分").click()
+        expect(page.get_by_label("参考题解")).to_have_value(solution)
+        self.open_page("/workspace/" + project["id"])
+        expect(page.locator(".statement-body")).not_to_contain_text("推算斜率")
+        page.get_by_role("button", name="参考题解").click()
+        expect(page.locator(".solution")).to_contain_text("推算斜率")
 
     def test_http_uuid_fallback_has_version_and_variant_bits(self):
         self.page.add_init_script("delete Crypto.prototype.randomUUID")

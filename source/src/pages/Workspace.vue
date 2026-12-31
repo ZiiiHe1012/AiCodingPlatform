@@ -18,6 +18,7 @@ import Icon from "../components/Icon.vue";
 import { computeHunkDiffs } from "../components/suggestionDiff";
 import AssistantMark from "../components/AssistantMark.vue";
 import ChatMarkdown from "../components/ChatMarkdown.vue";
+import ReferenceSolution from "../components/ReferenceSolution.vue";
 import ProblemDiscussions from "../components/ProblemDiscussions.vue";
 import AgentActivity, { summarizeAgentActivity, type AgentActivityRecord } from "../components/AgentActivity.vue";
 import ResizableWorkspace from "../components/ResizableWorkspace.vue";
@@ -45,6 +46,12 @@ const problem = computed(() => {
   if (exam.value.participating === false) return;
   return exam.value.snapshots?.find(p => p.id === route.params.id);
 });
+const statementTabs = computed(() => {
+  const tabs = ["项目任务", "验收标准", "评分量规"];
+  if (problem.value?.hasSolution) tabs.push("参考题解");
+  return tabs;
+});
+const shortTab: Record<string, string> = { 项目任务: "任务", 验收标准: "验收", 评分量规: "评分", 参考题解: "题解" };
 const projectTags = computed(() => problem.value?.tags.filter(t => t !== problem.value?.type) || []);
 const scope = exam.value?.id || "practice-" + route.params.id;
 const key = userId() + ":" + scope + ":" + route.params.id;
@@ -514,7 +521,7 @@ async function submit() {
     );
     sessionStorage.removeItem(retryStore);
     if (exam.value) {
-      ElMessage.success("项目已提交，完成全部题目后请交卷");
+      ElMessage.success("本题已提交。交卷前仍可修改，最终以交卷时的已保存内容为准。");
     } else router.push("/reports/" + s.id);
   } catch (e) {
     if (problem.value.requiresHumanReview && (e as Error).message.includes("验证说明")) {
@@ -738,11 +745,11 @@ onBeforeUnmount(() => {
           </button>
         </nav>
       </div>
-      <div class="project-actions">
+      <div v-if="!receipt" class="project-actions">
         <el-button v-if="platform?.live" @click="studentSandbox?.openTerminal()"><Icon name="terminal" :size="15" />个人沙箱</el-button><el-button :loading="running" :disabled="frozen" @click="run()"
           ><Icon name="play" :size="15" />{{ upstream ? "完整验证" : "检查项目" }}</el-button
         ><el-button
-          type="primary"
+          type="primary" :title="exam ? '提交当前题目，完成整份试卷后还需交卷' : '提交后查看本题报告'"
           :loading="operation === 'submit'"
           :disabled="frozen || busy"
           @click="submit"
@@ -794,15 +801,16 @@ onBeforeUnmount(() => {
     <ResizableWorkspace :data-view="mobileView"
       ><template #statement>
         <section class="statement-pane">
-          <div class="work-tabs">
+          <div class="work-tabs" :class="{ extended: problem.hasSolution }">
             <button
-              v-for="t in ['项目任务', '验收标准', '评分量规']"
+              v-for="t in statementTabs"
               :key="t"
+              :aria-label="t"
               :class="{ active: leftTab === t }"
               :aria-pressed="leftTab === t"
               @click="leftTab = t"
             >
-              {{ t }}
+              <span class="tab-name">{{ t }}</span><span class="tab-short">{{ shortTab[t] }}</span>
             </button>
           </div>
           <div ref="statement" class="work-statement">
@@ -867,6 +875,8 @@ onBeforeUnmount(() => {
                 <p>{{ a.expected }}</p>
               </article>
             </div>
+            <ReferenceSolution v-else-if="leftTab === '参考题解'" class="statement-body"
+              :problem="problem.id" :version="problem.version" :exam="exam?.id" />
             <RubricPanel v-else :weights="problem.weights" :verified="problem.verifiedTests" />
           </div>
         </section></template
@@ -1183,6 +1193,18 @@ onBeforeUnmount(() => {
 .countdown.urgent { color: #ac351a; background: #fff0e9; }
 .work-notice.complete { color: #137354; background: #e8faf4; }
 .work-statement, .chat-body, .results-panel { overflow-anchor: none; overscroll-behavior: contain; }
+.statement-pane { container-type: inline-size; }
+.tab-short { display: none; }
+.statement-pane .work-tabs.extended { justify-content: space-between; gap: 6px; padding-inline: 14px; }
+@container (max-width: 295px) {
+  .statement-pane .work-tabs.extended { padding-inline: 8px; }
+  .statement-pane .extended > button { font-size: 12px; }
+}
+@container (max-width: 245px) {
+  .tab-name { display: none; }
+  .tab-short { display: inline; }
+  .statement-pane .work-tabs > button { flex: 1; }
+}
 .statement-body { line-height: 1.85; overflow-wrap: anywhere; }
 .statement-body h2 { line-height: 1.45; color: var(--ink); text-wrap: balance; }
 .statement-body li + li { margin-top: 7px; }

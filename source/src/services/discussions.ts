@@ -1,4 +1,6 @@
-import { onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
+import { ElMessageBox } from "element-plus";
 import { request } from "./api";
 
 export const categories = ["题目答疑", "经验分享", "考试复盘", "考试通知"] as const;
@@ -47,8 +49,27 @@ export function boardLink(room: string, problem?: string, exam?: string) {
   return { path: "/classes", query: { room, tab: "discussion", problem, exam } };
 }
 
+export function useDiscussionDraft(dirty: () => boolean) {
+  async function confirmLeave() {
+    if (!dirty()) return;
+    try {
+      await ElMessageBox.confirm("离开后，尚未发布的内容将丢失。", "离开讨论", {
+        confirmButtonText: "离开", cancelButtonText: "继续编辑",
+      });
+    } catch { return false; }
+  }
+  onBeforeRouteLeave(confirmLeave);
+  onBeforeRouteUpdate(confirmLeave);
+  watch(dirty, (active, _, cleanup) => {
+    if (!active) return;
+    const prevent = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", prevent);
+    cleanup(() => window.removeEventListener("beforeunload", prevent));
+  });
+}
+
 // Recheck on return to the tab, at a scheduled exam boundary and for newly published exams.
-export function useDiscussion<T extends Access>(path: string) {
+export function useTimedResource<T extends Pick<Access, "serverTime" | "nextChange">>(path: string) {
   const data = shallowRef<T>();
   const error = ref("");
   let timer = 0, version = 0;

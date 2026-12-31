@@ -255,6 +255,10 @@ async function publish(asDraft = false) {
   <el-empty v-if="!personal && !rooms.length" description="先创建一个班级">
     <el-button type="primary" @click="router.push('/classes?new=1')">创建班级</el-button>
   </el-empty>
+  <el-empty v-else-if="personal && !state.problems.some(p => p.status === '已发布' && p.bank !== '内置题库')"
+    description="个人模拟需要至少一道已发布的自建或班级共享题目">
+    <el-button type="primary" @click="router.push('/banks')">前往我的题库</el-button>
+  </el-empty>
   <section v-else class="panel builder-panel">
     <el-steps :active="step" finish-status="success" align-center>
       <el-step title="基本信息" />
