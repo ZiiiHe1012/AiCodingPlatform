@@ -62,3 +62,19 @@ class CatalogDeliveryTests(ApiTestCase):
         path = "/problem-versions/" + item["problem_version_id"]
         self.request(reader, "GET", path + "/author-materials", status=403)
         self.request(reader, "GET", path + "/package?author=1", status=403)
+
+    def test_all_upstream_tasks_keep_pinned_test_plans_separate_from_student_downloads(self):
+        from backend import curriculum, grading
+
+        seen = set()
+        for project, private, reference in curriculum.projects():
+            with self.subTest(project=project["id"]):
+                seen.add(project["id"])
+                plan = grading.parse_private_tests(private, upstream=True)
+                self.assertTrue(set(plan["FAIL_TO_PASS"]).isdisjoint(plan["PASS_TO_PASS"]))
+                self.assertIn(project["entryFile"], project["files"])
+                self.assertTrue(project["verifiedTests"])
+                self.assertTrue(project["requiresHumanReview"])
+                self.assertTrue(reference)
+                self.assertNotIn("cases.json", project["files"])
+        self.assertEqual(seen, curriculum.UPSTREAM_IDS)
