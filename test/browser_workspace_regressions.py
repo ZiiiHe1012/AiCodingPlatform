@@ -77,3 +77,11 @@ class WorkspaceRegressionTests(BrowserTestCase):
         expect(dialog).to_be_hidden()
         page.reload()
         expect(page.locator(".view-lines").first).to_contain_text("return 0")
+
+    def test_chinese_markdown_preserves_inline_code_and_nested_emphasis(self):
+        text = "请**检查金额**再提交。\n\n- 使用 `total()`\n- 补充**测试**"
+        page = self.ask([({"action": "finish", "text": text}, 5)])
+        result = page.locator(".chat-markdown").last
+        expect(result.locator("strong")).to_have_text(["检查金额", "测试"])
+        expect(result.locator("li")).to_have_count(2)
+        expect(result.locator("li code")).to_have_text("total()")
