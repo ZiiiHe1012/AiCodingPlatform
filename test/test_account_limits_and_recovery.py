@@ -38,3 +38,17 @@ class AccessAndRecoveryTests(ApiTestCase):
         self.assertEqual(again["id"], last["id"])
         headers["Idempotency-Key"] = "next"
         self.request(self.client, "POST", "/submissions", headers=headers, data=data, status=429)
+
+    def test_restore_never_replaces_existing_data_or_publishes_an_invalid_database(self):
+        cli = self.app.test_cli_runner()
+        saved = cli.invoke(args=["backup"])
+        self.assertEqual(saved.exit_code, 0, saved.output)
+        target = self.root / "occupied.sqlite3"
+        target.write_bytes(b"existing")
+        result = cli.invoke(args=["restore", saved.output.strip(), str(target)])
+        self.assertNotEqual(result.exit_code, 0)
+        self.assertEqual(target.read_bytes(), b"existing")
+        new = self.root / "restored.sqlite3"
+        invalid = cli.invoke(args=["restore", str(target), str(new)])
+        self.assertNotEqual(invalid.exit_code, 0)
+        self.assertFalse(new.exists())
