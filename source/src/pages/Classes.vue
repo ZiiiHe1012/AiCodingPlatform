@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import PageHeading from "../components/PageHeading.vue";
-import { ref, computed } from "vue";
+import { ref, computed, onMounted, onBeforeUnmount } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { backend } from "../services/contracts";
-import { state } from "../store";
+import { state, userId } from "../store";
+import { request } from "../services/api";
+import { discussionPath } from "../services/discussions";
+import DiscussionBoard from "../components/DiscussionBoard.vue";
 import { formatTime } from "../domain";
 import Icon from "../components/Icon.vue";
 const router = useRouter(),
@@ -12,7 +15,7 @@ const router = useRouter(),
   dialog = ref(route.query.new === "1"),
   name = ref(""),
   invite = ref(""),
-  selectedId = ref(state.classes.find(c => c.id === route.query.room)?.id || state.classes[0]?.id || ""),
+  selectedId = computed(() => String(route.query.room || state.classes[0]?.id || "")),
   memberSearch = ref(""),
   importDialog = ref(false),
   csv = ref(""),
@@ -38,8 +41,7 @@ async function create() {
   if (!name.value.trim()) return ElMessage.warning("请输入班级名称");
   try {
     const room = await backend.classes.create(name.value.trim());
-    await refreshClasses();
-    selectedId.value = room.id;
+    await router.replace({ path: "/classes", query: { room: room.id } });
     dialog.value = false;
     name.value = "";
     ElMessage.success("班级已创建");
@@ -51,8 +53,7 @@ async function join() {
     const info = await backend.classes.joinPreview(code);
     await ElMessageBox.confirm(`班级：${info.class_name}，教师：${info.teacher_nickname}。确认加入？`, "确认班级");
     const room = await backend.classes.join(code);
-    await refreshClasses();
-    selectedId.value = room.id;
+    await router.replace({ path: "/classes", query: { room: room.id } });
     dialog.value = false;
     ElMessage.success("已加入班级");
   } catch (error) { showError(error); }
@@ -92,7 +93,7 @@ async function renameClass() {
 }
 async function archiveClass() {
   try {
-    await ElMessageBox.confirm("归档后将关闭加入和导入成员。","归档班级");
+    await ElMessageBox.confirm("归档后将关闭加入和导入成员，班级讨论仅可阅读。","归档班级");
     await backend.classes.update(selectedId.value,{archived:true});
     await refreshClasses();
   } catch (error) { showError(error); }
@@ -100,6 +101,26 @@ async function archiveClass() {
 const roomExams = computed(() => state.exams.filter(exam => exam.classId
   ? exam.classId === selectedId.value
   : exam.className === selected.value?.name));
+const tab = route.query.tab === "discussion" ? "discussion"
+  : route.query.tab === "exams" || !teacher.value ? "exams" : "members";
+function switchTab(next: string, room = selectedId.value) {
+  router.replace({ path: "/classes", query: { room, tab: next } });
+}
+const unread = ref(false);
+const readKey = computed(() => "codelab-discussions:" + userId() + ":" + selectedId.value);
+async function checkUnread() {
+  const id = selectedId.value;
+  if (!selected.value || tab === "discussion") return;
+  try {
+    const { latest } = await request<{latest: string | null}>("GET", discussionPath(id) + "?activity=1");
+    unread.value = !!latest && latest > (localStorage.getItem(readKey.value) || "");
+  } catch { /* The unread hint is optional when storage or the network is unavailable. */ }
+}
+onMounted(() => {
+  void checkUnread();
+  window.addEventListener("focus", checkUnread);
+});
+onBeforeUnmount(() => window.removeEventListener("focus", checkUnread));
 </script>
 <template>
   <PageHeading scene="class">
@@ -114,7 +135,7 @@ const roomExams = computed(() => state.exams.filter(exam => exam.classId
   </PageHeading>
   <div v-if="state.classes.length > 1" class="tab-row room-switcher">
     <button v-for="room in state.classes" :key="room.id" :class="{ active: room.id === selectedId }"
-      :aria-pressed="room.id === selectedId" @click="selectedId = room.id; memberSearch = ''">
+      :aria-pressed="room.id === selectedId" @click="switchTab(tab, room.id)">
       {{ room.name }}{{ room.archived ? " · 已归档" : "" }}
     </button>
   </div>
@@ -131,10 +152,10 @@ const roomExams = computed(() => state.exams.filter(exam => exam.classId
           <span><Icon name="calendar" :size="16" />{{ roomExams.length }} 场考试</span>
         </div>
       </div>
-      <el-button v-if="!teacher" @click="router.push('/exams?room=' + selected.id)">
+      <el-button v-if="!teacher && tab === 'exams'" @click="router.push('/exams?room=' + selected.id)">
         查看本班考试安排 <Icon name="arrow" :size="16" />
       </el-button>
-      <div v-if="teacher" class="button-row">
+      <div v-if="teacher && tab !== 'discussion'" class="button-row">
         <el-button :disabled="selected.archived" @click="importDialog = true"
           ><Icon name="upload" :size="15" />导入成员</el-button
         ><el-button
@@ -159,7 +180,18 @@ const roomExams = computed(() => state.exams.filter(exam => exam.classId
         >
       </div>
     </div>
-    <div v-if="teacher && !selected.archived" class="invite-strip">
+    <div class="tab-row class-sections" aria-label="班级栏目">
+      <button v-if="teacher" :aria-pressed="tab === 'members'" :class="{ active: tab === 'members' }"
+        @click="switchTab('members')">班级成员</button>
+      <button :aria-pressed="tab === 'exams'" :class="{ active: tab === 'exams' }"
+        @click="switchTab('exams')">考试安排</button>
+      <button :aria-pressed="tab === 'discussion'" :class="{ active: tab === 'discussion' }"
+        @click="switchTab('discussion')">班级讨论<span v-if="unread" class="discussion-dot" role="img" aria-label="有新讨论" /></button>
+    </div>
+    <DiscussionBoard v-if="tab === 'discussion'" :key="selected.id" :room="selected"
+      :exams="roomExams" :read-key="readKey" />
+    <template v-else-if="tab === 'members'">
+    <div v-if="!selected.archived" class="invite-strip">
       <Icon name="key" :size="19" /><span>班级邀请码</span
       ><b>{{ selected.code }}</b
       ><button
@@ -179,8 +211,8 @@ const roomExams = computed(() => state.exams.filter(exam => exam.classId
         重置邀请码
       </button>
     </div>
-    <div v-if="teacher" class="table-toolbar">
-      <h3>班级成员</h3>
+    <div class="table-toolbar">
+      <h3>全部成员</h3>
       <el-input
         v-model="memberSearch"
         placeholder="搜索成员编号或昵称"
@@ -189,7 +221,7 @@ const roomExams = computed(() => state.exams.filter(exam => exam.classId
         ><template #prefix><Icon name="search" :size="15" /></template
       ></el-input>
     </div>
-    <div v-if="teacher" class="table-scroll">
+    <div class="table-scroll">
       <table class="stacked-table">
         <thead>
           <tr>
@@ -225,6 +257,7 @@ const roomExams = computed(() => state.exams.filter(exam => exam.classId
       </table>
       <el-empty v-if="!members.length" description="暂无成员" />
     </div>
+    </template>
     <div v-else-if="roomExams.length" class="room-exams">
       <RouterLink v-for="exam in roomExams" :key="exam.id" :to="'/exams/' + exam.id">
         <Icon name="calendar" />
@@ -234,7 +267,11 @@ const roomExams = computed(() => state.exams.filter(exam => exam.classId
         <Icon name="right" :size="16" />
       </RouterLink>
     </div>
+    <el-empty v-else description="暂无考试安排" />
   </section>
+  <el-empty v-else-if="route.query.room" description="班级不存在或已退出">
+    <RouterLink class="text-link" to="/classes">返回我的班级</RouterLink>
+  </el-empty>
   <el-empty v-else :description="teacher ? '尚未创建班级' : '尚未加入班级'" /><el-dialog
     v-model="dialog"
     :title="teacher ? '创建班级' : '加入班级'"
@@ -275,6 +312,8 @@ const roomExams = computed(() => state.exams.filter(exam => exam.classId
 
 <style scoped>
 .room-switcher { flex-wrap: nowrap; }
+.class-sections { margin-bottom: 16px; }
+.discussion-dot { display: inline-block; width: 7px; height: 7px; margin-left: 5px; border-radius: 50%; background: var(--coral); vertical-align: super; }
 .room-switcher button { max-width: 28em; overflow: hidden; text-overflow: ellipsis; flex: none; }
 .room-title, .room-summary, .room-summary span { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .room-title h2 { font-size: 22px; overflow-wrap: anywhere; }

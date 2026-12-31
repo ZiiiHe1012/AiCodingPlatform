@@ -481,8 +481,12 @@ def class_roster(class_id):
                ORDER BY m.user_id""", (class_id,))]
 
 
+def class_manager(row):
+    return g.user["role"] == "admin" or (g.user["role"] == "teacher" and row["teacher_id"] == uid())
+
+
 def classroom(row):
-    manager = g.user["role"] == "admin" or (g.user["role"] == "teacher" and row["teacher_id"] == uid())
+    manager = class_manager(row)
     teacher = db().execute("SELECT nickname FROM users WHERE id=?", (row["teacher_id"],)).fetchone()[0]
     members = db().execute("""SELECT u.id,u.nickname name,m.joined FROM memberships m JOIN users u
                   ON u.id=m.user_id WHERE m.class_id=? ORDER BY m.joined,u.id""", (row["id"],)).fetchall()
@@ -495,13 +499,16 @@ def invite_code():
     return secrets.token_hex(5).upper()
 
 
-@bp.get("/classes")
-def list_classes():
+def visible_classes():
     current = uid()
-    rows = db().execute("""SELECT * FROM classes c WHERE (c.teacher_id=? AND ?='teacher') OR ?='admin' OR EXISTS
+    return db().execute("""SELECT * FROM classes c WHERE (c.teacher_id=? AND ?='teacher') OR ?='admin' OR EXISTS
            (SELECT 1 FROM memberships m WHERE m.class_id=c.id AND m.user_id=?) ORDER BY c.name""",
                         (current, g.user["role"], g.user["role"], current))
-    return ok([classroom(r) for r in rows])
+
+
+@bp.get("/classes")
+def list_classes():
+    return ok([classroom(r) for r in visible_classes()])
 
 
 @bp.post("/classes")

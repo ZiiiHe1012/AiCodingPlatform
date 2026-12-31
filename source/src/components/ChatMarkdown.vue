@@ -3,6 +3,7 @@ import { defineComponent, h, type VNodeChild } from "vue";
 import { Marked, type MarkedToken, type Token, type Tokens } from "marked";
 import markedCjkFriendly from "marked-cjk-friendly";
 import { decodeHTMLStrict } from "entities/decode";
+import ApiExample from "./ApiExample.vue";
 
 const markdown = new Marked({ gfm: true, breaks: true }, markedCjkFriendly());
 
@@ -110,13 +111,17 @@ function renderToken(input: Token): VNodeChild {
 }
 
 export default defineComponent({
-  props: { content: { type: String, required: true } },
+  props: { content: { type: String, required: true }, interactiveCode: Boolean },
   setup(props) {
     return () =>
       h(
         "div",
         { class: "chat-markdown" },
-        markdown.lexer(props.content).map(renderToken),
+        markdown.lexer(props.content).map(token => {
+          if (!props.interactiveCode || token.type !== "code") return renderToken(token);
+          const language = token.lang?.split(/\s/)[0];
+          return h(ApiExample, { label: language || "代码", language, code: token.text, copyLabel: "复制代码" });
+        }),
       );
   },
 });

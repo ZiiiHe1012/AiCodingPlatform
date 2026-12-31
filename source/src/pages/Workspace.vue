@@ -18,6 +18,7 @@ import Icon from "../components/Icon.vue";
 import { computeHunkDiffs } from "../components/suggestionDiff";
 import AssistantMark from "../components/AssistantMark.vue";
 import ChatMarkdown from "../components/ChatMarkdown.vue";
+import ProblemDiscussions from "../components/ProblemDiscussions.vue";
 import AgentActivity, { summarizeAgentActivity, type AgentActivityRecord } from "../components/AgentActivity.vue";
 import ResizableWorkspace from "../components/ResizableWorkspace.vue";
 import ProjectExplorer from "../components/ProjectFiles.vue";
@@ -815,6 +816,7 @@ onBeforeUnmount(() => {
                 >
               </div>
               <h2>{{ problem.title }}</h2>
+              <ProblemDiscussions v-if="!exam" :problem="problem.id" new-window />
               <p>{{ problem.description }}</p>
               <h3>需求清单</h3>
               <ol class="project-requirements">

@@ -6,6 +6,7 @@ import { ElMessage } from "element-plus";
 import { downloadProject } from "../project";
 import { examOverviewPath } from "../workspaceWindow";
 import GradeEvidence from "../components/GradeEvidence.vue";
+import ProblemDiscussions from "../components/ProblemDiscussions.vue";
 import Icon from "../components/Icon.vue";
 import { state, userId } from "../store";
 import type { Submission } from "../types";
@@ -219,6 +220,8 @@ onBeforeUnmount(() => {
             >
           </div>
           <code class="submission-id">{{ selected.id }}</code>
+          <ProblemDiscussions v-if="released && exam && !exam.personal"
+            :problem="selected.problemId" :exam="exam.id" />
         </div>
         <div v-if="released && report?.exam_result" class="report-score">
           <b>{{ report.exam_result.score.toFixed(2) }}</b>
