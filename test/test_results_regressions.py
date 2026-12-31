@@ -17,3 +17,29 @@ class ResultTests(ApiTestCase):
         for invalid in ({"line": True}, {"quote": "其他内容"}, {"reason": " "}, {"quote": ""}):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 grading._evidence("D6", "analysis", {**mark, **invalid}, sources)
+
+    def open_paper(self):
+        self.reader, self.uid = self.student("result_reader")
+        room = self.request(self.teacher, "POST", "/classes", data={"name": "公开赛"}, status=201)
+        self.request(self.reader, "POST", "/classes/join", data={"code": room["code"]})
+        exam = self.request(self.teacher, "POST", "/exams", status=201, data={
+            "title": "=测验", "classId": room["id"], "durationMinutes": 60, "leaderboard": True,
+            "publicLeaderboard": True, "problemIds": ["E1002@v2.0", "E1001"], "weights": [35, 65],
+        })
+        self.path = "/exams/" + exam["id"]
+        published = self.request(self.teacher, "POST", self.path + "/publish", data={})
+        return published["end"]
+
+    def test_csv_escapes_formula_prefixes_and_keeps_unsubmitted_grades_blank(self):
+        self.open_paper()
+        self.request(self.reader, "PATCH", "/users/me", data={"nickname": "+学员,甲"})
+        path = self.path + "/grades"
+        self.request(self.reader, "POST", path + "/exports", status=403)
+        self.request(self.teacher, "GET", path + "?page_size=101", status=422)
+        url = self.request(self.teacher, "POST", path + "/exports")["download_url"]
+        response = self.teacher.get(url)
+        self.assertEqual(response.mimetype, "text/csv")
+        header, row = csv.reader(StringIO(response.data.decode("utf-8-sig")))
+        self.assertEqual(row[:4], ["'=测验", self.uid, "'+学员,甲", "未交卷"])
+        self.assertEqual(row[4:], [""] * 7)
+        self.assertEqual(len(row), len(header))
