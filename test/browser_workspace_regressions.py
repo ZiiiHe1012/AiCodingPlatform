@@ -95,3 +95,14 @@ class WorkspaceRegressionTests(BrowserTestCase):
         expect(output).to_contain_text("tests/project.test.ts", timeout=90000)
         expect(output).to_contain_text("退出码 1")
         self.assertEqual(self.request(self.student_client, "GET", "/submissions"), [])
+
+    def test_python_browser_check_reports_student_assertion_without_server_docker(self):
+        self.save_draft("tests/test_sample.py", "import unittest\nclass Test(unittest.TestCase):\n"
+                        "    def test_sample(self): self.fail('sample-assertion')")
+        page = self.open_workspace()
+        with patch("backend.sandbox.execute") as docker:
+            page.get_by_role("button", name="检查项目").click()
+            output = page.locator(".run-output pre")
+            expect(output).to_contain_text("sample-assertion", timeout=60000)
+            expect(output).to_contain_text("退出码 1")
+            docker.assert_not_called()
