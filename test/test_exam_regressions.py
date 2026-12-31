@@ -56,3 +56,14 @@ class ExamRegressionTests(ApiTestCase):
         url = f"/workspaces/{paper['id']}/E1002?runtime=browser"
         self.assertNotEqual(self.request(self.student_client, "GET", url)["id"], own["id"])
         self.request(other, "GET", url, status=404)
+
+    def test_replayed_empty_sheet_is_identical_and_closes_browser_workspace(self):
+        paper = self.publish()
+        session = self.request(self.student_client, "POST", self.path + "/sessions", data={"client_id": "writer"})
+        headers = {"X-Exam-Session": session["session_id"]}
+        path = self.path + "/answer-sheet"
+        first = self.request(self.student_client, "POST", path, headers=headers, status=201)
+        self.assertEqual(first["submissions"], {})
+        self.assertEqual(self.request(self.student_client, "POST", path, headers=headers), first)
+        url = f"/workspaces/{paper['id']}/E1002?runtime=browser"
+        self.assertEqual(self.request(self.student_client, "GET", url)["runner_status"], "closed")
