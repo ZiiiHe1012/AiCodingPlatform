@@ -32,3 +32,9 @@ class ExamPageTests(BrowserTestCase):
         expect(enter).to_be_enabled()
         page.reload()
         expect(enter).to_be_disabled()
+
+    def test_exam_without_answers_does_not_display_unrelated_reports(self):
+        path = self.paper()
+        page = self.open_page("/reports?exam=" + path.split("/")[-1])
+        expect(page.get_by_text("本场考试暂无可查看的答卷报告")).to_be_visible()
+        expect(page.get_by_text("申请复核", exact=True)).to_have_count(0)
