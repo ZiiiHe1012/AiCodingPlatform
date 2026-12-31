@@ -69,6 +69,7 @@ const nav = computed(() => [
 ]);
 const navPath = computed(() => {
   if (route.path.startsWith("/reports/")) return "/reports";
+  if (route.path === "/developer/docs") return "/developer";
   if (route.path.startsWith("/exams/") && route.path !== "/exams/new") return "/exams";
   if (route.path.startsWith("/problem-edit")) return "/banks";
   return route.path;
@@ -224,7 +225,7 @@ onBeforeUnmount(() => {
           /></RouterLink>
         </div>
       </header>
-      <main :key="route.name === 'reports' ? route.name : route.fullPath" class="page-main">
+      <main :key="route.name === 'reports' ? route.name : route.path === '/developer/docs' ? route.path : route.fullPath" class="page-main">
         <RouterView />
       </main>
     </div>

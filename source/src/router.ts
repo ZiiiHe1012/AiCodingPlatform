@@ -106,6 +106,11 @@ const routes = [
     meta: { title: "开放 API" },
   },
   {
+    path: "/developer/docs",
+    component: () => import("./pages/ApiDocs.vue"),
+    meta: { title: "API 文档" },
+  },
+  {
     path: "/monitor",
     component: () => import("./pages/Monitor.vue"),
     meta: { title: "运行监控", roles: ["teacher","admin"] },
@@ -116,8 +121,14 @@ const routes = [
 export const router = createRouter({
   history: createWebHistory(),
   routes,
-  scrollBehavior(to, from) {
+  async scrollBehavior(to, from) {
     if (to.name === "exam-overview") return false;
+    if (to.path === "/developer/docs" && to.hash) {
+      // On a direct link the app mounts after router.isReady().
+      await new Promise(requestAnimationFrame);
+      const section = document.getElementById(to.hash.slice(1));
+      if (section?.matches(".docs section")) return { el: section, top: 24 };
+    }
     if (["/problems", "/exams", "/banks", "/grades"].includes(to.path)) return false;
     if (to.name === "reports" && from.name === "reports")
       return (document.querySelector(".report-layout")?.getBoundingClientRect().top ?? 0) < 0
