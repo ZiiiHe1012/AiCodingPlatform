@@ -20,3 +20,13 @@ class AgentWorkspaceTests(TestCase):
         self.assertEqual(work.changes, {"a.py": "a = 2\nb = 1\n"})
         work.edit({**edit, "before": "a = 2", "after": "a = 1"})
         self.assertEqual(work.changes, {})
+
+    def test_unavailable_runner_disables_only_the_test_tool(self):
+        work = self.workspace()
+        self.run_checks.side_effect = RunnerUnavailable("设备离线")
+        result = work.tools["test"]({})
+        self.assertFalse(result.progress)
+        self.assertIn("设备离线", result.value)
+        self.assertNotIn("test", work.tools)
+        self.assertIn("b = 1", work.tools["read"]({"file": "a.py"}).value["text"])
+        self.assertTrue(work.tools["edit"]({"file": "a.py", "before": "b = 1", "after": "b = 2"}).progress)
