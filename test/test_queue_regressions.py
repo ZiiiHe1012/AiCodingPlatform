@@ -62,3 +62,21 @@ class QueueRegressionTests(ApiTestCase):
         self.request(self.teacher, "GET", path, status=403)
         self.assertEqual(self.request(self.admin, "GET", path)["counts"], {"queued": 1})
         self.assertEqual(self.request(self.teacher, "GET", "/admin/tasks")["total"], 0)
+
+    def test_assistant_uses_browser_result_and_never_dispatches_to_the_local_terminal(self):
+        self.configure(5)
+        owner, _ = self.student("browser_assistant")
+        job = self.request(owner, "POST", "/ai/messages", status=202, data={
+            "async": True, "browser": True, "problem_version_id": "E1002", "active_file": "answer.py",
+            "files": {"answer.py": "pass"}, "message": "运行公开测试并解释",
+        })
+        replies = [({"action": "test"}, 3), ({"action": "finish", "text": "请检查失败用例。"}, 4)]
+        outcome = {"code": 1, "output": "browser-case-7 failed", "timed_out": False}
+        with self.app.app_context(), patch.object(model_client, "chat", side_effect=replies) as chat, \
+                patch("backend.local_runner.dispatch", return_value=outcome) as dispatch, \
+                patch.object(evaluation, "_terminal") as terminal:
+            self.assertTrue(evaluation.work_once(job["id"]))
+        self.assertEqual(dispatch.call_args.kwargs["browser_job"], job["id"])
+        self.assertIn("browser-case-7 failed", chat.call_args.args[0][-1]["content"])
+        terminal.assert_not_called()
+        self.assertEqual(self.request(owner, "GET", "/jobs/" + job["id"])["status"], "done")
