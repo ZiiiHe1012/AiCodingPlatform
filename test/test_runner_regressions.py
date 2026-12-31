@@ -36,3 +36,13 @@ class ContainerStartupTests(TestCase):
                 patch.object(student_runner.subprocess, "Popen", side_effect=OSError):
             with self.assertRaisesRegex(sandbox.RunnerUnavailable, "未能启动 Docker"):
                 student_runner.execute("runner:6", self.task)
+
+    def test_preview_reports_timeouts_and_rejects_incomplete_frames(self):
+        problem = {"id": "E1001", "stack": "Vue"}
+        with patch("backend.local_runner.dispatch") as run:
+            for result, reason in (({"code": 124, "timed_out": True}, "超时"),
+                                   ({"code": 0, "output": "log\n{}"}, "预览输出无效"),
+                                   ({"code": 0, "output": ""}, "预览输出无效")):
+                run.return_value = result
+                with self.assertRaisesRegex(ValueError, reason):
+                    sandbox.build_preview({}, problem, {})
