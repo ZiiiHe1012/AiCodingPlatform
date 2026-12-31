@@ -29,3 +29,11 @@ class CatalogDeliveryTests(ApiTestCase):
         self.assertEqual(package["project"]["entryFile"], project["entryFile"])
         self.assertEqual((package["private"], package["reference"]), ({}, {}))
         self.assertEqual([item["severity"] for item in warnings], ["warning"])
+
+    def test_full_check_refuses_browser_run_for_pinned_upstream_sources(self):
+        reader, _ = self.student("upstream_browser")
+        data = {"problem_version_id": "E1015", "files": {"test_example.py": "pass"},
+                "async": True, "browser": True}
+        self.request(reader, "POST", "/runs", data=data, status=422)
+        admin = self.login_builtin("builtin-admin")
+        self.assertEqual(self.request(admin, "GET", "/admin/tasks")["total"], 0)
