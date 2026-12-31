@@ -62,3 +62,15 @@ class CatalogBrowserTests(BrowserTestCase):
         expect(rows.first).to_contain_text("E1002")
         search.fill("   ")
         expect(rows.nth(1)).to_be_visible()
+
+    def test_declining_invitation_preview_does_not_enroll_student(self):
+        room = self.request(self.teacher, "POST", "/classes", status=201, data={"name": "预览班"})
+        page = self.open_page("/classes")
+        page.get_by_role("button", name="通过邀请码加入").click()
+        page.get_by_placeholder("输入教师提供的邀请码，如 SE2026").fill(room["code"])
+        page.get_by_role("button", name="确认邀请码").click()
+        prompt = page.locator(".el-message-box")
+        expect(prompt).to_contain_text("预览班")
+        prompt.get_by_role("button", name="取消").click()
+        expect(prompt).to_be_hidden()
+        self.assertEqual(self.request(self.student_client, "GET", "/classes"), [])
