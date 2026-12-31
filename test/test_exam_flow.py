@@ -85,6 +85,32 @@ class ExamFlowTests(ApiTestCase):
         self.assertTrue(other["read_only"])
         self.save(self.alice, self.alice_draft, {"X-Exam-Session": renewed["session_id"]}, 0, "still editing")
 
+    def test_long_chat_preserves_latest_code_through_restore_and_hand_in(self):
+        chat = [{"role": "user", "text": str(i)} for i in range(500)]
+        chat.append({"role": "assistant", "text": "答" * 50000 + "尾", "requestId": "REQ-123"})
+        payload = {"files": {"work.txt": "latest"}, "activeFile": "work.txt", "version": 0,
+                   "explanation": "notes", "aiHistory": chat}
+        saved = self.request(self.alice, "PUT", self.alice_draft, headers=self.alice_headers, data=payload)
+        self.assertEqual(len(saved["aiHistory"]), 500)
+        self.assertEqual(saved["aiHistory"][0], chat[1])
+        self.assertEqual(saved["aiHistory"][-1], {**chat[-1], "text": "答" * 50000})
+        self.save(self.alice, self.alice_draft, self.alice_headers, 1, "other")
+        self.request(self.alice, "POST", self.alice_draft + "/restore", headers=self.alice_headers,
+                     data={"version": 1, "expected_version": 2})
+        sheet = self.request(self.alice, "POST", self.exam + "/answer-sheet", headers=self.alice_headers,
+                             data={"versions": {"E1001": 3}}, status=201)
+        final = sheet["drafts"]["E1001"]
+        self.assertEqual(final["files"], payload["files"])
+        self.assertEqual(final["explanation"], "notes")
+        self.assertEqual(final["aiHistory"], saved["aiHistory"])
+        self.assertIn("E1001", sheet["submissions"])
+
+    def test_invalid_chat_is_still_rejected(self):
+        for chat in ({}, [{"role": "system", "text": "hi"}], [{"role": "user", "text": 42}]):
+            self.request(self.alice, "PUT", self.alice_draft, headers=self.alice_headers, status=422,
+                         data={"files": {"work.txt": "code"}, "activeFile": "work.txt",
+                               "version": 0, "aiHistory": chat})
+
     def test_deadline_collects_the_last_saved_answer(self):
         self.save(self.alice, self.alice_draft, self.alice_headers, 0, "before deadline")
         with patch("backend.exams.now", return_value=self.deadline):
