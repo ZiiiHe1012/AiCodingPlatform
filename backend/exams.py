@@ -480,14 +480,22 @@ def _finished_activity(activity):
     return {"status": activity["status"], "steps": result}
 
 
+HISTORY_LIMIT = 500
+MESSAGE_LIMIT = 50000
+
+
 def history(value, *, draft=False):
-    if not isinstance(value, list) or len(value) > 500:
+    if not isinstance(value, list):
         fail(422, "对话记录格式无效")
     turns = []
-    for turn in value:
+    # Bound the chat snapshot without rejecting the accompanying code or explanation.
+    for turn in value[-HISTORY_LIMIT:]:
         if not isinstance(turn, dict) or turn.get("role") not in ("user", "assistant"):
             fail(422, "无效的对话角色")
-        item = {"role": turn["role"], "text": string(turn.get("text"), "对话内容", 50000, optional=True)}
+        text = turn.get("text")
+        if not isinstance(text, str):
+            fail(422, "对话内容必须是文本")
+        item = {"role": turn["role"], "text": text[:MESSAGE_LIMIT]}
         if draft and item["role"] == "assistant":
             request_id = turn.get("requestId")
             if isinstance(request_id, str) and re.fullmatch(r"(?:JOB-[a-f0-9]{24}|REQ-[0-9]{1,16})", request_id):
