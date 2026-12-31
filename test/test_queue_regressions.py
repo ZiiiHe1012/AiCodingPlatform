@@ -80,3 +80,17 @@ class QueueRegressionTests(ApiTestCase):
         self.assertIn("browser-case-7 failed", chat.call_args.args[0][-1]["content"])
         terminal.assert_not_called()
         self.assertEqual(self.request(owner, "GET", "/jobs/" + job["id"])["status"], "done")
+
+    def test_full_check_queue_age_buckets_exclude_cancelled_tasks(self):
+        owner, _ = self.student("full_check_queue")
+        job = self.request(owner, "POST", "/runs/full-check", status=202,
+                           data={"async": True, "problem_version_id": "E1015", "files": {"a.py": "pass"}})
+        with self.app.app_context():
+            db().execute("UPDATE evaluation_jobs SET updated='2001-01-01' WHERE id=?", (job["id"],))
+            db().commit()
+        for expected in (1, 0):
+            summary = self.request(self.admin, "GET", "/admin/tasks")
+            self.assertEqual(summary["queued_by_kind"]["full_check"], expected)
+            self.assertEqual((summary["queued_over_60"], summary["queued_over_180"]), (expected, expected))
+            if expected:
+                self.request(owner, "POST", "/jobs/" + job["id"] + "/cancel")
