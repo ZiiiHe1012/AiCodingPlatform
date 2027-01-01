@@ -86,6 +86,30 @@ def _log(job_id, event, detail=""):
                  (job_id, now(), event, detail[:1800]))
 
 
+def _log_ai_usage(row, state):
+    """Snapshot confirmed charges in the same transaction as the terminal state."""
+    conn = db()
+    scope = row["exam_id"] or ("practice-" + row["problem_id"])
+    usage = conn.execute("SELECT calls,tokens FROM evaluation_usage WHERE user_id=? AND scope=?",
+                         (row["user_id"], scope)).fetchone()
+    # Count a successful job once even when the model took multiple steps.
+    # Failed/cancelled jobs may still have charged steps. Never count reservations.
+    totals = conn.execute("""
+        SELECT count(*) FILTER (WHERE j.state='done') AS requests,
+               coalesce(sum((SELECT sum(s.actual) FROM evaluation_model_steps s
+                             WHERE s.job_id=j.id)), 0) AS tokens
+        FROM evaluation_jobs j
+        WHERE j.user_id=? AND j.exam_id IS ? AND j.problem_id=? AND j.kind='ai'
+    """, (row["user_id"], row["exam_id"], row["problem_id"])).fetchone()
+    payload = json.loads(row["payload"])
+    _log(row["id"], "AI 累计用量", obj({
+        "scope": scope, "problem_id": row["problem_id"], "state": state,
+        "thread": payload.get("thread", 0), "strength": payload.get("rules", {}).get("aiStrength"),
+        "problem_requests": totals["requests"], "problem_tokens": totals["tokens"],
+        "scope_requests": usage["calls"] if usage else 0, "scope_tokens": usage["tokens"] if usage else 0,
+    }))
+
+
 def _create(kind, user, exam_id, problem_id, payload, submission_id=None):
     jid, stamp = ident("JOB"), now()
     state = GRADE_QUEUED if kind == "grade" else "queued"
@@ -317,6 +341,8 @@ def cancel(jid):
     changed = db().execute("""UPDATE evaluation_jobs SET state='cancelled',error='任务已中止',updated=?
                  WHERE id=? AND state IN ('queued','running','local_queued','local_running')""", (now(), jid)).rowcount
     if changed:
+        if row["kind"] == "ai":
+            _log_ai_usage(row, "cancelled")
         _log(jid, "中止任务", uid())
     return ok({"id": jid, "status": public_job_state(_job(jid)["state"])})
 
@@ -711,6 +737,8 @@ def _finish(row, token, state, result, reason):
             scope = row["exam_id"] or ("practice-" + row["problem_id"])
             conn.execute("UPDATE evaluation_usage SET calls=calls+1 WHERE user_id=? AND scope=?",
                          (row["user_id"], scope))
+        if row["kind"] == "ai":
+            _log_ai_usage(row, state)
         if row["kind"] == "run":
             _log(row["id"], "本机任务结束", "本机请求已结束")
         else:
