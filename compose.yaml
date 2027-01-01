@@ -1,0 +1,38 @@
+name: codelab
+services:
+  web:
+    image: ${CODELAB_WEB_IMAGE:-codelab-web:local}
+    build:
+      context: .
+      dockerfile: deploy/web.Dockerfile
+    # Keep the loopback-only listener, Caddy's trusted source and local AI proxy.
+    network_mode: host
+    env_file:
+      - path: ${CODELAB_WEB_ENV:-./deploy/codelab.env}
+        format: raw
+    environment:
+      CODELAB_WEB_PORT: ${CODELAB_WEB_PORT:-4173}
+      CODELAB_DATABASE: /var/lib/codelab/data/codelab.sqlite3
+      CODELAB_BACKUP_DIR: /var/lib/codelab/backups
+      DOCKER_HOST: unix:///run/codelab-docker.sock
+    user: "10001:10001"
+    group_add:
+      - "${CODELAB_SOCKET_GID:?Run deploy/web.sh to resolve the rootless socket group}"
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,mode=1777,size=128m
+    volumes:
+      - state:/var/lib/codelab
+      - type: bind
+        source: ${CODELAB_DOCKER_SOCKET:?Run deploy/web.sh to locate the rootless daemon}
+        target: /run/codelab-docker.sock
+        read_only: true
+        bind:
+          create_host_path: false
+volumes:
+  state:
