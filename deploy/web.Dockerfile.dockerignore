@@ -16,3 +16,7 @@
 **/*.db
 **/*.db-*
 **/*.log
+
+# Exclude macOS archive metadata, including AppleDouble ._*.py siblings.
+**/._*
+**/.DS_Store
