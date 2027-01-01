@@ -8,7 +8,7 @@ from test.support import ApiTestCase
 
 
 class AgentWorkflowTests(ApiTestCase):
-    def run_turn(self, replies, *, expected_requests=None, **options):
+    def run_turn(self, replies, *, expected_requests=1, **options):
         student, _ = self.student("review_project")
         job = self.request(student, "POST", "/ai/messages", status=202, data={
             "async": True, "problem_version_id": "E1015", "active_file": "src.py",
@@ -23,17 +23,19 @@ class AgentWorkflowTests(ApiTestCase):
         self.assertEqual(chat.call_count, len(replies))
         result = self.request(student, "GET", "/jobs/" + job["id"])
         usage = self.request(student, "GET", "/ai/usage?scope=practice-E1015")
-        self.assertEqual(usage["requests"], len(replies) if expected_requests is None else expected_requests)
-        self.assertEqual(usage["reserved_tokens"], 0)
+        self.assertEqual(usage["requests"], expected_requests)
+        self.assertEqual((usage["reserved_requests"], usage["reserved_tokens"]), (0, 0))
+        if expected_requests == 0:
+            self.assertEqual(usage["tokens"], sum(r[1] for r in replies if isinstance(r, tuple)))
         return result, chat
 
-    def test_transient_retry_preserves_edit_and_charges_step_once(self):
+    def test_transient_retry_preserves_edit_and_charges_turn_once(self):
         with patch("backend.evaluation.time.sleep") as sleep:
             result, chat = self.run_turn([
                 ({"action": "edit", "file": "src.py", "before": "= 0", "after": "= 1"}, 12),
                 TransientServiceFault("timeout"), TransientServiceFault("HTTP 503"),
                 ({"action": "finish", "text": "Updated."}, 8),
-            ], expected_requests=2)
+            ], expected_requests=1)
         self.assertEqual(result["status"], "done")
         self.assertEqual(result["result"]["changes"], {"src.py": "value = 1\n"})
         self.assertEqual(result["result"]["tokens"], 20)
@@ -48,6 +50,18 @@ class AgentWorkflowTests(ApiTestCase):
             result, _ = self.run_turn([TransientServiceFault(str(i)) for i in range(3)], expected_requests=0)
         self.assertEqual(result["status"], "failed")
         self.assertEqual(result["error"], "2")
+
+    def test_failure_after_read_keeps_tokens_but_releases_request(self):
+        result, _ = self.run_turn([
+            ({"action": "read", "file": "src.py"}, 11), ServiceFault("HTTP 401"),
+        ], expected_requests=0)
+        self.assertEqual(result["status"], "failed")
+
+    def test_cancel_after_read_releases_request(self):
+        result, _ = self.run_turn([
+            ({"action": "read", "file": "src.py"}, 11), Interrupted("cancelled"),
+        ], expected_requests=0)
+        self.assertEqual(result["status"], "cancelled")
 
     def test_permanent_failure_is_not_retried(self):
         result, _ = self.run_turn([ServiceFault("HTTP 401")], expected_requests=0)

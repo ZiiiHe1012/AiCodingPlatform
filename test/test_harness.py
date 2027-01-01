@@ -132,7 +132,7 @@ class HarnessWorkerTests(ApiTestCase):
         self.assertEqual(job["result"]["changes"], {"a.py": "a = 1"})
         self.assertEqual(sum(e["event"] == "执行公开测试" for e in job["events"]), 1)
         usage = self.request(self.student_client, "GET", "/ai/usage?scope=practice-E1002")
-        self.assertEqual((usage["requests"], usage["tokens"], usage["reserved_tokens"]), (3, 12, 0))
+        self.assertEqual((usage["requests"], usage["tokens"], usage["reserved_tokens"]), (1, 12, 0))
 
     def test_gateway_roundtrip_with_invalid_reply_and_search(self):
         requests = []

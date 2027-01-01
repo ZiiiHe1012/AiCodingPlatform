@@ -415,8 +415,11 @@ def _usage(user_id, scope, limits):
     conn = db()
     counts = conn.execute("SELECT calls,tokens FROM evaluation_usage WHERE user_id=? AND scope=?",
                           (user_id, scope)).fetchone()
-    pending = conn.execute("""SELECT count(*),COALESCE(sum(reserved),0) FROM evaluation_model_steps
-           WHERE user_id=? AND scope=? AND actual IS NULL""", (user_id, scope)).fetchone()
+    # Step zero holds one slot until the job ends, including between calls and during takeover.
+    pending = conn.execute("""SELECT count(CASE WHEN s.step=0 THEN 1 END), COALESCE(sum(s.reserved),0)
+           FROM evaluation_model_steps s JOIN evaluation_jobs j ON j.id=s.job_id
+           WHERE s.user_id=? AND s.scope=? AND j.state='running' AND (s.step=0 OR s.actual IS NULL)""",
+           (user_id, scope)).fetchone()
     return {"requests": counts["calls"] if counts else 0, "tokens": counts["tokens"] if counts else 0,
             "request_limit": limits[0], "token_limit": limits[1],
             "reserved_requests": pending[0], "reserved_tokens": pending[1]}
@@ -489,7 +492,7 @@ def _quota_call(row, token, step, rules, messages, check):
     if token_limit:
         remaining = token_limit - usage["tokens"] - usage["reserved_tokens"] - prompt_bound
         output_cap = min(output_cap, remaining)
-    if (request_limit and usage["requests"] + usage["reserved_requests"] >= request_limit) or output_cap < 80:
+    if (step == 0 and request_limit and usage["requests"] + usage["reserved_requests"] >= request_limit) or output_cap < 80:
         conn.commit()
         raise QuotaFault("AI 调用次数或 Token 额度不足。")
     conn.execute("""INSERT INTO evaluation_model_steps
@@ -515,8 +518,8 @@ def _quota_call(row, token, step, rules, messages, check):
              SELECT 1 FROM evaluation_jobs j WHERE j.id=? AND j.token=? AND j.state='running')""",
           (obj(answer), actual, row["id"], step, token, row["id"], token)).rowcount
     if accepted:
-        conn.execute("""INSERT INTO evaluation_usage VALUES(?,?,1,?) ON CONFLICT(user_id,scope)
-              DO UPDATE SET calls=calls+1,tokens=tokens+excluded.tokens""", (row["user_id"], scope, actual))
+        conn.execute("""INSERT INTO evaluation_usage VALUES(?,?,0,?) ON CONFLICT(user_id,scope)
+              DO UPDATE SET tokens=tokens+excluded.tokens""", (row["user_id"], scope, actual))
     conn.commit()
     if not accepted:
         raise Interrupted("任务已中止或由其他工作进程接管。")
@@ -703,6 +706,11 @@ def _finish(row, token, state, result, reason):
             WHERE id=? AND token=? AND state IN ('running',?)""",
             (state, obj(result), reason, now(), due, row["id"], token, GRADE_RUNNING)).rowcount
     if changed:
+        # Commit the charge and the successful reply together, once per job.
+        if row["kind"] == "ai" and state == "done":
+            scope = row["exam_id"] or ("practice-" + row["problem_id"])
+            conn.execute("UPDATE evaluation_usage SET calls=calls+1 WHERE user_id=? AND scope=?",
+                         (row["user_id"], scope))
         if row["kind"] == "run":
             _log(row["id"], "本机任务结束", "本机请求已结束")
         else:

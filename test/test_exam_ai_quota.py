@@ -40,6 +40,42 @@ class ExamAIQuotaTests(ApiTestCase):
         self.assertIn("app.py", model.call_args_list[1].args[0][-1]["content"])
         self.assertEqual(self.request(self.learner, "GET", "/jobs/" + job["id"])["status"], "done")
 
+    def test_last_request_is_reserved_between_steps_and_charged_once(self):
+        exam = self.request(self.teacher, "POST", "/exams", status=201, data={**self.spec, "requests": 1})
+        eid = exam["id"]
+        url = "/exams/" + eid
+        self.request(self.teacher, "POST", url + "/publish", data={})
+        lease = self.request(self.learner, "POST", url + "/sessions", data={"client_id": "last"})
+        jobs = [self.request(self.learner, "POST", "/ai/messages", status=202,
+                             headers={"X-Exam-Session": lease["session_id"]},
+                             data={"exam_id": eid, "problem_version_id": "E1002", "async": True,
+                                   "message": message, "active_file": "app.py", "files": {"app.py": "x = 1"}})["id"]
+                for message in ("First", "Concurrent", "After")]
+        original = evaluation._quota_call
+        snapshots = []
+
+        def interleave(row, token, step, *args):
+            reply = original(row, token, step, *args)
+            if row["id"] == jobs[0] and step == 0:
+                snapshots.append(evaluation._usage(self.user, eid, (1, 0)))
+                evaluation.work_once(jobs[1])
+            return reply
+
+        actions = [({"action": "read", "file": "app.py"}, 5),
+                   ({"action": "finish", "text": "OK"}, 7)]
+        with (self.app.app_context(),
+              patch.object(model_client, "model_options", return_value={"url": "https://model.invalid", "name": "offline"}),
+              patch.object(model_client, "chat", side_effect=actions) as chat,
+              patch.object(evaluation, "_quota_call", side_effect=interleave)):
+            evaluation.work_once(jobs[0])
+            evaluation.work_once(jobs[2])
+        self.assertEqual(chat.call_count, 2)
+        self.assertEqual((snapshots[0]["requests"], snapshots[0]["reserved_requests"]), (0, 1))
+        results = [self.request(self.learner, "GET", "/jobs/" + jid) for jid in jobs]
+        self.assertEqual([r["status"] for r in results], ["done", "failed", "failed"])
+        usage = self.request(self.learner, "GET", "/ai/usage?scope=" + eid)
+        self.assertEqual((usage["requests"], usage["tokens"], usage["reserved_requests"]), (1, 12, 0))
+
     def test_teacher_can_edit_each_limit_independently(self):
         draft = self.request(self.teacher, "POST", "/exams", status=201, data=self.spec)
         self.assertEqual((draft["requests"], draft["tokens"]), (0, 0))
