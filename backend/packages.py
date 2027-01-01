@@ -6,19 +6,17 @@ import stat
 import zipfile
 import zlib
 
-from flask import request, send_file, url_for
+from flask import Blueprint, request, send_file, url_for
 from werkzeug.exceptions import HTTPException
 
-from .catalog import (bp, owned_bank, problems_with, public_metadata, store_project,
-                      text_field, reserve_write, get_project_row, managed_bank_by_project, version_parts, solution_text)
-from .core import audit, body, db, fail, files, ident, obj, ok, uid
+from .catalog import (INSTALLERS, SUFFIXES, owned_bank, problems_with, public_metadata, store_project,
+                      text_field, get_project_row, managed_bank_by_project, version_parts, solution_text)
+from .core import audit, body, db, fail, ident, obj, ok, reserve_write, uid
 from .grading import parse_private_tests
 
+bp = Blueprint("packages", __name__)
 MAX_ZIP = 20 * 1024 * 1024
 MAX_UNPACKED = 100 * 1024 * 1024
-SUFFIXES = {".json", ".md", ".py", ".txt", ".ts", ".js", ".vue", ".html", ".css",
-            ".toml", ".yaml", ".yml", ".log", ".csv"}
-INSTALLERS = {"setup.py", "install.py", "install.js", "configure", "makefile"}
 
 
 class InvalidPackage(ValueError):
@@ -147,30 +145,6 @@ def inspect_package(buffer):
     return None, issues
 
 
-def author_materials(raw, previous=None):
-    if "author_materials" not in raw:
-        return tuple(json.loads(previous[key]) if previous else {}
-                     for key in ("private_tests", "reference_files"))
-    materials = raw["author_materials"]
-    if not isinstance(materials, dict) or set(materials) != {"private_tests", "reference_files"}:
-        fail(422, "请提供隐藏验收与参考文件两个文件映射")
-    private, reference = (materials[k] for k in ("private_tests", "reference_files"))
-    for mapping in (private, reference):
-        if mapping != {}:
-            files(mapping)
-    if private:
-        try:
-            parse_private_tests(private)
-        except ValueError as exc:
-            fail(422, str(exc))
-    for path in reference:
-        name = PurePosixPath(path)
-        if (name.suffix.lower() not in SUFFIXES or name.name.casefold() in INSTALLERS
-                or any(p.casefold() in {".git", "node_modules", "__pycache__"} for p in name.parts)):
-            fail(422, "参考文件路径或扩展名不在题包白名单")
-    return private, reference
-
-
 @bp.get("/problem-versions/<ref>/author-materials")
 def get_author_materials(ref):
     project, version = version_parts(ref, None)
@@ -283,7 +257,7 @@ def confirm(bank_id):
     if checked is None:
         fail(409, "预检未通过")
     project = store_project(owned_bank(bank_id), checked["project"], checked["private"], checked["reference"])
-    db().execute("UPDATE project_imports SET created_project=? WHERE id=?", (project, row["id"]))
+    db().execute("UPDATE project_imports SET created_project=?,result=json_remove(result,'$.checked') WHERE id=?", (project, row["id"]))
     audit("导入题包", f"{row['filename']} → {project}")
     db().commit()
     return ok({"problem_id": project, "imported": 1}, 201)

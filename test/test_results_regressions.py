@@ -44,6 +44,17 @@ class ResultTests(ApiTestCase):
         self.assertEqual(row[4:], [""] * 7)
         self.assertEqual(len(row), len(header))
 
+    def test_grade_pages_preserve_the_whole_roster_and_order(self):
+        self.open_paper()
+        with self.app.app_context():
+            db().execute("INSERT INTO participants VALUES(?, 'builtin-teacher')", (self.path.split("/")[-1],))
+            db().commit()
+        path = self.path + "/grades"
+        all_rows = self.request(self.teacher, "GET", path)["items"]
+        pages = [self.request(self.teacher, "GET", f"{path}?page_size=1&page={i}") for i in (1, 2, 3)]
+        self.assertEqual([row["total"] for row in pages], [2, 2, 2])
+        self.assertEqual([p["items"] for p in pages], [all_rows[:1], all_rows[1:], []])
+
     def test_unequal_weights_follow_problem_ids_instead_of_snapshot_order(self):
         self.open_paper()
         lease = self.request(self.reader, "POST", self.path + "/sessions", data={"client_id": "writer"})

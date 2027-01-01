@@ -105,15 +105,19 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
     const eid = workspace ? to.params.examId || to.query.exam
       : to.path.startsWith('/exams/') && to.name !== 'exam-builder' && to.params.id;
     if (activeExam && (!workspace || activeExam!==eid)) endSession();
+    let exam;
     if (eid) {
-      const paper = await request('/exams/'+encodeURIComponent(eid));
-      syncClock(paper.serverTime);
-      upsert(state.exams,paper);
+      const view = workspace && !overview ? '?problem='+encodeURIComponent(to.params.id) : '?view=summary';
+      exam = await request('/exams/'+encodeURIComponent(eid)+view);
+      syncClock(exam.serverTime);
+      if (!workspace || overview || !exam.participating || !exam.problemIds.includes(to.params.id)) {
+        upsert(state.exams,exam);
+        if (!overview) return user;
+      }
     }
     if (workspace) {
       const pid = to.params.id;
-      const exam = eid && state.exams.find(e=>e.id===eid);
-      if (exam && (!exam.participating || !exam.problemIds.length || (!overview && !exam.problemIds.includes(pid)))) return user;
+      if (exam && (!exam.participating || !exam.problemIds.length)) return user;
       if(exam && !exam.receipt && !session) {
         activeExam = eid;
         const acquire = async () => {
@@ -131,7 +135,7 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
       const scope=eid || 'practice-'+pid;
       const key=profile.id+':'+scope+':'+pid;
       const [saved, usage, project] = await Promise.all([
-        exam?.receipt ? null : request('/drafts/'+encodeURIComponent(key)).catch(error=>{
+        exam ? exam.currentDraft : request('/drafts/'+encodeURIComponent(key)).catch(error=>{
           if (error.status!==404) throw error;
           return null;
         }),
@@ -139,6 +143,16 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
         exam ? null : request('/problems/'+encodeURIComponent(pid)),
       ]);
       draft = saved;
+      if (exam && saved?.baseVersion) {
+        const template = exam.snapshots[0];
+        if (template.version !== saved.baseVersion) throw new Error('草稿对应的题目版本已变化');
+        draft = {...saved, files:{...template.files, ...saved.files}};
+        delete draft.baseVersion;
+      }
+      if (exam) {
+        delete exam.currentDraft;
+        upsert(state.exams, exam);
+      }
       if (project) upsert(state.problems, project);
       state.aiUsage[profile.id+':'+scope]=usage;
     }
@@ -217,11 +231,11 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
     submission:id=>request('/submissions/'+id),
     async review(id,reason) { await request('/submissions/'+id+'/reviews','POST',{reason}); upsert(state.submissions,await remote.submission(id)); },
     async createExam(exam) {
-      const created=await request(exam.personal?'/mock-exams':'/exams','POST',exam);
+      const created=await request((exam.personal?'/mock-exams':'/exams')+'?view=summary','POST',exam);
       exam.id=created.id;
       return upsert(state.exams,created);
     },
-    handIn:(eid, drafts, options={})=>request('/exams/'+eid+'/answer-sheet','POST',options),
+    handIn:(eid, drafts, options={})=>request('/exams/'+eid+'/answer-sheet?view=summary','POST',options),
     run:(pid,files)=>job('/runs',{problem_version_id:reference(pid,activeExam),exam_id:activeExam,files}),
     ai:(message,files,scope,pid,active_file)=>job('/ai/messages',{message,files,scope,active_file,
       problem_version_id:reference(pid,activeExam),exam_id:activeExam}),
@@ -234,7 +248,6 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
     get draft(){return draft;},
     answerSummary:id=>request('/exams/'+encodeURIComponent(id)+'/answer-summary'),
     get examReadOnly(){return !!activeExam && !session;},
-    workspace:(scope,pid)=>request(sandboxPath(scope,pid)+(executeBrowserTask ? '?runtime=browser' : '')),
     pairLocalRunner:()=>request('/local-runner/pair','POST',{}),
     preview:(scope,pid,version,actions)=>request(sandboxPath(scope,pid)+'/preview','POST',{version,actions}),
     versions:key=>request('/drafts/'+encodeURIComponent(key)+'/versions'),

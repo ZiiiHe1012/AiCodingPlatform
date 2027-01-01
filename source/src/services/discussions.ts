@@ -1,4 +1,4 @@
-import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import { onBeforeUnmount, onMounted, ref, shallowRef, toValue, watch } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 import { ElMessageBox } from "element-plus";
 import { request } from "./api";
@@ -41,6 +41,8 @@ export interface Discussion extends Access, Topic {
   replies: Reply[];
 }
 export interface Board extends Access {
+  total: number;
+  page: number;
   items: (Topic & { preview: string; replyCount: number })[];
   problems: { id: string; title: string }[];
 }
@@ -69,7 +71,7 @@ export function useDiscussionDraft(dirty: () => boolean) {
 }
 
 // Recheck on return to the tab, at a scheduled exam boundary and for newly published exams.
-export function useTimedResource<T extends Pick<Access, "serverTime" | "nextChange">>(path: string) {
+export function useTimedResource<T extends Pick<Access, "serverTime" | "nextChange">>(path: string | (() => string)) {
   const data = shallowRef<T>();
   const error = ref("");
   let timer = 0, version = 0;
@@ -77,7 +79,7 @@ export function useTimedResource<T extends Pick<Access, "serverTime" | "nextChan
     const current = ++version;
     window.clearTimeout(timer);
     try {
-      const result = await request<T>("GET", path);
+      const result = await request<T>("GET", toValue(path));
       if (current !== version) return;
       error.value = "";
       data.value = result;

@@ -11,6 +11,17 @@ class QueueRegressionTests(ApiTestCase):
         super().setUp()
         self.admin = self.login_builtin("builtin-admin")
 
+    def test_idle_worker_and_usage_do_not_request_a_write_lock(self):
+        owner, user = self.student("idle_queue")
+        with self.app.app_context():
+            db().execute("""INSERT INTO evaluation_model_steps(job_id,step,user_id,scope,fingerprint,token,reserved)
+                VALUES('expired',1,?,'practice-E1002','test','old',80)""", (user,))
+            db().commit()
+            db().execute("PRAGMA query_only=ON")
+            self.assertFalse(evaluation.work_once())
+            usage = self.request(owner, "GET", "/ai/usage?scope=practice-E1002")
+            self.assertEqual((usage["reserved_requests"], usage["reserved_tokens"]), (0, 0))
+
     def configure(self, limit):
         self.request(self.admin, "PUT", "/settings/ai", data={
             "url": "https://model.invalid/chat", "name": "test-model", "daily_call_limit": limit,

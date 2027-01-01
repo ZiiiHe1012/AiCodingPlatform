@@ -1,6 +1,7 @@
 from playwright.sync_api import expect
 
 from backend.auth import BUILTIN_ACCOUNTS
+from backend.core import db, now
 from test.browser_flow import BrowserTestCase
 from test.test_catalog_versions import project_data
 
@@ -13,6 +14,23 @@ class CatalogBrowserTests(BrowserTestCase):
         self.assertTrue(response.ok)
         self.page.goto(self.origin + path)
         return self.page
+
+    def test_admin_scroll_and_search_reach_accounts_beyond_the_first_page(self):
+        with self.app.app_context():
+            db().executemany("INSERT INTO users(id,username,nickname,password_hash,joined_at) VALUES(?,?,?,'-',?)",
+                             [(f"member-{i}", f"zz_user_{i:03}", f"同学{i}", now()) for i in range(80)])
+            db().commit()
+        page = self.open_page("/admin", "builtin-admin")
+        rows = page.locator("tbody tr")
+        expect(rows).to_have_count(50)
+        rows.last.scroll_into_view_if_needed()
+        expect(rows.last).to_contain_text("同学79")
+        search = page.get_by_placeholder("搜索账号、用户编号或昵称")
+        search.fill("ZZ_user_079")
+        expect(rows).to_have_count(1)
+        expect(rows.first).to_contain_text("同学79")
+        search.fill("%")
+        expect(page.get_by_text("没有匹配的用户")).to_be_visible()
 
     def test_teacher_writes_one_solution_on_the_existing_problem_form(self):
         room = self.request(self.teacher, "POST", "/classes", data={"name": "课堂示例"}, status=201)

@@ -4,7 +4,7 @@ import json
 from flask import Blueprint, g, request
 
 from . import catalog, exams
-from .core import audit, body, db, fail, ident, now, obj, ok, uid
+from .core import audit, body, db, fail, ident, now, obj, ok, reserve_write, uid
 
 bp = Blueprint("discussions", __name__)
 BOARD = "/classes/<cid>/discussions"
@@ -36,7 +36,7 @@ def access():
         return
     writing = request.method not in ("GET", "HEAD")
     if writing:
-        catalog.reserve_write()
+        reserve_write()
     else:
         db().execute("BEGIN")
     g.rooms = {r["id"]: r for r in catalog.visible_classes()}
@@ -56,12 +56,13 @@ def visible(cid):
     if g.active:
         return """d.class_id=? AND d.category='考试通知'
                   AND d.exam_id IN (SELECT value FROM json_each(?))""", [cid, obj(g.active)]
-    return """d.class_id=? AND (d.exam_id IS NULL OR EXISTS (
+    rooms = [cid] if cid else list(g.rooms)
+    return """d.class_id IN (SELECT value FROM json_each(?)) AND (d.exam_id IS NULL OR EXISTS (
         SELECT 1 FROM exams e WHERE e.id=d.exam_id AND e.state='published'
         AND (d.category='考试通知' OR (e.published_at IS NOT NULL AND e.end<=?))
         AND (?='admin' OR (?='teacher' AND e.owner_id=?) OR EXISTS (
             SELECT 1 FROM participants p WHERE p.exam_id=e.id AND p.user_id=?))))""", [
-        cid, g.clock, g.user["role"], g.user["role"], uid(), uid()]
+        obj(rooms), g.clock, g.user["role"], g.user["role"], uid(), uid()]
 
 
 def context(cid):
@@ -72,17 +73,18 @@ def context(cid):
 
 def shared_problems(cid, pid=None):
     # Only published project labels shared with the whole class, never files or private banks.
-    return db().execute(f"""SELECT p.id,json_extract(v.metadata,'$.title') title
-        FROM projects p JOIN banks b ON b.id=p.bank_id JOIN problem_versions v ON v.problem_id=p.id
-        WHERE (b.id='builtin' OR b.class_id=?) AND (? IS NULL OR p.id=?) AND {catalog.READ_BANK}
-        AND v.seq=(SELECT max(seq) FROM problem_versions WHERE problem_id=p.id AND status='已发布')
-        ORDER BY p.id""", (cid, pid, pid, uid(), uid()))
+    fields = "p.id,json_extract(json_remove(v.metadata,'$.files'),'$.title') title" if cid else "b.class_id"
+    return db().execute(f"""SELECT {fields} FROM projects p JOIN banks b ON b.id=p.bank_id
+        JOIN problem_versions v INDEXED BY problem_summary ON v.problem_id=p.id
+        WHERE (b.id='builtin' OR b.class_id=coalesce(?, b.class_id)) AND (? IS NULL OR p.id=?) AND {catalog.READ_BANK}
+        AND v.version=(SELECT version FROM problem_versions WHERE problem_id=p.id AND status='已发布'
+                       ORDER BY seq DESC LIMIT 1) ORDER BY p.id""", (cid, pid, pid, uid(), uid()))
 
 
 def class_exam(eid):
-    row = db().execute("""SELECT id,owner_id,config,end,published_at FROM exams
-        WHERE id=? AND state='published' AND json_extract(config,'$.personal')=0""", (eid,)).fetchone()
-    if row and (exams.manager(row) or exams.participant(row, uid())):
+    row = db().execute(exams.EXAM_SQL + """ WHERE e.id=:eid AND e.state='published'
+        AND json_extract(e.config,'$.personal')=0""", {"eid": eid, "user": uid()}).fetchone()
+    if row and (exams.manager(row) or row["participating"]):
         return row
 
 
@@ -115,20 +117,22 @@ def problem_boards(pid):
         config = json.loads(row["config"])
         if pid not in exams.problem_weights(config):
             return ok([])
-    rooms = []
-    for cid, room in g.rooms.items():
-        where, args = visible(cid)
-        if eid:
-            if config.get("classId") != cid:
-                continue
-            where += " AND d.exam_id=?"
-            args.append(eid)
-        elif not shared_problems(cid, pid).fetchone():
-            continue
-        count = db().execute("SELECT count(*) FROM discussions d WHERE " + where +
-                             " AND d.problem_id=?", [*args, pid]).fetchone()[0]
-        rooms.append({"id": cid, "name": room["name"], "count": count})
-    return ok(rooms)
+        target = config.get("classId")
+        if not target:
+            return ok([])
+    else:
+        project = shared_problems(None, pid).fetchone()
+        if not project:
+            return ok([])
+        target = project["class_id"]
+    where, args = visible(None)
+    if eid:
+        where += " AND d.exam_id=?"
+        args.append(eid)
+    counts = dict(db().execute(f"""SELECT d.class_id,count(*) FROM discussions d
+        WHERE {where} AND d.problem_id=? GROUP BY d.class_id""", [*args, pid]))
+    return ok([{"id": cid, "name": room["name"], "count": counts.get(cid, 0)}
+               for cid, room in g.rooms.items() if not target or target == cid])
 
 
 def byline(row):
@@ -149,14 +153,36 @@ def board(cid):
     if request.args.get("activity"):
         last = db().execute(f"SELECT max({latest}) FROM discussions d WHERE " + where, args).fetchone()[0]
         return ok({"latest": last})
+    problems = [] if g.active else [dict(p) for p in shared_problems(cid)]
+    if not g.active:
+        for key, field in (("problem","problem_id"), ("exam","exam_id"), ("category","category")):
+            if request.args.get(key):
+                where += f" AND d.{field}=?"
+                args.append(request.args[key])
+        keyword = request.args.get("q", "").strip().lower()
+        if keyword:
+            titles = {p["id"]: p["title"] for p in problems}
+            def matches(pid, *texts):
+                return any(keyword in (s or "").lower() for s in (*texts, pid, titles.get(pid)))
+            db().create_function("matches", -1, matches)
+            where += """ AND matches(d.problem_id,d.title,substr(d.content,1,160),u.nickname,
+                (SELECT json_extract(config,'$.title') FROM exams WHERE id=d.exam_id))"""
+    source = f" FROM discussions d JOIN users u ON d.author_id=u.id WHERE {where}"
+    paging = {}
+    limit = ""
+    if "page" in request.args or "page_size" in request.args:
+        page, size = catalog.pagination(15)
+        total = db().execute("SELECT count(*)" + source, args).fetchone()[0]
+        page = min(page, max(1, (total + size - 1) // size))
+        paging = {"total": total, "page": page, "page_size": size}
+        limit = " LIMIT ? OFFSET ?"
+        args.extend([size, (page-1)*size])
     rows = db().execute(f"""SELECT d.id,d.author_id,d.staff,d.title,d.category,d.created,d.problem_id,
         d.exam_id,d.accepted,d.pinned,d.closed,substr(d.content,1,160) preview,u.nickname,{latest} AS latest,
         (SELECT count(*) FROM discussion_replies WHERE topic_id=d.id) AS replies
-        FROM discussions d JOIN users u ON d.author_id=u.id WHERE {where}
-        ORDER BY d.pinned DESC,latest DESC,d.rowid DESC""", args)
+        {source} ORDER BY d.pinned DESC,latest DESC,d.rowid DESC{limit}""", args)
     items = [{**summary(r), "preview": r["preview"], "replyCount": r["replies"]} for r in rows]
-    problems = [] if g.active else [dict(p) for p in shared_problems(cid)]
-    return ok({**context(cid), "items": items, "problems": problems})
+    return ok({**context(cid), **paging, "items": items, "problems": problems})
 
 
 def manager_only():

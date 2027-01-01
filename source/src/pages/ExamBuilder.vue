@@ -231,7 +231,7 @@ async function publish(asDraft = false) {
     }
     if (draftId.value) {
       exam.id = draftId.value;
-      await request("PATCH", "/exams/" + exam.id, { ...exam, selectedParticipants: exam.selectedParticipants ?? null });
+      await request("PATCH", "/exams/" + exam.id + "?view=summary", { ...exam, selectedParticipants: exam.selectedParticipants ?? null });
       if (!asDraft) await backend.exams.publish(exam.id);
     } else {
       await api.createExam(exam);

@@ -28,7 +28,7 @@ import { examNow, formatCountdown, secondsLeft } from "../examClock";
 import { examOverviewPath, workspacePath } from "../workspaceWindow";
 import { handInPaper } from "../examPaper";
 import StudentSandbox from "../components/StudentSandbox.vue";
-import { platform, type JobProgress, type WorkspaceInfo } from "../services/platform";
+import { platform, type JobProgress } from "../services/platform";
 import { api, isMock, ApiError, request } from "../services/api";
 import { aiStrengthLabels, canUseAI, formatTime, validatePackagePath } from "../domain";
 import { downloadProject, sameFiles, upgradeDraft } from "../project";
@@ -83,7 +83,6 @@ const resumeVisible = ref(!!(platform?.live && initial && problem.value &&
   (initial.explanation?.trim() || initial.aiHistory?.length || !sameFiles(files.value, problem.value.files))));
 const restartDialog = ref(false), wholeExam = ref(false), restarting = ref(false);
 const editorGeneration = ref(0);
-const workspaceInfo = ref<WorkspaceInfo | null>(null);
 const studentSandbox = ref<InstanceType<typeof StudentSandbox> | null>(null);
 const historyRows = ref<{version:number; updatedAt:string}[]>([]);
 interface ChatMessage {
@@ -267,7 +266,7 @@ async function refreshUsage() {
   try { state.aiUsage[userId() + ":" + scope] = await platform.usage(scope); }
   catch { /* Refresh on next entry. */ }
 }
-const modelLabel = computed(() => usage.value.model || exam.value?.model || workspaceInfo.value?.model ||
+const modelLabel = computed(() => usage.value.model || exam.value?.model ||
   (platform?.live ? "未配置模型" : "course-coder-v1"));
 const requestLimit = computed(() => exam.value?.requests ?? 40);
 const tokenLimit = computed(() => exam.value?.tokens ?? 60000);
@@ -679,10 +678,6 @@ onMounted(() => {
   acquire();
   narrow.addEventListener("change", closeMobileExplorer);
   window.addEventListener("pagehide", releasePracticeLock);
-  if (platform?.live && problem.value) {
-    platform.workspace(scope, problem.value.id).then(info => { workspaceInfo.value = info; })
-      .catch(e => ElMessage.error(e.message));
-  }
   periodicSave = setInterval(() => { if (revision !== synced && !offline.value) void save(); }, 15000);
   heartbeat = setInterval(acquire, 3000);
   tick = setInterval(() => {
@@ -1138,7 +1133,7 @@ onBeforeUnmount(() => {
         </el-button>
       </template>
     </el-dialog>
-    <StudentSandbox v-if="platform?.live" :key="editorGeneration" ref="studentSandbox" :pid="problem.id" :title="problem.title" :info="workspaceInfo"
+    <StudentSandbox v-if="platform?.live" :key="editorGeneration" ref="studentSandbox" :pid="problem.id" :title="problem.title" :stack="problem.stack"
       :files="files" :upstream="upstream" :practice="!exam" :version="version" :frozen="frozen" :test="problem.commands.test"
       :running="running" :output="output" :execute="(cmd, signal) => run(cmd, true, signal)" />
     <el-dialog v-model="showSuggestion" title="确认应用 AI 建议" width="min(92vw, 980px)">

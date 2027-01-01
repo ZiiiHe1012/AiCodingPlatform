@@ -41,7 +41,7 @@ export async function paperResults(paper: Exam) {
     return { answers, total };
   }
 
-  const submissions = isMock ? state.submissions : await request<Submission[]>("GET", "/submissions?view=summary");
+  const submissions = isMock ? state.submissions : await request<Submission[]>("GET", "/submissions?view=summary&exam=" + encodeURIComponent(paper.id));
   const finals = submissions.filter(s => s.examId === paper.id && s.userId === userId() && s.kind === "final");
   for (const [i, id] of paper.problemIds.entries()) {
     const submission = finals.find(s => s.problemId === id);

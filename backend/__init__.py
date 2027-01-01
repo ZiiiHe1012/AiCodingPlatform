@@ -13,7 +13,7 @@ from flask import Flask, g, jsonify, redirect, request, send_from_directory, url
 from werkzeug.exceptions import HTTPException
 from werkzeug.serving import run_simple
 
-from . import ai_settings, assessments, auth, catalog, discussions, evaluation, exams, frontend_bridge, workspaces, local_runner
+from . import ai_settings, assessments, auth, catalog, packages, discussions, evaluation, exams, frontend_bridge, workspaces, local_runner
 from .core import db, fail, ident, ok
 from . import api_usage, capacity
 
@@ -84,6 +84,7 @@ def create_app(config=None):
     for module in (auth, catalog, exams, discussions, assessments, evaluation, workspaces, local_runner):
         app.register_blueprint(module.bp, url_prefix="/api/v1")
 
+    app.register_blueprint(packages.bp, url_prefix="/api/v1")
     app.register_blueprint(ai_settings.bp)
     app.register_blueprint(frontend_bridge.bp)
 

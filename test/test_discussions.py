@@ -29,6 +29,16 @@ class DiscussionTests(ApiTestCase):
             "selectedParticipants": [self.aid], "start": start.isoformat(),
             "end": (start + timedelta(hours=1)).isoformat(), "status": "已发布", **changes})["id"]
 
+    def test_filters_are_applied_before_paging(self):
+        self.post(title="PyTest 旧帖")
+        self.post(title="pytest 新帖")
+        self.post(title="不匹配")
+        self.post(title="pytest 其他分类", category="经验分享")
+        path = self.board + "?q=PYtest&problem=E1002&category=题目答疑&page_size=1"
+        page = self.request(self.bob, "GET", path + "&page=2")
+        self.assertEqual((page["total"], [r["title"] for r in page["items"]]), (2, ["PyTest 旧帖"]))
+        self.assertEqual(len(self.request(self.bob, "GET", self.board)["items"]), 4)
+
     def test_answers_and_teacher_actions_are_scoped_to_one_topic(self):
         path = self.post()
         other = self.post(title="如何编写单元测试？")

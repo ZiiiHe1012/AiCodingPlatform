@@ -6,10 +6,6 @@ import type { AssessmentReport } from "./contracts";
 
 import type { Draft, ExamUsage, ProjectFiles } from "../types";
 
-export interface WorkspaceInfo {
-  runner_status: "on_demand" | "closed" | "ready" | "unavailable" | "preparing"; runner_note: string;
-  id: string; problem_id: string; version: number; preview_available: boolean; stack: string; model: string;
-}
 interface BrowserTask {
   files: ProjectFiles; runtime: "python" | "node"; command: string; allow_online: boolean;
 }
@@ -34,7 +30,6 @@ interface PlatformClient {
     items: { id: string; title: string; answered: boolean; missing: string[] }[];
     versions: Record<string, number>;
   }>;
-  workspace(scope:string, pid:string): Promise<WorkspaceInfo>;
   versions(key:string): Promise<{version:number; updatedAt:string}[]>;
   restoreDraft(key:string, version:number, expected:number): Promise<Draft>;
   restartDraft(key:string, problemVersion:string, versions:Record<string, number>, wholeExam:boolean):

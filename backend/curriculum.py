@@ -22,16 +22,20 @@ def _file_tree(root):
             for path in sorted(root.rglob("*")) if path.is_file() and path.suffix in {".py", ".txt", ".md"}}
 
 
-def builtin_projects():
+def builtin_projects(installed=()):
     for project in json.loads((PRACTICE / "catalog_seed.json").read_text(encoding="utf-8")):
         yield project, {}, {}
-    yield from projects(PRACTICE / "curriculum")
-    yield from projects()
+    yield from projects(PRACTICE / "curriculum", installed)
+    yield from projects(ROOT, installed)
 
 
-def projects(root=ROOT):
+def projects(root=ROOT, installed=()):
     for manifest in sorted(root.glob("E*/manifest.json")):
         folder = manifest.parent
+        info = json.loads(manifest.read_text(encoding="utf-8"))
+        if (folder.name, info.get("version", "v1.0")) in installed:
+            yield {"id": folder.name, "version": info.get("version", "v1.0")}, {}, {}
+            continue
         project = dict(id=folder.name, version="v1.0", status="已发布", type="缺陷修复", difficulty="困难",
                        stack="Python 3.12 / pytest", requiresHumanReview=True,
                        files=_file_tree(folder / "project"), solved=False, attempts=0, passRate=0,
@@ -41,7 +45,7 @@ def projects(root=ROOT):
                        constraints=["保留公开 API 与原有测试，仅使用 Python 标准库。",
                                     "请在验证说明中按独立诊断、方案取舍和验证证据三项写下自己的判断。"],
                        deliverables=["修复后的项目及自行新增的区分性回归测试", "独立诊断、方案取舍及修复前后的测试证据"])
-        project.update(json.loads(manifest.read_text(encoding="utf-8")))
+        project.update(info)
         if project["id"] in UPSTREAM_IDS:
             project["verifiedTests"] = True
         private = {"cases.json": (folder / "cases.json").read_text(encoding="utf-8")}

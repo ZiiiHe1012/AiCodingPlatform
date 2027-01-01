@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from "vue";
 import type { ProjectFiles } from "../types";
-import type { WorkspaceInfo } from "../services/platform";
 import { useToolWindow } from "./toolWindow";
 
 const props = defineProps<{
-  pid: string; title: string; info: WorkspaceInfo | null; files: ProjectFiles; version: number;
+  pid: string; title: string; stack: string; files: ProjectFiles; version: number;
   frozen: boolean; test: string; running: boolean; output: string; upstream: boolean; practice: boolean;
   execute: (command: string, signal: AbortSignal) => Promise<string | undefined>;
 }>();
@@ -100,7 +99,7 @@ async function render(event: Event, vite = false) {
   <Teleport v-if="terminal" :to="terminal">
     <main class="exam-tool terminal" aria-label="个人沙箱">
       <header class="exam-tool-bar">
-        <div><h1>命令终端</h1><p>{{ title }}<template v-if="info"> · {{ info.stack }}</template></p></div>
+        <div><h1>命令终端</h1><p>{{ title }} · {{ stack }}</p></div>
         <nav aria-label="终端操作">
           <template v-if="'index.html' in files">
             <button :disabled="frozen" @click="render($event)">构建网页预览</button>

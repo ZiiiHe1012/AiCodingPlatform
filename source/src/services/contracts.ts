@@ -51,9 +51,9 @@ export const backend = {
       request("DELETE", `/classes/${id}/members/${userId}`),
   },
   exams: {
-    detail: (id: string) => request<Exam>("GET", `/exams/${id}`),
-    publish: (id: string) => request("POST", `/exams/${id}/publish`),
+    detail: (id: string) => request<Exam>("GET", `/exams/${id}?view=summary`),
+    publish: (id: string) => request("POST", `/exams/${id}/publish?view=summary`),
     cancel: (id: string, reason: string) =>
-      request("POST", `/exams/${id}/cancel`, { reason }),
+      request("POST", `/exams/${id}/cancel?view=summary`, { reason }),
   },
 };
