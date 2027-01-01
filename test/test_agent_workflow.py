@@ -3,11 +3,12 @@ import json
 from unittest.mock import patch
 
 from backend import evaluation, model_client
+from backend.sandbox import Interrupted, ServiceFault, TransientServiceFault
 from test.support import ApiTestCase
 
 
 class AgentWorkflowTests(ApiTestCase):
-    def run_turn(self, replies, **options):
+    def run_turn(self, replies, *, expected_requests=None, **options):
         student, _ = self.student("review_project")
         job = self.request(student, "POST", "/ai/messages", status=202, data={
             "async": True, "problem_version_id": "E1015", "active_file": "src.py",
@@ -22,9 +23,47 @@ class AgentWorkflowTests(ApiTestCase):
         self.assertEqual(chat.call_count, len(replies))
         result = self.request(student, "GET", "/jobs/" + job["id"])
         usage = self.request(student, "GET", "/ai/usage?scope=practice-E1015")
-        self.assertEqual(usage["requests"], len(replies))
+        self.assertEqual(usage["requests"], len(replies) if expected_requests is None else expected_requests)
         self.assertEqual(usage["reserved_tokens"], 0)
         return result, chat
+
+    def test_transient_retry_preserves_edit_and_charges_step_once(self):
+        with patch("backend.evaluation.time.sleep") as sleep:
+            result, chat = self.run_turn([
+                ({"action": "edit", "file": "src.py", "before": "= 0", "after": "= 1"}, 12),
+                TransientServiceFault("timeout"), TransientServiceFault("HTTP 503"),
+                ({"action": "finish", "text": "Updated."}, 8),
+            ], expected_requests=2)
+        self.assertEqual(result["status"], "done")
+        self.assertEqual(result["result"]["changes"], {"src.py": "value = 1\n"})
+        self.assertEqual(result["result"]["tokens"], 20)
+        first, second, third, fourth = chat.call_args_list
+        self.assertNotEqual(first.kwargs["request_key"], second.kwargs["request_key"])
+        self.assertEqual(second, third)
+        self.assertEqual(third, fourth)
+        self.assertEqual(sum(c.args[0] for c in sleep.call_args_list), 7)
+
+    def test_retry_limit_releases_reservation_and_propagates_last_error(self):
+        with patch("backend.evaluation.time.sleep"):
+            result, _ = self.run_turn([TransientServiceFault(str(i)) for i in range(3)], expected_requests=0)
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["error"], "2")
+
+    def test_permanent_failure_is_not_retried(self):
+        result, _ = self.run_turn([ServiceFault("HTTP 401")], expected_requests=0)
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["error"], "HTTP 401")
+
+    def test_cancel_during_retry_delay(self):
+        def cancel():
+            raise Interrupted("cancelled")
+
+        with (patch.object(model_client, "chat", side_effect=TransientServiceFault("timeout")) as chat,
+              patch("backend.evaluation.time.sleep") as sleep,
+              self.assertRaises(Interrupted)):
+            evaluation._assistant_chat([], 128, cancel, model="offline", request_key="step")
+        chat.assert_called_once()
+        sleep.assert_called_once_with(0.25)
 
     def test_read_only_shortcut_recovers_without_executing_tools_or_replaying_reads(self):
         invalid = model_client.InvalidModelResponse("multiple actions")

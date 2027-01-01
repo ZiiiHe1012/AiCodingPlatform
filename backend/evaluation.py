@@ -440,6 +440,20 @@ def ai_usage():
                "available": settings["available"] and model == settings["name"]})
 
 
+def _assistant_chat(messages, output_cap, check, *, model, request_key):
+    # Retry only the outbound call, keeping the step reservation and idempotency key.
+    delays = (2, 5)
+    for attempt in range(len(delays) + 1):
+        try:
+            return model_client.chat(messages, output_cap, check, model=model, request_key=request_key)
+        except TransientServiceFault:
+            if attempt == len(delays):
+                raise
+            for _ in range(delays[attempt] * 4):
+                time.sleep(0.25)
+                check()
+
+
 def _quota_call(row, token, step, rules, messages, check):
     if not model_client.configured(rules.get("model")):
         raise ServiceFault("尚未配置模型服务，请联系教师或管理员。")
@@ -483,8 +497,8 @@ def _quota_call(row, token, step, rules, messages, check):
                  (row["id"], step, row["user_id"], scope, fingerprint, token, prompt_bound+output_cap))
     conn.commit()
     try:
-        answer, reported = model_client.chat(messages, output_cap, check, model=frozen,
-                                              request_key=f"{row['id']}-{step}-{fingerprint[:16]}")
+        answer, reported = _assistant_chat(messages, output_cap, check, model=frozen,
+                                           request_key=f"{row['id']}-{step}-{fingerprint[:16]}")
     except model_client.InvalidModelResponse as exc:
         # An unreadable response still consumed a model call. Persist no untrusted action.
         answer, reported = None, exc.usage
