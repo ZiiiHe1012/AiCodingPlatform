@@ -1,0 +1,23 @@
+**
+!app.py
+!requirements.txt
+!deploy/requirements.txt
+!deploy/check-runner.sh
+!deploy/web-entrypoint.sh
+!deploy/web-check.py
+!deploy/web-bridge.py
+!backend/**
+!dist/**
+**/__pycache__/
+**/*.pyc
+**/.env*
+**/*.sqlite*
+**/*.pem
+**/*.key
+**/*.db
+**/*.db-*
+**/*.log
+
+# Exclude macOS archive metadata, including AppleDouble ._*.py siblings.
+**/._*
+**/.DS_Store

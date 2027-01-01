@@ -1,0 +1,20 @@
+services:
+  web:
+    network_mode: bridge
+    entrypoint: ["python", "deploy/web-bridge.py", "container"]
+    command: ["serve-production"]
+    group_add: ["0"]
+    environment:
+      CODELAB_PROXY_PORT: ${CODELAB_PROXY_PORT:-0}
+    volumes:
+      - type: bind
+        source: ${CODELAB_BRIDGE_DIR:?Private bridge directory required}/web
+        target: /run/links/web
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${CODELAB_BRIDGE_DIR:?Private bridge directory required}/proxy
+        target: /run/links/proxy
+        read_only: true
+        bind:
+          create_host_path: false

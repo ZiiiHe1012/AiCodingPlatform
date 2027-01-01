@@ -1,5 +1,7 @@
 # CodeLab 服务器部署
 
+需要将 Web 主服务和评测环境都放入容器时，请按 [Web 容器部署](web-container.md) 操作。以下保留原有宿主机安装方式，两种方式只能有一个实例处理同一套考试数据。
+
 只在自己电脑上体验，请看 [本地启动](../README.md#本地启动)。下面以一台全新的 Ubuntu 24.04 服务器为例。已有部署请先备份数据库，保留原配置，不要重复初始化。
 
 **开始前**，准备域名或公网 IP，开放 TCP 80 和 443。按官方说明安装 [Docker Engine](https://docs.docker.com/engine/install/ubuntu/)（含 Buildx 和 `docker-ce-rootless-extras`）和 [Caddy](https://caddyserver.com/docs/install)。仓库已包含前端，服务器无需安装 Node.js。
