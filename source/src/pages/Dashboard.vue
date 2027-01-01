@@ -25,7 +25,7 @@ const submissions = computed(() =>
   state.submissions.filter((s) => s.userId === userId()),
 );
 const practice = computed(() => submissions.value.filter(s => !s.examId));
-const activity = computed(() => dailyActivity(practice.value));
+const activity = computed(() => dailyActivity(state.learning?.practice ?? practice.value.map(s => [s.createdAt, s.problemId])));
 const counts = computed(() =>
   Object.fromEntries(
     Object.entries(activity.value).map(([date, entries]) => [
@@ -35,7 +35,7 @@ const counts = computed(() =>
   ),
 );
 const completed = computed(
-  () =>
+  () => state.learning?.completed ??
     new Set(
       submissions.value
         .filter((s) => s.status === "COMPLETED")
@@ -65,7 +65,7 @@ const years = computed(() =>
 const selectedEntries = computed(() =>
   [
     ...new Set(
-      (activity.value[selectedDay.value] || []).map((e) => e.problemId),
+      activity.value[selectedDay.value] || [],
     ),
   ]
     .map((id) => state.problems.find((p) => p.id === id))
@@ -87,6 +87,7 @@ const recent = computed(() => {
     }));
 });
 const bestScore = computed(() => {
+  if (state.learning) return state.learning.best?.toFixed(0) ?? "—";
   const scores = submissions.value.flatMap(s => s.scores ? [weightedScore(s.scores, s.problemSnapshot?.weights)] : []);
   return scores.length ? Math.max(...scores).toFixed(0) : "—";
 });

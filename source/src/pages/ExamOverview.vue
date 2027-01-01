@@ -74,8 +74,12 @@ async function submit(auto = false) {
     await refresh(true);
   } finally { submitting.value = false; }
 }
-function resume() {
-  if (!submitting.value) void refresh(true);
+async function resume(event: Event) {
+  if (event.type === "online" && !paper?.receipt && platform?.live) {
+    try { await platform.renewSession(); }
+    catch (e) { loadError.value = errorText(e); return; }
+  }
+  if (!submitting.value && !disposed) void refresh(true);
 }
 function back() {
   if (window.name.startsWith("codelab-workspace-") && window.opener && !window.opener.closed) {

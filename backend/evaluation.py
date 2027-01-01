@@ -5,7 +5,7 @@ import hashlib
 import time
 
 import click
-from flask import Blueprint, g, request
+from flask import Blueprint, current_app, g, request
 from . import capacity, harness, local_runner, model_client
 from .ai_settings import AGENT_STRENGTHS, ASTRA_MODEL, agent_max_steps, agent_strength, assistant_model, astra_enabled, public_options
 from .core import audit, body, db, fail, files, ident, now, obj, ok, require, reserve_write, uid
@@ -17,11 +17,11 @@ from .sandbox import Interrupted, RunnerUnavailable, ServiceFault, TransientServ
 bp = Blueprint("evaluation", __name__)
 STATES = {"queued": "排队中", "running": "运行中", "done": "已完成", "failed": "SYSTEM_FAILED",
           "review": "PENDING_REVIEW", "cancelled": "已中止", "code_error": "运行错误"}
-# Windows releases can run side by side against the same database. Older workers
-# only claim queued/running, so they must never see v2 scoring jobs in those states.
-GRADE_QUEUED = "grade_v2_queued"
-GRADE_RUNNING = "grade_v2_running"
-PUBLIC_STATES = {GRADE_QUEUED: "queued", GRADE_RUNNING: "running", "local_queued": "queued", "local_running": "running"}
+# Workers predating compact submissions must never claim them. Drain older jobs on upgrade.
+GRADE_QUEUED = "grade_v3_queued"
+GRADE_RUNNING = "grade_v3_running"
+PUBLIC_STATES = {GRADE_QUEUED: "queued", GRADE_RUNNING: "running", "grade_v2_queued": "queued",
+                 "grade_v2_running": "running", "local_queued": "queued", "local_running": "running"}
 
 
 def public_job_state(state):
@@ -56,6 +56,11 @@ def init_db(conn):
         WHERE kind='grade' AND state IN ('review','failed') AND EXISTS (
           SELECT 1 FROM submissions s WHERE s.id=evaluation_jobs.submission_id AND s.status='COMPLETED'
           AND s.version>1)""")
+    conn.execute(f"""CREATE TRIGGER IF NOT EXISTS compact_grade_retry
+        AFTER UPDATE OF state ON evaluation_jobs
+        WHEN NEW.kind='grade' AND NEW.state IN ('queued','grade_v2_queued')
+          AND EXISTS(SELECT 1 FROM submissions WHERE id=NEW.submission_id AND json_extract(payload,'$.template') IS NOT NULL)
+        BEGIN UPDATE evaluation_jobs SET state='{GRADE_QUEUED}' WHERE id=NEW.id; END""")
     # A retry issued by a still-open v1 administrator window writes the old
     # spelling directly. Protect the grading job within that same SQLite transaction.
     conn.execute(f"""CREATE TRIGGER IF NOT EXISTS preserve_grade_queue_v3
@@ -337,7 +342,7 @@ def process_records(eid):
 
 def _claim(jid):
     conn = db()
-    sql = """ FROM evaluation_jobs WHERE ((state IN ('queued',?) AND lease<=?) OR (state IN ('running',?) AND lease<?))"""
+    sql = """ FROM evaluation_jobs WHERE ((state IN ('queued','grade_v2_queued',?) AND lease<=?) OR (state IN ('running','grade_v2_running',?) AND lease<?))"""
     params = [GRADE_QUEUED, time.time(), GRADE_RUNNING, time.time()]
     if jid:
         sql += " AND id=?"
@@ -346,10 +351,15 @@ def _claim(jid):
         return None
     # Another worker can win between the idle check and the write lock.
     conn.execute("BEGIN IMMEDIATE")
-    row = conn.execute("SELECT *" + sql + " ORDER BY created,id LIMIT 1", params).fetchone()
+    # Under the claim lock, give grading a turn after two interactive jobs.
+    streak = current_app.extensions.get("interactive_streak", 0)
+    order = "(kind='grade') " + ("DESC" if streak >= 2 else "ASC")
+    row = conn.execute("SELECT *" + sql + f" ORDER BY {order},created,id LIMIT 1", params).fetchone()
     if not row:
         conn.commit()
         return None
+    if not jid:
+        current_app.extensions["interactive_streak"] = 0 if row["kind"] == "grade" else streak + 1
     token = ident("LEASE")
     active_state = GRADE_RUNNING if row["kind"] == "grade" else "running"
     conn.execute("""UPDATE evaluation_jobs SET state=?,token=?,lease=?,attempts=attempts+1,
@@ -580,9 +590,10 @@ def _save_grade_stage(row, token, result, label):
 
 def _grade(row, token, check):
     from .catalog import get_private_tests
+    from .assessments import unpack
     conn = db()
     sub = conn.execute("SELECT payload,kind FROM submissions WHERE id=?", (row["submission_id"],)).fetchone()
-    snapshot = json.loads(sub["payload"])
+    snapshot = unpack(sub["payload"])
     problem = snapshot["problemSnapshot"]
     result = json.loads(row["result"] or "{}")
     settings = json.loads(row["payload"])

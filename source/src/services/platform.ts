@@ -4,7 +4,7 @@ import { request, type api } from "./api";
 import type { state } from "../store";
 import type { AssessmentReport } from "./contracts";
 
-import type { Draft, ExamUsage, ProjectFiles } from "../types";
+import type { Draft, ExamUsage, ProjectFiles, Submission } from "../types";
 
 interface BrowserTask {
   files: ProjectFiles; runtime: "python" | "node"; command: string; allow_online: boolean;
@@ -41,6 +41,9 @@ interface PlatformClient {
   cancelJob(id:string): Promise<unknown>;
   usage(scope:string): Promise<ExamUsage>;
   readonly live: boolean;
+  renewSession(): Promise<void>;
+  moreHistory(): Promise<void>;
+  submissionSummary(id: string): Promise<Submission>;
   report(id: string): Promise<AssessmentReport>;
   route(to: RouteLocationNormalized, local: Profile | null): Promise<Profile | null>;
   logout(): Promise<void>;

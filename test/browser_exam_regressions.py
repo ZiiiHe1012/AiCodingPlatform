@@ -1,6 +1,7 @@
 from playwright.sync_api import expect
 
 from backend.auth import BUILTIN_ACCOUNTS
+from backend.core import db
 from test.browser_flow import BrowserTestCase
 
 
@@ -32,6 +33,41 @@ class ExamPageTests(BrowserTestCase):
         expect(enter).to_be_enabled()
         page.reload()
         expect(enter).to_be_disabled()
+
+    def test_reconnect_reacquires_expired_session_before_syncing(self):
+        exam = self.paper().split("/")[-1]
+        page = self.open_page("/workspace/E1002?exam=" + exam)
+        expect(page.locator(".editor-status")).to_contain_text("已同步到服务器")
+        page.get_by_role("button", name="验证说明", exact=True).click()
+        page.context.set_offline(True)
+        page.locator(".explanation-editor textarea").first.fill("重连后自动恢复同步")
+        with self.app.app_context():
+            db().execute("DELETE FROM leases WHERE exam_id=?", (exam,))
+            db().commit()
+        with page.expect_response(lambda r: "/drafts/" in r.url and r.request.method == "PUT") as saved:
+            page.context.set_offline(False)
+        self.assertEqual(saved.value.status, 200)
+        draft = self.request(self.student_client, "GET", f"/exams/{exam}/drafts/E1002")
+        self.assertEqual(draft["explanation"], "重连后自动恢复同步")
+
+    def test_history_fetches_more_on_scroll_and_opens_an_old_report(self):
+        old = self.request(self.student_client, "POST", "/submissions", status=202,
+                           data={"problem_version_id": "E1002", "files": {"app.py": "pass"}},
+                           headers={"Idempotency-Key": "old-report"})
+        with self.app.app_context():
+            db().executemany("""INSERT INTO submissions(id,user_id,problem_id,kind,status,created_at,payload)
+                SELECT ?,user_id,problem_id,kind,status,created_at,payload FROM submissions WHERE id=?""",
+                             [(f"recent-{i}", old["id"]) for i in range(51)])
+            db().commit()
+        page = self.open_page("/reports")
+        expect(page.locator(".history-row")).to_have_count(50)
+        expect(page.locator(".report-history .count-badge")).to_have_text("52")
+        page.locator(".history-list").evaluate("list => list.scrollTop = list.scrollHeight")
+        expect(page.locator(".history-row")).to_have_count(52)
+        page.locator(".history-row").last.click()
+        expect(page.locator(".submission-id")).to_have_text(old["id"])
+        page.reload()
+        expect(page.locator(".submission-id")).to_have_text(old["id"])
 
     def test_exam_without_answers_does_not_display_unrelated_reports(self):
         path = self.paper()

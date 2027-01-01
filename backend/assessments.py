@@ -11,13 +11,14 @@ from flask import Blueprint, Response, g, request
 from . import curriculum, evaluation, exams, grading
 from .ai_settings import model_options
 from .catalog import get_private_tests, pagination, practice_version, has_solution
-from .core import audit, body, db, digest, fail, files, ident, now, obj, ok, reserve_write, string, uid
+from .core import audit, body, db, digest, fail, ident, now, obj, ok, reserve_write, string, uid
 
 bp = Blueprint("assessments", __name__)
 
 
 def init_db(conn):
     conn.executescript("""
+    CREATE TABLE IF NOT EXISTS submission_templates(hash TEXT PRIMARY KEY,files TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS submissions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),
       problem_id TEXT NOT NULL,exam_id TEXT REFERENCES exams(id),kind TEXT NOT NULL,status TEXT NOT NULL,
       created_at TEXT NOT NULL,payload TEXT NOT NULL,scores TEXT,evidence TEXT NOT NULL DEFAULT '[]',
@@ -71,22 +72,50 @@ def validate_required_evidence(problem, data):
             fail(422, f"{problem['title']}：请在验证说明中分别填写{'、'.join(missing)}，每项至少 12 个非空白字符。")
 
 
-def record(user, problem, exam_id, kind, data, key, fingerprint, *, api_key_id=None, config=None):
-    sid = ident("SUB")
-    if exam_id:
-        model = config.get("gradingModel", config["model"])
-    else:
-        model = model_options()["name"] or None
-    payload = {"model": model, "problemSnapshot": problem, "files": files(data.get("files")),
+@lru_cache(maxsize=24)
+def _template(items):
+    raw = obj(dict(items))
+    return digest(raw), raw
+
+
+def prepare(problem, data, config, code_hash=None):
+    model = config.get("gradingModel", config["model"]) if config else model_options()["name"] or None
+    project, _ = exams.project_files(problem, data)
+    original = problem["files"]
+    key, template = _template(tuple(original.items()))
+    payload = {"model": model, "problemSnapshot": {k: v for k, v in problem.items() if k != "files"},
+               "template": key, "removed": sorted(original.keys() - project.keys()),
+               "files": {k: v for k, v in project.items() if original.get(k) != v},
                "aiHistory": exams.history(data.get("ai_history", data.get("aiHistory", []))),
                "explanation": string(data.get("explanation", ""), "说明", 50000, True)}
-    payload["provenance"] = {"code_sha256": digest(obj(payload["files"])), "problem_version": problem["version"],
+    payload["provenance"] = {"code_sha256": code_hash or digest(obj(project)), "problem_version": problem["version"],
                              "test_version": grading.test_version(problem, get_private_tests(problem["id"], problem["version"])),
                              "prompt_version": grading.prompt_version(), "rubric_version": grading.RUBRIC_VERSION}
+    return payload, template
+
+
+def unpack(raw):
+    data = json.loads(raw)
+    if key := data.pop("template", None):
+        row = db().execute("SELECT files FROM submission_templates WHERE hash=?", (key,)).fetchone()
+        if not row or digest(row[0]) != key:
+            raise ValueError("提交对应的原始工程缺失或损坏")
+        original = data["problemSnapshot"]["files"] = json.loads(row[0])
+        data["files"] = original | data["files"]
+        for name in data.pop("removed"):
+            del data["files"][name]
+    return data
+
+
+def record(user, problem_id, exam_id, kind, prepared, key=None, fingerprint=None, api_key_id=None):
+    sid = ident("SUB")
+    payload, template = prepared
+    if not db().execute("SELECT 1 FROM submission_templates WHERE hash=?", (payload["template"],)).fetchone():
+        db().execute("INSERT INTO submission_templates VALUES(?,?)", (payload["template"], template))
     db().execute("""INSERT INTO submissions(id,user_id,problem_id,exam_id,kind,status,created_at,
         payload,idempotency_key,fingerprint,api_key_id) VALUES(?,?,?,?,?,'QUEUED',?,?,?,?,?)""",
-                 (sid, user, problem["id"], exam_id, kind, now(), obj(payload), key, fingerprint, api_key_id))
-    evaluation.enqueue(sid, user, exam_id, problem["id"])
+                 (sid, user, problem_id, exam_id, kind, now(), obj(payload), key, fingerprint, api_key_id))
+    evaluation.enqueue(sid, user, exam_id, problem_id)
     return sid
 
 
@@ -118,8 +147,12 @@ def can_view_score(row):
     return bool(not row["exam_id"] or row["published_at"] or row["personal"] or exams.manager(row))
 
 
-def serialize(row):
-    data = json.loads(row["payload"])
+def serialize(row, summary=False):
+    if summary:
+        p = json.loads(row["payload"])["problemSnapshot"]
+        data = {"problemSnapshot": {k: p[k] for k in ("id", "title", "version", "weights")}}
+    else:
+        data = unpack(row["payload"])
     show = can_view_score(row)
     if show and row["version"] > 1:
         change = db().execute("""SELECT a.old_scores,a.reason,a.created,u.nickname FROM adjustments a
@@ -134,23 +167,56 @@ def serialize(row):
             "version": row["version"], "idempotencyKey": row["idempotency_key"], "review": row["review"] if show else None}
 
 
+def summary(row):
+    return {"id": row["id"], "userId": row["user_id"], "problemId": row["problem_id"],
+            "examId": row["exam_id"], "kind": row["kind"], "status": row["status"],
+            "createdAt": row["created_at"], "version": row["version"],
+            "problemSnapshot": {"id": row["problem_id"], "title": row["title"], "weights": json.loads(row["weights"])},
+            "scores": json.loads(row["scores"]) if row["scores"] and can_view_score(row) else None}
+
+
+def activity(rows):
+    completed, recent, practice, best = set(), {}, [], None
+    for row in rows:
+        pid = row["problem_id"]
+        if row["status"] == "COMPLETED":
+            completed.add(pid)
+        if not row["exam_id"]:
+            # Calendar days are local to the student's browser.
+            practice.append((row["created_at"], pid))
+            if len(recent) < 4 and pid not in recent:
+                recent[pid] = summary(row)
+        if row["scores"] and can_view_score(row):
+            score = weighted(json.loads(row["scores"]), json.loads(row["weights"]))
+            best = score if best is None else max(best, score)
+    return ok({"completed": len(completed), "best": best, "practice": practice, "recent": list(recent.values())})
+
+
 @bp.route("/submissions", methods=["GET", "POST"])
 def submissions():
     if request.method == "GET":
-        if request.args.get("view") == "summary":
-            eid = request.args.get("exam")
-            rows = db().execute(f"""SELECT s.*,e.published_at,e.owner_id,e.config,
-                       json_extract(e.config,'$.personal') personal
-                FROM {SUMMARY_ROWS} s LEFT JOIN exams e ON e.id=s.exam_id
-                WHERE s.user_id=? AND (? IS NULL OR s.exam_id=?)
-                ORDER BY s.created_at DESC,s.seq DESC""", (uid(), eid, eid))
-            return ok([{"id": r["id"], "userId": r["user_id"], "problemId": r["problem_id"],
-                        "examId": r["exam_id"], "kind": r["kind"], "status": r["status"],
-                        "createdAt": r["created_at"], "version": r["version"],
-                        "problemSnapshot": {"id": r["problem_id"], "title": r["title"], "weights": json.loads(r["weights"])},
-                        "scores": json.loads(r["scores"]) if r["scores"] and can_view_score(r) else None}
-                       for r in rows])
-        return ok([serialize(r) for r in db().execute(SUBMISSION_ROWS + " WHERE s.user_id=? ORDER BY s.created_at DESC", (uid(),))])
+        view = request.args.get("view")
+        if view not in ("summary", "activity"):
+            return ok([serialize(r) for r in db().execute(SUBMISSION_ROWS + " WHERE s.user_id=? ORDER BY s.created_at DESC", (uid(),))])
+        eid = request.args.get("exam")
+        where = " WHERE user_id=?" + (" AND exam_id=?" if eid is not None else "")
+        args = (uid(), eid) if eid is not None else (uid(),)
+        paged = view == "summary" and ("page" in request.args or "page_size" in request.args)
+        if paged:
+            page, size = pagination(50)
+            total = db().execute("SELECT count(*) FROM submissions" + where, args).fetchone()[0]
+            where = f""" WHERE s.user_id=? AND s.seq IN (SELECT rowid FROM submissions {where}
+                       ORDER BY created_at DESC,rowid DESC LIMIT ? OFFSET ?)"""
+            args = (uid(), *args, size, (page - 1) * size)
+        rows = db().execute(f"""SELECT s.*,e.published_at,e.owner_id,e.config,
+                   json_extract(e.config,'$.personal') personal
+            FROM {SUMMARY_ROWS} s LEFT JOIN exams e ON e.id=s.exam_id
+            {where} ORDER BY s.created_at DESC,s.seq DESC""", args)
+        if view == "activity":
+            return activity(rows)
+        items = [summary(r) for r in rows]
+        return ok({"items": items, "total": total} if paged else items)
+    compact = request.headers.get("Prefer") == "return=minimal"
     data = body()
     key = string(request.headers.get("Idempotency-Key"), "Idempotency-Key", 180)
     fingerprint = digest(obj(data))
@@ -163,7 +229,7 @@ def submissions():
     if found:
         if found["fingerprint"] != fingerprint:
             fail(409, "幂等键已用于不同内容")
-        return ok(serialize(found), 202)
+        return ok(serialize(found, compact), 202)
     since = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(timespec="milliseconds")
     if api_key_id:
         recent = db().execute("SELECT count(*) FROM submissions WHERE api_key_id=? AND created_at>?",
@@ -188,13 +254,14 @@ def submissions():
         if count >= exam["submissionLimit"]:
             fail(429, "本题过程提交次数已用尽，仍可保存和交卷")
     validate_required_evidence(problem, data)
-    sid = record(uid(), problem, eid, "process" if eid else "practice", data, key, fingerprint, api_key_id=api_key_id, config=exam)
-    return ok(serialize(get_row(sid)), 202)
+    sid = record(uid(), problem["id"], eid, "process" if eid else "practice",
+                 prepare(problem, data, exam), key, fingerprint, api_key_id)
+    return ok(serialize(get_row(sid), compact), 202)
 
 
 @bp.get("/submissions/<sid>")
 def submission(sid):
-    return ok(serialize(get_row(sid)))
+    return ok(serialize(get_row(sid), request.args.get("view") == "summary"))
 
 
 def weighted(scores, proportions):
@@ -356,22 +423,17 @@ def grades(eid):
 
 @bp.post("/exams/<eid>/grades/publish")
 def release(eid):
-    reserve_write()
     exam = exams.manage(eid)
     show = body().get("showSolutions", False) if request.data else False
     if type(show) is not bool:
         fail(400, "参考题解开放设置应为布尔值")
     if exam["state"] != "published" or exam["end"] > now():
         fail(409, "请在正式考试结束后公布成绩")
-    missing = exams.missing_sheets(eid)
-    if missing:
-        problems = exams.snapshots(eid)
-        for user, in missing:
-            exams.freeze(exam, user, True, problems=problems)
+    exams.collect_missing(exam)
+    reserve_write()
+    exam = exams.manage(eid)
     rows = rows_for(exam)
     if any(r["status"] in ("待评分", "未交卷") for r in rows):
-        # Completed answer sheets must survive a subsequent request to publish.
-        db().commit()
         fail(409, "仍有答卷等待评分")
     db().execute("UPDATE exams SET published_at=COALESCE(published_at,?) WHERE id=?", (now(),eid))
     if show:

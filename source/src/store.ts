@@ -21,6 +21,8 @@ interface State {
   problems: Problem[];
   exams: Exam[];
   submissions: Submission[];
+  historyTotal?: number;
+  learning?: { completed: number; best: number | null; practice: [string, string][] };
   classes: ClassRoom[];
   keys: ApiKey[];
   audits: Audit[];

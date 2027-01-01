@@ -73,6 +73,7 @@ class LargeProjectBrowserTests(BrowserTestCase):
         with page.expect_popup() as opened:
             page.get_by_role("link", name="xarray · 重置多重索引后的坐标一致性").click()
         workspace = opened.value
+        workspace.route("**/api/v1/jobs/*", lambda route: route.abort(), times=1)
         with workspace.expect_response(lambda r: r.url.endswith("/ai/messages")) as posted:
             workspace.get_by_role("button", name="阅读项目，梳理调用链与改动范围").click()
         self.assertTrue(posted.value.request.post_data_json["analysis_only"])

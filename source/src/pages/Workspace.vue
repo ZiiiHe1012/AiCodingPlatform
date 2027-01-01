@@ -652,11 +652,21 @@ function releasePracticeLock() {
 }
 onBeforeRouteLeave(beforeChange);
 onBeforeRouteUpdate(beforeChange);
-function online() {
+async function online() {
   offline.value = !navigator.onLine;
-  if (offline.value) keepLocal();
-  else if (exam.value && !remaining.value) void handIn(true);
-  else void saveCurrent();
+  if (offline.value) return keepLocal();
+  if (exam.value && !remaining.value) return handIn(true);
+  if (exam.value && !receipt.value && platform?.live) {
+    try {
+      await platform.renewSession();
+      acquire();
+    } catch (e) {
+      keepLocal();
+      saveState.value = { icon: "warning", text: (e as Error).message };
+      return;
+    }
+  }
+  await saveCurrent();
 }
 function storage(e: StorageEvent) {
   if (e.key === lockKey) acquire();

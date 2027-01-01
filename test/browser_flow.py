@@ -315,6 +315,9 @@ class StudentBrowserTests(BrowserTestCase):
             self.assertTrue(evaluation.work_once())
         self.login()
         expect(self.page.get_by_role("link", name=self.username)).to_be_visible()
+        full = self.origin + "/api/v1/submissions/" + receipt["id"]
+        reads = []
+        self.page.on("request", lambda r: reads.append(r.url) if r.url == full else None)
         self.page.goto(self.origin + "/reports/" + receipt["id"])
         dimension = self.page.locator(".dimension-item").nth(2)
         dimension.focus()
@@ -324,6 +327,12 @@ class StudentBrowserTests(BrowserTestCase):
             expect(summary).to_contain_text("50 分")
             summary.click()
             expect(self.page.locator("details[open] code").filter(has_text=source)).to_be_visible()
+
+        self.assertEqual(reads, [])
+        with self.page.expect_download() as download:
+            self.page.get_by_role("button", name="项目快照").click()
+        self.assertEqual(reads, [full])
+        self.assertTrue(download.value.suggested_filename.endswith(".zip"))
 
     def test_swe_catalog_submission_and_teacher_review(self):
         from backend.auth import BUILTIN_ACCOUNTS

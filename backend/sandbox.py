@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import subprocess
 
 from .capacity import slot
 from .curriculum import UPSTREAM_IDS
@@ -25,10 +26,19 @@ def task_payload(project, instruction, problem):
     return payload
 
 
-def sandbox(project, instruction, problem, checkpoint=lambda: None):
+def grading_image():
+    image = os.environ.get("CODELAB_RUNNER_IMAGE", DEFAULT_RUNNER_IMAGE)
+    try:
+        return subprocess.check_output(["docker", "image", "inspect", "--format", "{{.Id}}", "--", image],
+                                       stderr=subprocess.DEVNULL, text=True, timeout=5).strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def sandbox(project, instruction, problem, checkpoint=lambda: None, *, image=None):
     """Only trusted grading workers call this function."""
     with slot("code", checkpoint):
-        return execute(os.environ.get("CODELAB_RUNNER_IMAGE", DEFAULT_RUNNER_IMAGE),
+        return execute(image or os.environ.get("CODELAB_RUNNER_IMAGE", DEFAULT_RUNNER_IMAGE),
                        task_payload(project, instruction, problem), checkpoint)
 
 

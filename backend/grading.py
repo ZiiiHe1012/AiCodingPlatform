@@ -2,10 +2,12 @@
 from difflib import SequenceMatcher
 import json
 import re
+from flask import current_app, has_app_context
+
 from . import model_client
 from .core import digest, obj
 from .curriculum import UPSTREAM_IDS
-from .sandbox import ServiceFault, sandbox
+from .sandbox import ServiceFault, TransientServiceFault, grading_image, sandbox
 
 RUBRIC_VERSION = "engineering-v3"
 
@@ -256,10 +258,11 @@ def prompt_version():
     return digest(obj([model_client.RUBRIC_PROMPT, CRITERIA, LEVELS]))
 
 
-def verified_outcomes(project, problem, plan, checkpoint):
-    run = sandbox(project, {"action": "verified", "plan": plan}, problem, checkpoint)
+def verified_outcomes(project, problem, plan, checkpoint, image=None, *, baseline=False):
+    run = sandbox(project, {"action": "verified", "plan": plan}, problem, checkpoint, image=image)
     if run["timed_out"]:
-        raise ServiceFault("原仓验收超时，未取得完整结果。")
+        fault = TransientServiceFault if baseline else ServiceFault
+        raise fault("原仓验收超时，未取得完整结果。")
     if run["code"] != 0:
         raise ServiceFault("原仓测试环境或用例收集失败。")
     try:
@@ -306,9 +309,19 @@ def objective_scores(project, problem, private, checkpoint):
     cases = (parse_private_tests(private, upstream=problem.get("id") in UPSTREAM_IDS)
              if private else builtin_cases(problem))
     if isinstance(cases, dict):
-        before = verified_outcomes(problem["files"], problem, cases, checkpoint)
-        after = verified_outcomes(project, problem, cases, checkpoint)
-        return transition_scores(before, after, problem["weights"])
+        image = grading_image() if has_app_context() else None
+        cache = current_app.extensions.setdefault("grading_baselines", {}) if image else {}
+        # Reuse only after two matching runs in the same immutable runner image.
+        key = (image, digest(obj([problem, cases]))) if image else None
+        prior, previous, stable = cache.get(problem["id"], (None, None, False))
+        reuse = stable and prior == key
+        before = previous if reuse else verified_outcomes(problem["files"], problem, cases, checkpoint,
+                                                          image, baseline=True)
+        after = verified_outcomes(project, problem, cases, checkpoint, image)
+        scores = transition_scores(before, after, problem["weights"])
+        if image and not reuse:
+            cache[problem["id"]] = (key, before, prior == key and previous == before)
+        return scores
     if not cases:
         return []
     passes = {"D1": [], "D2": []}

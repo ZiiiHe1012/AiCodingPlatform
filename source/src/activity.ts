@@ -1,21 +1,10 @@
-import type { Submission } from "./types";
 export function dayKey(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
-export function dailyActivity(
-  submissions: Submission[],
-) {
-  const days: Record<
-    string,
-    { id: string; problemId: string; submissionId?: string }[]
-  > = {};
-  for (const submission of submissions) {
-    const key = dayKey(new Date(submission.createdAt));
-    (days[key] ||= []).push({
-      id: submission.id,
-      problemId: submission.problemId,
-      submissionId: submission.id,
-    });
+export function dailyActivity(practice: [string, string][]) {
+  const days: Record<string, string[]> = {};
+  for (const [time, pid] of practice) {
+    (days[dayKey(new Date(time))] ||= []).push(pid);
   }
   return days;
 }

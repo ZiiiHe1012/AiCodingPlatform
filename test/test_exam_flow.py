@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
-from backend import evaluation, local_runner
+from backend import assessments, evaluation, local_runner
 from test.support import ApiTestCase
 
 
@@ -36,6 +36,29 @@ class ExamFlowTests(ApiTestCase):
         return self.request(client, "PUT", path, headers=headers, status=status, data={
             "files": {"work.txt": content}, "activeFile": "work.txt", "version": version,
         })
+
+    def test_stale_hand_in_never_builds_submissions(self):
+        self.save(self.alice, self.alice_draft, self.alice_headers, 0, "first")
+        with patch("backend.assessments.record", return_value="unused") as record:
+            self.request(self.alice, "POST", self.exam + "/answer-sheet", headers=self.alice_headers,
+                         data={"versions": {"E1001": 0}}, status=409)
+            record.assert_not_called()
+
+    def test_save_during_hand_in_forces_reconfirmation(self):
+        self.save(self.alice, self.alice_draft, self.alice_headers, 0, "first")
+        prepare = assessments.prepare
+
+        def concurrent_save(*args):
+            self.save(self.alice, self.alice_draft, self.alice_headers, 1, "second")
+            return prepare(*args)
+
+        with patch.object(assessments, "prepare", side_effect=concurrent_save):
+            self.request(self.alice, "POST", self.exam + "/answer-sheet", headers=self.alice_headers,
+                         data={"versions": {"E1001": 1}}, status=409)
+        self.request(self.alice, "GET", self.exam + "/answer-sheet", status=404)
+        sheet = self.request(self.alice, "POST", self.exam + "/answer-sheet", headers=self.alice_headers,
+                             data={"versions": {"E1001": 2}}, status=201)
+        self.assertEqual(sheet["drafts"]["E1001"]["files"]["work.txt"], "second")
 
     def test_stale_save_preserves_latest_draft_and_restore_adds_a_version(self):
         first = self.save(self.alice, self.alice_draft, self.alice_headers, 0, "first")
