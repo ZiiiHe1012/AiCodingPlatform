@@ -14,7 +14,7 @@ RUN python -m pip install --no-cache-dir --disable-pip-version-check -r deploy/r
     && install -d -m 0700 -o codelab -g codelab /var/lib/codelab/data /var/lib/codelab/backups
 
 COPY --from=client /usr/local/bin/docker /usr/local/bin/docker
-COPY --chmod=644 deploy/check-runner.sh deploy/web-entrypoint.sh deploy/web-check.py deploy/
+COPY --chmod=644 deploy/check-runner.sh deploy/web-entrypoint.sh deploy/web-check.py deploy/web-bridge.py deploy/
 COPY --chmod=644 app.py ./
 COPY --chmod=go+rX backend/ backend/
 COPY --chmod=go+rX dist/ dist/

@@ -5,6 +5,7 @@
 !deploy/check-runner.sh
 !deploy/web-entrypoint.sh
 !deploy/web-check.py
+!deploy/web-bridge.py
 !backend/**
 !dist/**
 **/__pycache__/

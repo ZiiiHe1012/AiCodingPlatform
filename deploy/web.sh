@@ -12,7 +12,12 @@ case "$(docker info --format '{{json .SecurityOptions}}')" in
     *name=rootless*) ;;
     *) echo '请使用专用普通账号的 rootless Docker。' >&2; exit 1 ;;
 esac
-compose() { docker compose --env-file /dev/null -f compose.yaml "$@"; }
+compose() {
+    if [ -n "${CODELAB_BRIDGE_DIR:-}" ]; then
+        set -- -f deploy/web-bridge.yaml "$@"
+    fi
+    docker compose --env-file /dev/null -f compose.yaml "$@"
+}
 export CODELAB_SOCKET_GID=10001
 case "${1:-}" in
     build|ps|logs|stop|down)
@@ -45,8 +50,8 @@ case "${1:-}" in
             --mount "type=bind,source=$CODELAB_DOCKER_SOCKET,target=/run/codelab-docker.sock,readonly" \
             --entrypoint sh "$CODELAB_WEB_IMAGE" -ec \
             'readlink /proc/self/ns/net; stat -c %g /run/codelab-docker.sock')
-        [ "$(printf '%s\n' "$probe" | head -1)" = "$(readlink /proc/self/ns/net)" ] || {
-            echo '此 rootless Docker 未与宿主共享网络，无法保留反代与本机 AI 代理。请先核对 Linux Docker 的 host 网络支持。' >&2
+        [ -n "${CODELAB_BRIDGE_DIR:-}" ] || [ "$(printf '%s\n' "$probe" | head -1)" = "$(readlink /proc/self/ns/net)" ] || {
+            echo '此 rootless Docker 未与宿主共享网络，无法保留反代与本机 AI 代理。请按部署说明设置 CODELAB_BRIDGE_DIR。' >&2
             exit 1
         }
         CODELAB_SOCKET_GID=$(printf '%s\n' "$probe" | tail -1)

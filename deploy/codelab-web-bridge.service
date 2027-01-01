@@ -1,0 +1,19 @@
+[Unit]
+Description=CodeLab private loopback relays
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/codelab
+Environment=CODELAB_WEB_PORT=4173
+Environment=CODELAB_PROXY_PORT=0
+Environment=CODELAB_BRIDGE_DIR=%h/.local/share/codelab-web
+ExecStart=/usr/bin/python3 deploy/web-bridge.py host ${CODELAB_BRIDGE_DIR} ${CODELAB_WEB_PORT} ${CODELAB_PROXY_PORT}
+UMask=0077
+NoNewPrivileges=yes
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

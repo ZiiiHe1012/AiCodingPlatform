@@ -6,7 +6,10 @@ import re
 import secrets
 import socket
 import subprocess
+import sys
+import tempfile
 import time
+from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
 from http.client import HTTPConnection
 from http.cookies import SimpleCookie
@@ -177,6 +180,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--expected-e1002', nargs=2, type=float, default=(50.0, 25.0), metavar=('D1', 'D2'),
                         help='E1002 baseline scores measured on the same release before containerization')
+    parser.add_argument('--bridge', action='store_true', help='Exercise the isolated rootless network path')
     args = parser.parse_args()
     # Never use a configured classroom, credentials or data volume.
     with socket.socket() as sock:
@@ -184,20 +188,35 @@ def main():
         port = sock.getsockname()[1]
     env = dict(os.environ, COMPOSE_PROJECT_NAME='codelabtest' + secrets.token_hex(8),
                CODELAB_WEB_ENV=str(ROOT / 'deploy/codelab.env'), CODELAB_WEB_PORT=str(port))
+    env.pop('CODELAB_BRIDGE_DIR', None)
+    env.pop('CODELAB_PROXY_PORT', None)
+
     def deploy(*args, passwords=None):
         subprocess.run([str(ROOT / 'deploy/web.sh'), *args], cwd=ROOT, env=env,
                        check=True, input=passwords, text=True)
     admin, teacher_pwd = secrets.token_urlsafe(28), secrets.token_urlsafe(28)
-    try:
-        deploy('init', '-T', passwords=f'{admin}\n{admin}\n{teacher_pwd}\n{teacher_pwd}\n')
-        deploy('up')
-        state = prepare(port, bootstrap(port, admin, teacher_pwd))
-        deploy('up', '--force-recreate')
-        verify(port, bootstrap(port, admin, teacher_pwd), state, args.expected_e1002)
-        deploy('exec', '-T', 'web', 'python', '-m', 'flask', '--app', 'app', 'backup')
-    finally:
-        # Only the randomly named throw-away project above is removed.
-        deploy('down', '--volumes')
+    with ExitStack() as stack:
+        if args.bridge:
+            links = stack.enter_context(tempfile.TemporaryDirectory(prefix='web-test-'))
+            env['CODELAB_BRIDGE_DIR'] = links
+            server = stack.enter_context(subprocess.Popen(
+                [sys.executable, 'deploy/web-bridge.py', 'host', links, str(port), '0'], cwd=ROOT))
+            stack.callback(server.terminate)
+            for _ in range(100):
+                check(server.poll() is None, 'loopback relay failed')
+                if (Path(links) / 'proxy').is_dir():
+                    break
+                time.sleep(0.05)
+        try:
+            deploy('init', '-T', passwords=f'{admin}\n{admin}\n{teacher_pwd}\n{teacher_pwd}\n')
+            deploy('up')
+            state = prepare(port, bootstrap(port, admin, teacher_pwd))
+            deploy('up', '--force-recreate')
+            verify(port, bootstrap(port, admin, teacher_pwd), state, args.expected_e1002)
+            deploy('exec', '-T', 'web', 'python', '-m', 'flask', '--app', 'app', 'backup')
+        finally:
+            # Only the randomly named throw-away project above is removed.
+            deploy('down', '--volumes')
 
 
 if __name__ == '__main__':

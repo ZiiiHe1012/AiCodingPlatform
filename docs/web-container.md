@@ -4,7 +4,7 @@
 
 ## 1. 安装与构建
 
-按[原部署说明](installation.md)准备专用普通账号、Caddy 和支持 cgroup v2 的 rootless Docker，安装 Buildx 和 Compose 插件。以下命令均以该账号在 **Linux 主机项目根目录**执行。验证环境使用 Docker 29.10.1 和 Compose 5.8.1。需要 Compose 支持原样读取环境文件、BuildKit 支持符号形式的 COPY 权限、rootless Docker 支持共享宿主机网络。脚本检查实际网络命名空间，不能共享时会中止启动。
+按[原部署说明](installation.md)准备专用普通账号、Caddy 和支持 cgroup v2 的 rootless Docker，安装 Buildx 和 Compose 插件。以下命令均以该账号在 **Linux 主机项目根目录**执行。验证环境使用 Docker 29.10.1 和 Compose 5.8.1。需要 Compose 支持原样读取环境文件、BuildKit 支持符号形式的 COPY 权限。脚本默认检查实际网络命名空间，不能共享时按 1.1 节启用本机转发。已在 Docker 29.1.3 rootless 和 Compose 2.40.3 上验证这一配置。
 
 ```sh
 export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
@@ -22,6 +22,44 @@ python3 test/container_web.py
 - 在宿主机设置 `CODELAB_WEB_ENV` 为受保护的配置文件绝对路径。每行一个原始 `KEY=VALUE`，不加引号、export 或行尾注释。核对旧配置中的镜像、AI 服务、额度、代理、邀请策略、线程数和并行任务数。数据库内的模型设置仍优先。样例配置默认暂停模型调用。
 - `CODELAB_WEB_PORT`、`CODELAB_WEB_IMAGE`、`COMPOSE_PROJECT_NAME` 是宿主机上的部署参数，默认分别为 4173、`codelab-web:local`、`codelab`。为每次发布使用独立镜像标签，后续操作保留相同环境变量。
 
+## 1.1 宿主机和容器的回环地址互不连通时
+
+部分 rootless Docker 的 host 网络仍在独立命名空间内。此时使用项目的转发配置，保留现有 HTTPS 反代、Waitress 和专用模型代理的回环地址。两条连接都使用私有 Unix 套接字，容器没有发布任何公网端口。容器以用户 10001 运行，附加组 0 对应宿主机的普通服务账号组。每个项目必须有独立私有目录，不能让两个实例同时使用同一目录。宿主机需要 Python 3.10 或更新版本。
+
+先构建镜像并执行隔离测试。测试自行创建专用的临时目录和随机回环端口，代理端口为 0，另行验证实际模型代理。若主机对 Docker 隔离了 /tmp，先指定服务账号和 Docker 都能访问的私有临时目录。
+
+```sh
+mkdir -p -m 700 "$HOME/.cache/codelab-web-test"
+TMPDIR="$HOME/.cache/codelab-web-test" python3 test/container_web.py --bridge
+```
+
+以下示例假设代码在 `/opt/codelab`。在宿主机保留这些变量以便后续管理。复制用户服务模板并按实际路径和端口编辑，确保模板中的 WorkingDirectory 和三个环境变量匹配。使用模型专用代理时，将 CODELAB_PROXY_PORT 设为原先 CODELAB_OPENAI_PROXY 的本机端口号，例如 7890，凭据仍只保存在 Web 的受保护配置内。未使用时设为 0。
+
+```sh
+umask 077
+export CODELAB_BRIDGE_DIR="$HOME/.local/share/codelab-web"
+export CODELAB_WEB_PORT=4173 CODELAB_PROXY_PORT=0
+mkdir -p "$CODELAB_BRIDGE_DIR/web" "$CODELAB_BRIDGE_DIR/proxy"
+chmod 700 "$CODELAB_BRIDGE_DIR"
+chmod 2770 "$CODELAB_BRIDGE_DIR/web"
+chmod 2750 "$CODELAB_BRIDGE_DIR/proxy"
+mkdir -p "$HOME/.config/systemd/user"
+cp -n deploy/codelab-web-bridge.service "$HOME/.config/systemd/user/"
+# 此处核对并按实际需要修改副本，暂时不要启动转发
+systemctl --user daemon-reload
+```
+
+设置 CODELAB_BRIDGE_DIR 后，管理脚本自动叠加 `deploy/web-bridge.yaml`。容器内的健康检查只覆盖本机 Web 进程。新装时先完成初始化，已有数据时按第 3 节停写、备份、导入。容器启动后，先在容器内核对数据、登录页、静态资源和健康接口。**确认允许恢复流量、旧进程已停止且端口可用后**，才能启动宿主转发。启用用户服务和 linger 确保重启恢复。
+
+```sh
+deploy/web.sh exec -T web python deploy/web-check.py health
+systemctl --user enable --now codelab-web-bridge.service
+systemctl --user is-active codelab-web-bridge.service
+curl -fsS http://127.0.0.1:4173/api/v1/health
+```
+
+核验公网和模型代理连通性。回退前先执行 `systemctl --user disable --now codelab-web-bridge.service` 释放端口，再按第 4 节处理数据和服务。日常维护如需暂时停止流量，可单独停转发。此时容器内的考试计时和队列仍在工作。
+
 ## 2. 全新安装
 
 已有数据直接进入第 3 节。全新安装先准备未占用的配置文件，交互式设置两个内置账号的不同密码。不要将口令、密钥或数据库提交到代码仓库。
@@ -34,6 +72,7 @@ test -e "$CODELAB_WEB_ENV" || cp deploy/codelab.env "$CODELAB_WEB_ENV"
 deploy/web.sh init
 deploy/web.sh up
 deploy/web.sh ps
+# 使用转发时，先按 1.1 节启动转发服务
 curl -fsS http://127.0.0.1:4173/api/v1/health
 ```
 
@@ -60,6 +99,7 @@ tar -C /var/lib/codelab -cf "$archive" data backups
 deploy/web.sh import < "$archive"
 deploy/web.sh up
 deploy/web.sh ps
+# 使用转发时，先在容器内核对业务数据，再按 1.1 节恢复流量
 curl -fsS http://127.0.0.1:4173/api/v1/health
 ```
 
@@ -67,9 +107,13 @@ curl -fsS http://127.0.0.1:4173/api/v1/health
 
 ## 4. 检查与回退
 
+迁移完成后，空闲检查、用户管理、备份和统计都应针对容器的活动卷操作。原宿主机数据库只用于留档和受控回退。
+
 ```sh
 deploy/web.sh logs --tail=80
 deploy/web.sh exec -T web python -m flask --app app backup
+deploy/web.sh exec -T web python - /var/lib/codelab/data/codelab.sqlite3 < deploy/check-idle.py
+# 只在含 API 用量统计命令的版本执行下一行
 deploy/web.sh exec -T web python -m flask --app app api-usage --days 7
 ```
 
