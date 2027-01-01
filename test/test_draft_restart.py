@@ -1,3 +1,4 @@
+import json
 from unittest.mock import patch
 
 from backend.core import db
@@ -28,8 +29,15 @@ class DraftRestartTests(ApiTestCase):
             usage = self.request(student, "GET", "/ai/usage?scope=practice-" + pid)
             self.request(student, "POST", path + "/restart", data=args)
             self.assertEqual(self.request(student, "GET", "/ai/usage?scope=practice-" + pid), usage)
-            self.request(student, "POST", "/ai/messages", data={**ask, "message": "fresh turn"})
+            reply = self.request(student, "POST", "/ai/messages", data={**ask, "message": "fresh turn"})
             self.assertNotIn("previous answer", chat.call_args.args[0][1]["content"])
+        job = self.request(student, "GET", "/jobs/" + reply["job_id"])
+        snapshots = [json.loads(e["detail"]) for e in job["events"] if e["event"] == "AI 累计用量"]
+        self.assertEqual(snapshots, [{
+            "scope": "practice-E1002", "problem_id": pid, "state": "done", "thread": 2,
+            "strength": "high", "problem_requests": 2, "problem_tokens": 100,
+            "scope_requests": 2, "scope_tokens": 100,
+        }])
         self.request(student, "POST", path + "/restart", data=args, status=409)
         current = self.request(student, "GET", path)
         self.assertEqual((current["files"], current["activeFile"]), (project["files"], project["entryFile"]))

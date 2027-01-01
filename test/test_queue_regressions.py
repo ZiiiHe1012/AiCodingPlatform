@@ -22,6 +22,30 @@ class QueueRegressionTests(ApiTestCase):
             usage = self.request(owner, "GET", "/ai/usage?scope=practice-E1002")
             self.assertEqual((usage["reserved_requests"], usage["reserved_tokens"]), (0, 0))
 
+    def test_takeover_keeps_one_request_but_releases_expired_tokens(self):
+        owner, user = self.student("quota_takeover")
+        with self.app.app_context():
+            conn = db()
+            jid = evaluation._create("ai", user, None, "E1002", {})
+            conn.commit()
+            _, token = evaluation._claim(jid)
+            conn.executemany("""INSERT INTO evaluation_model_steps
+                (job_id,step,user_id,scope,fingerprint,token,reserved,actual)
+                VALUES(?,?,?,'practice-E1002','test',?,?,?)""",
+                [(jid, 0, user, token, 0, 12), (jid, 1, user, token, 80, None)])
+            conn.commit()
+
+            def reserved():
+                usage = self.request(owner, "GET", "/ai/usage?scope=practice-E1002")
+                return usage["reserved_requests"], usage["reserved_tokens"]
+
+            self.assertEqual(reserved(), (1, 80))
+            conn.execute("UPDATE evaluation_jobs SET lease=0 WHERE id=?", (jid,))
+            conn.commit()
+            self.assertEqual(reserved(), (1, 0))
+            evaluation._claim(jid)
+            self.assertEqual(reserved(), (1, 0))
+
     def test_interactive_work_gets_a_turn_without_starving_grades(self):
         _, user = self.student("queue_fairness")
         with self.app.app_context():

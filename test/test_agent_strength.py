@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
@@ -73,3 +74,18 @@ class AgentStrengthTests(ApiTestCase):
                 self.assertEqual(result["result"]["changes"], {path: updated} if allowed else {})
                 self.assertEqual(result["result"]["text"], replies[-1][0]["text"])
                 self.assertEqual(self.request(student, "GET", draft_path), draft)
+
+        # Each successful job used two model steps, including rejected tool calls.
+        pending = self.request(student, "POST", "/ai/messages", status=202, data={
+            "async": True, "problem_version_id": "E1002", "files": draft["files"],
+            "active_file": path, "message": "请再解释一下。",
+        })
+        url = "/jobs/" + pending["id"]
+        for _ in range(2):
+            self.request(student, "POST", url + "/cancel", data={})
+        events = self.request(student, "GET", url)["events"]
+        snapshots = [json.loads(e["detail"]) for e in events if e["event"] == "AI 累计用量"]
+        self.assertEqual(len(snapshots), 1)
+        self.assertEqual(snapshots[0]["state"], "cancelled")
+        self.assertEqual(snapshots[0]["problem_requests"], 8)
+        self.assertEqual(snapshots[0]["problem_tokens"], 56)
