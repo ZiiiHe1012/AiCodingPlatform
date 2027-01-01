@@ -1,4 +1,5 @@
 """Exercise a disposable Compose classroom on the Linux Docker host."""
+import argparse
 import json
 import os
 import re
@@ -119,7 +120,7 @@ def prepare(port, teacher):
             'draft': draft, 'source': source, 'answer': files[source]}
 
 
-def verify(port, teacher, state):
+def verify(port, teacher, state, expected):
     student = Api(port)
     user = student.login(state['name'], state['password'], 'student')
     check(user['id'] == state['uid'], 'student did not persist')
@@ -149,7 +150,7 @@ def verify(port, teacher, state):
         check(time.monotonic() < end, 'background grading timed out')
         time.sleep(0.75)
     scores = {d['id']: d['score'] for d in report['dimensions']}
-    check(report['status'] == 'PENDING_REVIEW' and set(scores) == {'D1', 'D2'} and scores['D1'] > 0,
+    check(report['status'] == 'PENDING_REVIEW' and scores == {'D1': expected[0], 'D2': expected[1]},
           f"objective grading incomplete, state={report['status']}, scores={scores}")
     print('OK background Docker grading, offline review state, objective dimensions', scores, flush=True)
     teacher.call('POST', base + '/adjustments', {
@@ -173,6 +174,10 @@ def verify(port, teacher, state):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--expected-e1002', nargs=2, type=float, default=(50.0, 25.0), metavar=('D1', 'D2'),
+                        help='E1002 baseline scores measured on the same release before containerization')
+    args = parser.parse_args()
     # Never use a configured classroom, credentials or data volume.
     with socket.socket() as sock:
         sock.bind((HOST, 0))
@@ -188,7 +193,7 @@ def main():
         deploy('up')
         state = prepare(port, bootstrap(port, admin, teacher_pwd))
         deploy('up', '--force-recreate')
-        verify(port, bootstrap(port, admin, teacher_pwd), state)
+        verify(port, bootstrap(port, admin, teacher_pwd), state, args.expected_e1002)
         deploy('exec', '-T', 'web', 'python', '-m', 'flask', '--app', 'app', 'backup')
     finally:
         # Only the randomly named throw-away project above is removed.
