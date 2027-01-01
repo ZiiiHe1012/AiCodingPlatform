@@ -11,6 +11,65 @@ class QueueRegressionTests(ApiTestCase):
         super().setUp()
         self.admin = self.login_builtin("builtin-admin")
 
+    def test_idle_worker_and_usage_do_not_request_a_write_lock(self):
+        owner, user = self.student("idle_queue")
+        with self.app.app_context():
+            db().execute("""INSERT INTO evaluation_model_steps(job_id,step,user_id,scope,fingerprint,token,reserved)
+                VALUES('expired',1,?,'practice-E1002','test','old',80)""", (user,))
+            db().commit()
+            db().execute("PRAGMA query_only=ON")
+            self.assertFalse(evaluation.work_once())
+            usage = self.request(owner, "GET", "/ai/usage?scope=practice-E1002")
+            self.assertEqual((usage["reserved_requests"], usage["reserved_tokens"]), (0, 0))
+
+    def test_takeover_keeps_one_request_but_releases_expired_tokens(self):
+        owner, user = self.student("quota_takeover")
+        with self.app.app_context():
+            conn = db()
+            jid = evaluation._create("ai", user, None, "E1002", {})
+            conn.commit()
+            _, token = evaluation._claim(jid)
+            conn.executemany("""INSERT INTO evaluation_model_steps
+                (job_id,step,user_id,scope,fingerprint,token,reserved,actual)
+                VALUES(?,?,?,'practice-E1002','test',?,?,?)""",
+                [(jid, 0, user, token, 0, 12), (jid, 1, user, token, 80, None)])
+            conn.commit()
+
+            def reserved():
+                usage = self.request(owner, "GET", "/ai/usage?scope=practice-E1002")
+                return usage["reserved_requests"], usage["reserved_tokens"]
+
+            self.assertEqual(reserved(), (1, 80))
+            conn.execute("UPDATE evaluation_jobs SET lease=0 WHERE id=?", (jid,))
+            conn.commit()
+            self.assertEqual(reserved(), (1, 0))
+            evaluation._claim(jid)
+            self.assertEqual(reserved(), (1, 0))
+
+    def test_interactive_work_gets_a_turn_without_starving_grades(self):
+        _, user = self.student("queue_fairness")
+        with self.app.app_context():
+            for kind in ["grade"] * 6 + ["full_check", "ai"] * 4:
+                evaluation._create(kind, user, None, "E1015", {})
+            db().execute("UPDATE evaluation_jobs SET created='2000' WHERE kind='grade'")
+            db().commit()
+            first = [evaluation._claim(None)[0]["kind"] for _ in range(4)]
+            self.assertNotEqual(first[0], "grade")
+            self.assertIn("grade", first)
+
+    def test_old_jobs_are_claimed_but_compact_retries_stay_on_new_workers(self):
+        student, user = self.student("upgrade_jobs")
+        result = self.request(student, "POST", "/submissions", status=202, headers={"Idempotency-Key": "upgrade"},
+                              data={"problem_version_id": "E1001", "files": {"attempt.py": "pass"}})
+        with self.app.app_context():
+            conn = db()
+            legacy = evaluation._create("grade", user, None, "E1001", {})
+            conn.execute("UPDATE evaluation_jobs SET state='grade_v2_queued',created='2000' WHERE id=?", (legacy,))
+            conn.execute("UPDATE evaluation_jobs SET state='grade_v2_queued' WHERE submission_id=?", (result["id"],))
+            conn.commit()
+            self.assertEqual(evaluation._claim(None)[0]["id"], legacy)
+            self.assertEqual(evaluation._claim(None)[0]["state"], evaluation.GRADE_QUEUED)
+
     def configure(self, limit):
         self.request(self.admin, "PUT", "/settings/ai", data={
             "url": "https://model.invalid/chat", "name": "test-model", "daily_call_limit": limit,

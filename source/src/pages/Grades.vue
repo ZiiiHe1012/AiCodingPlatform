@@ -161,7 +161,7 @@ async function publish() {
       : share ? "成绩和已填写的参考题解将同时对本场考生开放。" : "本次仅公布成绩，之后仍可开放参考题解。";
     await ElMessageBox.confirm(message, current.published ? "开放参考题解" : "确认发布成绩");
     busy.value = true;
-    const updated = await request<Exam>("POST", "/exams/" + encodeURIComponent(current.id) + "/grades/publish", { showSolutions: share });
+    const updated = await request<Exam>("POST", "/exams/" + encodeURIComponent(current.id) + "/grades/publish?view=summary", { showSolutions: share });
     Object.assign(current, updated);
     await refresh();
     ElMessage.success(share ? "参考题解已开放" : "成绩已发布");

@@ -23,6 +23,13 @@ class UpstreamExams(ApiTestCase):
         self.assertEqual(receipt["version"], 1)
         self.assertNotIn("files", receipt)
         self.assertEqual(self.request(student, "GET", path)["files"], p["files"] | changes)
+        slim = self.request(student, "GET", path + "?view=changes")
+        self.assertEqual((slim["files"], slim["baseVersion"]), (changes, p["version"]))
+        data = {**draft, "problem_version_id": "E1036", "explanation": "\n".join(
+            "## " + label + "\n已经逐一核对文件修改和回归测试的结果" for label in curriculum.EVIDENCE_FIELDS)}
+        result = self.request(student, "POST", "/submissions", data=data, status=202,
+                              headers={"Idempotency-Key": "partial"})
+        self.assertEqual(result["files"], p["files"] | changes)
         self.request(student, "PUT", path, data={**draft, "files": {}, "version": 1})
         self.assertEqual(self.request(student, "GET", path)["files"], p["files"])
         restored = self.request(student, "POST", path + "/restore", data={"version": 1, "expected_version": 2})

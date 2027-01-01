@@ -4,12 +4,8 @@ import { request, type api } from "./api";
 import type { state } from "../store";
 import type { AssessmentReport } from "./contracts";
 
-import type { Draft, ExamUsage, ProjectFiles } from "../types";
+import type { Draft, ExamUsage, ProjectFiles, Submission } from "../types";
 
-export interface WorkspaceInfo {
-  runner_status: "on_demand" | "closed" | "ready" | "unavailable" | "preparing"; runner_note: string;
-  id: string; problem_id: string; version: number; preview_available: boolean; stack: string; model: string;
-}
 interface BrowserTask {
   files: ProjectFiles; runtime: "python" | "node"; command: string; allow_online: boolean;
 }
@@ -34,7 +30,6 @@ interface PlatformClient {
     items: { id: string; title: string; answered: boolean; missing: string[] }[];
     versions: Record<string, number>;
   }>;
-  workspace(scope:string, pid:string): Promise<WorkspaceInfo>;
   versions(key:string): Promise<{version:number; updatedAt:string}[]>;
   restoreDraft(key:string, version:number, expected:number): Promise<Draft>;
   restartDraft(key:string, problemVersion:string, versions:Record<string, number>, wholeExam:boolean):
@@ -46,6 +41,9 @@ interface PlatformClient {
   cancelJob(id:string): Promise<unknown>;
   usage(scope:string): Promise<ExamUsage>;
   readonly live: boolean;
+  renewSession(): Promise<void>;
+  moreHistory(): Promise<void>;
+  submissionSummary(id: string): Promise<Submission>;
   report(id: string): Promise<AssessmentReport>;
   route(to: RouteLocationNormalized, local: Profile | null): Promise<Profile | null>;
   logout(): Promise<void>;

@@ -109,9 +109,9 @@ async function refresh() {
       const graded = await platform.report(item.id);
       if (selected.value?.id !== item.id) return;
       latestReport.value = graded;
-      if (!item.files || graded.status !== item.status || graded.grade_version !== item.version ||
+      if (graded.status !== item.status || graded.grade_version !== item.version ||
           (graded.score !== null) !== Boolean(item.scores)) {
-        Object.assign(item, await api.submission(item.id));
+        Object.assign(item, await platform.submissionSummary(item.id));
       }
     } else {
       Object.assign(item, await api.submission(item.id));
@@ -122,6 +122,26 @@ async function refresh() {
   } finally {
     loading.delete(item.id);
   }
+}
+async function download() {
+  const item = selected.value;
+  if (!item) return;
+  try {
+    const snapshot = item.files ? item : await api.submission(item.id);
+    downloadProject(item.id, snapshot.files, snapshot.explanation, snapshot.aiHistory);
+  } catch (error) {
+    ElMessage.error((error as Error).message);
+  }
+}
+let paging = false;
+async function loadMore() {
+  if (paging || !platform?.live) return;
+  const list = historyList.value;
+  if (list?.clientHeight && list.scrollTop + list.clientHeight < list.scrollHeight - 150) return;
+  paging = true;
+  try { await platform.moreHistory(); }
+  catch (error) { ElMessage.error((error as Error).message); }
+  finally { paging = false; }
 }
 async function review() {
   if (!reason.value.trim())
@@ -189,9 +209,9 @@ onBeforeUnmount(() => {
     <aside v-if="history.length" class="panel report-history">
       <div class="panel-heading">
         <h2>提交记录</h2>
-        <span class="count-badge">{{ history.length }}</span>
+        <span class="count-badge">{{ state.historyTotal ?? history.length }}</span>
       </div>
-      <div ref="historyList" class="history-list">
+      <div ref="historyList" class="history-list" @scroll="loadMore">
         <button
           v-for="s in history"
           :aria-current="s.id === selected?.id ? 'page' : undefined"
@@ -209,7 +229,7 @@ onBeforeUnmount(() => {
           >
         </button>
       </div>
-      <el-select class="history-picker" aria-label="切换提交记录" placeholder="选择提交记录"
+      <el-select @popup-scroll="loadMore" class="history-picker" aria-label="切换提交记录" placeholder="选择提交记录"
         :model-value="selected?.id" @change="router.push('/reports/' + $event)">
         <el-option v-for="s in history" :key="s.id" :value="s.id"
           :label="submissionTime(s) + ' · ' + submissionTitle(s)" />
@@ -408,16 +428,7 @@ onBeforeUnmount(() => {
             </p>
           </div>
           <div class="button-row">
-            <el-button
-              @click="
-                downloadProject(
-                  selected!.id,
-                  selected!.files,
-                  selected!.explanation,
-                  selected!.aiHistory,
-                )
-              "
-              ><Icon name="download" :size="15" />项目快照</el-button
+            <el-button @click="download"><Icon name="download" :size="15" />项目快照</el-button
             ><el-button
               v-if="selected.userId === userId()"
               :disabled="!!selected.review || reviewExpired"

@@ -3,11 +3,40 @@ from io import StringIO
 from unittest.mock import patch
 
 from backend import assessments, grading
-from backend.core import db
+from backend.core import db, digest, obj
 from test.support import ApiTestCase
 
 
 class ResultTests(ApiTestCase):
+
+    def test_compact_submissions_keep_the_original_and_restore_deletions(self):
+        client, _ = self.student("snapshot_reader")
+        problem = self.request(client, "GET", "/problems/E1002")
+        project = {**problem["files"], "new.py": "answer"}
+        del project[next(iter(problem["files"]))]
+        for key in ("one", "two"):
+            result = self.request(client, "POST", "/submissions", status=202,
+                                  headers={"Idempotency-Key": key, "Prefer": "return=minimal"},
+                                  data={"problem_version_id": "E1002", "files": project, "codeSha256": "ignored"})
+            self.assertNotIn("files", result)
+        path = "/submissions/" + result["id"]
+        self.assertEqual(self.request(client, "GET", path + "?view=summary"), result)
+        data = self.request(client, "GET", path)
+        self.assertEqual(data["files"], project)
+        self.assertEqual(data["problemSnapshot"]["files"], problem["files"])
+        self.assertEqual(data["provenance"]["code_sha256"], digest(obj(project)))
+        with self.app.app_context():
+            self.assertEqual(db().execute("SELECT count(*) FROM submission_templates").fetchone()[0], 1)
+            legacy = {"files": project, "problemSnapshot": problem}
+            self.assertEqual(assessments.unpack(obj(legacy)), legacy)
+        all_rows = self.request(client, "GET", "/submissions?view=summary")
+        for page in (1, 2, 3):
+            self.assertEqual(self.request(client, "GET", f"/submissions?view=summary&page_size=1&page={page}"),
+                             {"total": 2, "items": all_rows[page-1:page]})
+        overview = self.request(client, "GET", "/submissions?view=activity")
+        self.assertEqual(overview["recent"], all_rows[:1])
+        self.assertEqual(len(overview["practice"]), 2)
+        self.assertIsNone(overview["best"])
 
     def test_explanation_citations_require_exact_lines_and_nonempty_reasons(self):
         sources = {"D6": {None: {7: "运行两组边界测试"}}}
@@ -44,6 +73,17 @@ class ResultTests(ApiTestCase):
         self.assertEqual(row[4:], [""] * 7)
         self.assertEqual(len(row), len(header))
 
+    def test_grade_pages_preserve_the_whole_roster_and_order(self):
+        self.open_paper()
+        with self.app.app_context():
+            db().execute("INSERT INTO participants VALUES(?, 'builtin-teacher')", (self.path.split("/")[-1],))
+            db().commit()
+        path = self.path + "/grades"
+        all_rows = self.request(self.teacher, "GET", path)["items"]
+        pages = [self.request(self.teacher, "GET", f"{path}?page_size=1&page={i}") for i in (1, 2, 3)]
+        self.assertEqual([row["total"] for row in pages], [2, 2, 2])
+        self.assertEqual([p["items"] for p in pages], [all_rows[:1], all_rows[1:], []])
+
     def test_unequal_weights_follow_problem_ids_instead_of_snapshot_order(self):
         self.open_paper()
         lease = self.request(self.reader, "POST", self.path + "/sessions", data={"client_id": "writer"})
@@ -57,6 +97,9 @@ class ResultTests(ApiTestCase):
             db().commit()
         grade, = self.request(self.teacher, "GET", self.path + "/grades")["items"]
         self.assertEqual(grade["score"], 28)
+        self.assertIsNone(self.request(self.reader, "GET", "/submissions?view=activity")["best"])
+        path = "/submissions/" + sheet["submissions"]["E1002"] + "?view=summary"
+        self.assertIsNone(self.request(self.reader, "GET", path)["scores"])
         self.assertEqual(grade["dimensions"], [28] * 6)
 
     def test_freeze_preserves_ties_and_public_view_omits_names(self):

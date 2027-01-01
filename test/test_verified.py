@@ -2,6 +2,8 @@ import json
 import unittest
 from unittest.mock import patch
 
+from flask import Flask
+
 from backend import curriculum, exams, grading
 from backend.sandbox import ServiceFault
 
@@ -36,6 +38,14 @@ class VerifiedGradingTests(unittest.TestCase):
         for name in self.plan["FAIL_TO_PASS"] + self.plan["PASS_TO_PASS"]:
             self.assertNotIn(name, str(rows))
 
+    def test_only_original_timeout_is_retryable(self):
+        with patch.object(grading, "sandbox", return_value={"timed_out": True}):
+            with self.assertRaises(grading.TransientServiceFault):
+                grading.objective_scores({}, self.problem, self.private, lambda: None)
+            with self.assertRaises(ServiceFault) as failure:
+                grading.verified_outcomes({}, self.problem, self.plan, lambda: None)
+            self.assertNotIsInstance(failure.exception, grading.TransientServiceFault)
+
     def test_timeout_or_incomplete_collection_is_not_a_student_failure(self):
         for code, timed_out, statuses in [(124, True, "PPP"), (2, False, "PPP"), (0, False, "PP"),
                                           (0, False, "PMP"), (0, False, "PEP"), (0, False, "PSP")]:
@@ -45,6 +55,20 @@ class VerifiedGradingTests(unittest.TestCase):
             with self.subTest(run=run), patch.object(grading, "sandbox", side_effect=[initial, run]):
                 with self.assertRaises(ServiceFault):
                     grading.objective_scores({}, self.problem, self.private, lambda: None)
+
+    def test_reuse_requires_two_stable_baselines_and_a_matching_image(self):
+        output = {"code": 0, "timed_out": False, "output": json.dumps(
+            {"FAIL_TO_PASS": "FF", "PASS_TO_PASS": "PPP"})}
+        with (Flask(__name__).app_context(), patch.object(grading, "grading_image", return_value="one") as image,
+              patch.object(grading, "sandbox", return_value=output) as run):
+            for i in range(3):
+                grading.objective_scores({"a.py": str(i)}, self.problem, self.private, lambda: None)
+            self.assertEqual([call.args[0]["a.py"] for call in run.call_args_list],
+                             ["original", "0", "original", "1", "2"])
+            image.return_value = "two"
+            grading.objective_scores({}, self.problem, self.private, lambda: None)
+            self.assertEqual(run.call_args_list[-2].args[0], self.problem["files"])
+            self.assertEqual(run.call_args.kwargs["image"], "two")
 
     def test_already_green_repairs_are_regressions_and_skips_never_pass(self):
         before = {"FAIL_TO_PASS": {"fix": "F", "green": "P"}, "PASS_TO_PASS": {"keep": "P", "optional": "S"}}

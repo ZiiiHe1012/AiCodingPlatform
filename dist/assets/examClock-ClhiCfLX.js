@@ -1,0 +1,1 @@
+import{p as r}from"./index-CucO1DJ5.js";function e(t){return r?.serverNow??Date.now()}function n(t,a){return Math.max(0,Math.ceil((Date.parse(t)-a)/1e3))}function f(t){return[Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(a=>String(a).padStart(2,"0")).join(":")}export{e,f,n as s};

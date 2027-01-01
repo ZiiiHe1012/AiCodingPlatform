@@ -15,16 +15,25 @@ import LoadState from "./LoadState.vue";
 const props = defineProps<{ room: ClassRoom; exams: Exam[]; readKey: string }>();
 const route = useRoute(), router = useRouter();
 const path = discussionPath(props.room.id);
-const { data: board, error, load } = useTimedResource<Board>(path);
 const problem = String(route.query.problem || ""), exam = String(route.query.exam || "");
-const ready = computed(() => !!board.value);
+const ready = ref(false);
 const scope = router.resolve(boardLink(props.room.id, problem || undefined, exam || undefined)).fullPath;
 const { view } = useListView("discussions", { category: "全部", search: "", page: 1 }, ready, scope);
 const pageSize = 15;
 const list = ref<HTMLElement>();
 if (problem || exam) view.category = "全部";
+const { data: board, error, load } = useTimedResource<Board>(() => {
+  const params = new URLSearchParams({ page: String(view.page), page_size: String(pageSize) });
+  if (problem) params.set("problem", problem);
+  if (exam) params.set("exam", exam);
+  if (view.category !== "全部") params.set("category", view.category);
+  if (view.search.trim()) params.set("q", view.search.trim());
+  return path + "?" + params;
+});
 async function changePage(page: number) {
+  if (page === view.page) return;
   view.page = page;
+  await load();
   await nextTick();
   list.value?.scrollIntoView({ block: "start" });
   list.value?.querySelector<HTMLElement>(".topic")?.focus({ preventScroll: true });
@@ -36,20 +45,15 @@ const examName = (id: string) => props.exams.find(e => e.id === id)?.title;
 function preview(text: string) {
   return text.split(/^`{3,}|^~{3,}/m, 1)[0].replace(/^[#>]+\s*|\*\*|`/gm, "").trim() || "查看代码片段";
 }
-const filtered = computed(() => {
-  const keyword = view.search.trim().toLowerCase();
-  if (board.value?.restricted) return board.value.items;
-  return (board.value?.items || []).filter(t => {
-    if ((problem && t.problemId !== problem) || (exam && t.examId !== exam)) return false;
-    if (view.category !== "全部" && view.category !== t.category) return false;
-    return !keyword || [t.title, t.preview, t.author, t.problemId, t.examId && examName(t.examId),
-      t.problemId && problemName(t.problemId)].some(text => text?.toLowerCase().includes(keyword));
-  });
+watch(() => [view.category, view.search], ([category, search], [previous], cleanup) => {
+  view.page = 1;
+  const timer = window.setTimeout(load, category === previous && search ? 180 : 0);
+  cleanup(() => clearTimeout(timer));
 });
-watch(() => [view.category, view.search], () => { view.page = 1; });
-watch(filtered, items => { view.page = Math.min(view.page, Math.max(1, Math.ceil(items.length / pageSize))); });
 watch(board, data => {
   if (!data) return;
+  ready.value = true;
+  view.page = data.page;
   if (data.restricted || data.archived) composing.value = false;
   if (!document.hidden && !data.restricted && !problem && !exam) {
     try { localStorage.setItem(props.readKey, data.serverTime); } catch { /* Storage disabled. */ }
@@ -135,7 +139,7 @@ async function publish() {
       </div>
     </template>
 
-    <RouterLink v-for="t in filtered.slice((view.page - 1) * pageSize, view.page * pageSize)" :key="t.id"
+    <RouterLink v-for="t in board.items" :key="t.id"
       class="topic" :class="{ pinned: t.pinned }" :to="{ path: path + '/' + t.id, query: { problem: problem || undefined, exam: exam || undefined } }">
       <ProfileAvatar :name="t.author" :avatar="t.teacher ? 'violet' : 'blue'" :size="40" />
       <div class="topic-body">
@@ -156,13 +160,13 @@ async function publish() {
       <span v-if="t.category !== '考试通知'" class="replies" :aria-label="t.replyCount + '条回复'"><MessageCircle :size="16" />{{ t.replyCount }}<span>条回复</span></span>
       <Icon v-else name="right" :size="16" />
     </RouterLink>
-    <el-empty v-if="!filtered.length" :image-size="128"
+    <el-empty v-if="!board.items.length" :image-size="128"
       :description="board.restricted ? '暂无考试通知' : view.search || view.category !== '全部' ? '没有匹配的讨论' :
         board.archived ? '暂无讨论' : '还没有讨论，分享你的第一个问题吧'">
       <button v-if="!board.restricted && (view.search || view.category !== '全部')" class="text-link"
         @click="view.search = ''; view.category = '全部'">清除筛选</button>
     </el-empty>
-    <el-pagination v-if="filtered.length > pageSize" :current-page="view.page" :total="filtered.length"
+    <el-pagination v-if="board.total > pageSize" :current-page="view.page" :total="board.total"
       :page-size="pageSize" :pager-count="5" layout="prev, pager, next" @update:current-page="changePage" />
 
     <el-dialog v-model="composing" title="发布讨论" width="min(660px, 94vw)" align-center :close-on-click-modal="false">

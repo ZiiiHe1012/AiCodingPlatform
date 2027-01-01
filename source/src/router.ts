@@ -154,11 +154,14 @@ function finishNavigation(to: RouteLocationNormalized) {
 }
 router.afterEach(finishNavigation);
 router.onError((_, to) => finishNavigation(to));
-router.beforeEach(async (to) => {
+router.beforeEach((to) => {
   if (to.name === "workspace") void import("./components/CodeEditor.vue").catch(() => {});
   pending = to;
   clearTimeout(loadingTimer);
   loadingTimer = window.setTimeout(() => { loadingPage.value = true; }, 160);
+});
+// Let the outgoing editor finish saving against its own question before replacing the snapshot.
+router.beforeResolve(async (to) => {
   applyAccount(platform ? await platform.route(to, null) : currentProfile());
   if (!state.loggedIn && to.path !== "/login")
     return { path: "/login", query: { redirect: to.fullPath } };

@@ -26,6 +26,11 @@ def db():
     return g.db
 
 
+def reserve_write():
+    if not db().in_transaction:
+        db().execute("BEGIN IMMEDIATE")
+
+
 def now():
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 

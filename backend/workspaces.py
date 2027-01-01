@@ -16,29 +16,29 @@ def workspace(scope, pid, write=False):
     if scope.startswith("practice-") and scope != "practice-" + pid:
         fail(404, "此题不属于当前练习。")
     eid = None if scope == "practice-" + pid else scope
-    if eid and not exams.participant(exams.accessible(eid), uid()):
+    problem, paper = exams.context(pid, eid, write=write)
+    if paper and not paper["participating"]:
         fail(403, "当前账号未参加这场考试。")
-    problem, _ = exams.context(pid, eid, write=write)
-    draft = exams.saved(uid(), scope, pid)
-    return eid, problem, draft
+    draft = exams.saved(uid(), scope, pid, problem=problem)
+    return paper, problem, draft
 
 
 @bp.get("/workspaces/<scope>/<pid>")
 def detail(scope, pid):
-    eid, problem, draft = workspace(scope, pid)
+    paper, problem, draft = workspace(scope, pid)
+    eid = paper["id"] if paper else None
     identity = json.dumps([uid(), scope, pid], separators=(",", ":")).encode()
     if request.args.get("runtime") == "browser":
         status, note = "ready", ""
     else:
         device, note = local_runner.device_state(uid())
         status = "ready" if device else "unavailable"
-    if eid and exams.sheet_data(eid, uid()):
+    if paper and paper["receipt"]:
         status, note = "closed", "已交卷。"
     return ok({"id": "WS-" + hashlib.sha256(identity).hexdigest()[:16], "problem_id": pid,
                "exam_id": eid, "runner_status": status, "runner_note": note, "version": draft["version"] if draft else 0,
                "preview_available": "index.html" in (draft["files"] if draft else problem["files"]),
-               "stack": problem["stack"], "model": (json.loads(exams.exam_row(eid)["config"])["model"]
-               if eid else assistant_model())})
+               "stack": problem["stack"], "model": paper["model"] if paper else assistant_model()})
 
 
 def preview_actions(value):
@@ -58,7 +58,8 @@ def preview_actions(value):
 
 @bp.post("/workspaces/<scope>/<pid>/preview")
 def preview(scope, pid):
-    eid, problem, draft = workspace(scope, pid, write=True)
+    paper, problem, draft = workspace(scope, pid, write=True)
+    eid = paper["id"] if paper else None
     request_data = body()
     version = draft["version"] if draft else 0
     if type(request_data.get("version")) is not int or version != request_data["version"]:
@@ -84,7 +85,7 @@ def preview(scope, pid):
         fail(422, str(exc))
     if eid:
         exams.writer(exams.exam_row(eid))
-    latest = exams.saved(uid(), scope, pid)
+    latest = exams.saved(uid(), scope, pid, problem=problem)
     if (latest["version"] if latest else 0) != version:
         fail(409, "构建期间草稿已更新，请刷新预览。")
     return ok({**result, "version": version})

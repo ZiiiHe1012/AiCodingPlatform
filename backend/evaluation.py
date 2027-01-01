@@ -5,10 +5,10 @@ import hashlib
 import time
 
 import click
-from flask import Blueprint, g, request
+from flask import Blueprint, current_app, g, request
 from . import capacity, harness, local_runner, model_client
-from .ai_settings import AGENT_STRENGTHS, agent_max_steps, agent_strength, assistant_model, public_options
-from .core import audit, body, db, fail, files, ident, now, obj, ok, require, uid
+from .ai_settings import AGENT_STRENGTHS, ASTRA_MODEL, agent_max_steps, agent_strength, assistant_model, astra_enabled, public_options
+from .core import audit, body, db, fail, files, ident, now, obj, ok, require, reserve_write, uid
 from . import grading
 from .curriculum import UPSTREAM_IDS, full_check_command
 from .grading import objective_scores
@@ -17,11 +17,11 @@ from .sandbox import Interrupted, RunnerUnavailable, ServiceFault, TransientServ
 bp = Blueprint("evaluation", __name__)
 STATES = {"queued": "排队中", "running": "运行中", "done": "已完成", "failed": "SYSTEM_FAILED",
           "review": "PENDING_REVIEW", "cancelled": "已中止", "code_error": "运行错误"}
-# Windows releases can run side by side against the same database. Older workers
-# only claim queued/running, so they must never see v2 scoring jobs in those states.
-GRADE_QUEUED = "grade_v2_queued"
-GRADE_RUNNING = "grade_v2_running"
-PUBLIC_STATES = {GRADE_QUEUED: "queued", GRADE_RUNNING: "running", "local_queued": "queued", "local_running": "running"}
+# Workers predating compact submissions must never claim them. Drain older jobs on upgrade.
+GRADE_QUEUED = "grade_v3_queued"
+GRADE_RUNNING = "grade_v3_running"
+PUBLIC_STATES = {GRADE_QUEUED: "queued", GRADE_RUNNING: "running", "grade_v2_queued": "queued",
+                 "grade_v2_running": "running", "local_queued": "queued", "local_running": "running"}
 
 
 def public_job_state(state):
@@ -39,6 +39,7 @@ def init_db(conn):
       CREATE INDEX IF NOT EXISTS evaluation_recent ON evaluation_jobs(user_id,exam_id,problem_id,kind,created);
       CREATE TABLE IF NOT EXISTS evaluation_events(
         id INTEGER PRIMARY KEY, job_id TEXT NOT NULL, at TEXT NOT NULL, event TEXT NOT NULL, detail TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS evaluation_exam ON evaluation_jobs(exam_id,created,id);
       CREATE INDEX IF NOT EXISTS evaluation_trace ON evaluation_events(job_id,id);
       CREATE TABLE IF NOT EXISTS evaluation_usage(
         user_id TEXT NOT NULL, scope TEXT NOT NULL, calls INTEGER NOT NULL, tokens INTEGER NOT NULL,
@@ -47,7 +48,7 @@ def init_db(conn):
         job_id TEXT NOT NULL, step INTEGER NOT NULL, user_id TEXT NOT NULL, scope TEXT NOT NULL,
         fingerprint TEXT NOT NULL, token TEXT NOT NULL, reserved INTEGER NOT NULL,
         answer TEXT, actual INTEGER, test_result TEXT, PRIMARY KEY(job_id,step));
-      CREATE INDEX IF NOT EXISTS model_reservations ON evaluation_model_steps(user_id,scope);
+      CREATE INDEX IF NOT EXISTS pending_reservations ON evaluation_model_steps(user_id,scope) WHERE actual IS NULL;
     """)
     if "test_result" not in {r[1] for r in conn.execute("PRAGMA table_info(evaluation_model_steps)")}:
         conn.execute("ALTER TABLE evaluation_model_steps ADD COLUMN test_result TEXT")
@@ -55,6 +56,11 @@ def init_db(conn):
         WHERE kind='grade' AND state IN ('review','failed') AND EXISTS (
           SELECT 1 FROM submissions s WHERE s.id=evaluation_jobs.submission_id AND s.status='COMPLETED'
           AND s.version>1)""")
+    conn.execute(f"""CREATE TRIGGER IF NOT EXISTS compact_grade_retry
+        AFTER UPDATE OF state ON evaluation_jobs
+        WHEN NEW.kind='grade' AND NEW.state IN ('queued','grade_v2_queued')
+          AND EXISTS(SELECT 1 FROM submissions WHERE id=NEW.submission_id AND json_extract(payload,'$.template') IS NOT NULL)
+        BEGIN UPDATE evaluation_jobs SET state='{GRADE_QUEUED}' WHERE id=NEW.id; END""")
     # A retry issued by a still-open v1 administrator window writes the old
     # spelling directly. Protect the grading job within that same SQLite transaction.
     conn.execute(f"""CREATE TRIGGER IF NOT EXISTS preserve_grade_queue_v3
@@ -121,10 +127,8 @@ def _create(kind, user, exam_id, problem_id, payload, submission_id=None):
     return jid
 
 
-def enqueue(submission_id):
-    row = db().execute("SELECT * FROM submissions WHERE id=?", (submission_id,)).fetchone()
-    return _create("grade", row["user_id"], row["exam_id"], row["problem_id"],
-                   {"rubric_version": grading.RUBRIC_VERSION}, submission_id)
+def enqueue(submission_id, user, exam_id, problem_id):
+    return _create("grade", user, exam_id, problem_id, {"rubric_version": grading.RUBRIC_VERSION}, submission_id)
 
 
 def resolve_manual_grade(submission_id, stamp):
@@ -161,8 +165,7 @@ def _effective_strength(exam):
 
 def _new_interactive(kind, payload, exam, problem):
     conn = db()
-    if not conn.in_transaction:
-        conn.execute("BEGIN IMMEDIATE")
+    reserve_write()
     exam_id = exam["id"] if exam else None
     limit = int(exam.get("publicRunLimit", 100) if exam else 100)
     if kind in ("run", "full_check") and exam:
@@ -286,8 +289,9 @@ def ask():
     return _respond(jid, data.get("async") is True)
 
 
-def _job(jid):
-    row = db().execute("SELECT * FROM evaluation_jobs WHERE id=?", (jid,)).fetchone()
+def _job(jid, *, with_payload=False):
+    fields = "*" if with_payload else "id,kind,state,user_id,exam_id,problem_id,submission_id,created,updated,error,result"
+    row = db().execute(f"SELECT {fields} FROM evaluation_jobs WHERE id=?", (jid,)).fetchone()
     if not row:
         fail(404, "任务不存在。")
     return row
@@ -305,9 +309,12 @@ def _authorize(row, management=False):
     fail(403, "无权查看或处理此任务。")
 
 
-def _events(jid):
-    return [dict(r) for r in db().execute(
-        "SELECT at,event,detail FROM evaluation_events WHERE job_id=? ORDER BY id", (jid,))]
+def _events(ids):
+    events = {jid: [] for jid in ids}
+    for jid, at, event, detail in db().execute("""SELECT job_id,at,event,detail FROM evaluation_events
+            WHERE job_id IN (SELECT value FROM json_each(?)) ORDER BY job_id,id""", (obj(ids),)):
+        events[jid].append({"at": at, "event": event, "detail": detail})
+    return events
 
 
 def _summary(row):
@@ -325,7 +332,7 @@ def job_detail(jid):
     # Older runs may still contain terminal colors in their saved output.
     if row["kind"] == "run" and "message" in result:
         result["message"] = click.unstyle(result["message"])
-    detail = {**_summary(row), "result": result, "events": _events(jid)}
+    detail = {**_summary(row), "result": result, "events": _events([jid])[jid]}
     instruction = local_runner.browser_instruction(row)
     if instruction:
         detail["browser_task"] = instruction
@@ -342,7 +349,7 @@ def cancel(jid):
                  WHERE id=? AND state IN ('queued','running','local_queued','local_running')""", (now(), jid)).rowcount
     if changed:
         if row["kind"] == "ai":
-            _log_ai_usage(row, "cancelled")
+            _log_ai_usage(_job(jid, with_payload=True), "cancelled")
         _log(jid, "中止任务", uid())
     return ok({"id": jid, "status": public_job_state(_job(jid)["state"])})
 
@@ -355,21 +362,30 @@ def process_records(eid):
     rows = db().execute("""SELECT id,kind,state,user_id,exam_id,problem_id,submission_id,created,updated,error
                 FROM evaluation_jobs WHERE exam_id=? AND (? IS NULL OR user_id=?)
                 ORDER BY created DESC,id DESC LIMIT 250""", (eid, student, student)).fetchall()
-    return ok({"items": [{**_summary(row), "events": _events(row["id"])} for row in rows]})
+    events = _events([row["id"] for row in rows])
+    return ok({"items": [{**_summary(row), "events": events[row["id"]]} for row in rows]})
 
 
 def _claim(jid):
     conn = db()
-    conn.execute("BEGIN IMMEDIATE")
-    sql = """SELECT * FROM evaluation_jobs WHERE ((state IN ('queued',?) AND lease<=?) OR (state IN ('running',?) AND lease<?))"""
+    sql = """ FROM evaluation_jobs WHERE ((state IN ('queued','grade_v2_queued',?) AND lease<=?) OR (state IN ('running','grade_v2_running',?) AND lease<?))"""
     params = [GRADE_QUEUED, time.time(), GRADE_RUNNING, time.time()]
     if jid:
         sql += " AND id=?"
         params.append(jid)
-    row = conn.execute(sql + " ORDER BY created,id LIMIT 1", params).fetchone()
+    if not conn.execute("SELECT 1" + sql + " LIMIT 1", params).fetchone():
+        return None
+    # Another worker can win between the idle check and the write lock.
+    conn.execute("BEGIN IMMEDIATE")
+    # Under the claim lock, give grading a turn after two interactive jobs.
+    streak = current_app.extensions.get("interactive_streak", 0)
+    order = "(kind='grade') " + ("DESC" if streak >= 2 else "ASC")
+    row = conn.execute("SELECT *" + sql + f" ORDER BY {order},created,id LIMIT 1", params).fetchone()
     if not row:
         conn.commit()
         return None
+    if not jid:
+        current_app.extensions["interactive_streak"] = 0 if row["kind"] == "grade" else streak + 1
     token = ident("LEASE")
     active_state = GRADE_RUNNING if row["kind"] == "grade" else "running"
     conn.execute("""UPDATE evaluation_jobs SET state=?,token=?,lease=?,attempts=attempts+1,
@@ -431,21 +447,21 @@ class QuotaFault(ServiceFault):
     pass
 
 
-def _prune_reservations():
-    db().execute("""DELETE FROM evaluation_model_steps WHERE actual IS NULL AND NOT EXISTS (
-        SELECT 1 FROM evaluation_jobs j WHERE j.id=evaluation_model_steps.job_id
-        AND j.token=evaluation_model_steps.token AND j.state='running' AND j.lease>?)""", (time.time(),))
+LIVE_RESERVATION = """EXISTS (SELECT 1 FROM evaluation_jobs j WHERE j.id=evaluation_model_steps.job_id
+    AND j.token=evaluation_model_steps.token AND j.state='running' AND j.lease>?)"""
 
 
 def _usage(user_id, scope, limits):
     conn = db()
     counts = conn.execute("SELECT calls,tokens FROM evaluation_usage WHERE user_id=? AND scope=?",
                           (user_id, scope)).fetchone()
-    # Step zero holds one slot until the job ends, including between calls and during takeover.
-    pending = conn.execute("""SELECT count(CASE WHEN s.step=0 THEN 1 END), COALESCE(sum(s.reserved),0)
+    # Confirmed step zero holds one slot across takeover. Pending steps need a live lease.
+    pending = conn.execute("""SELECT count(*) FILTER (WHERE s.step=0), COALESCE(sum(s.reserved),0)
            FROM evaluation_model_steps s JOIN evaluation_jobs j ON j.id=s.job_id
-           WHERE s.user_id=? AND s.scope=? AND j.state='running' AND (s.step=0 OR s.actual IS NULL)""",
-           (user_id, scope)).fetchone()
+           WHERE s.user_id=? AND s.scope=? AND j.state='running'
+             AND ((s.step=0 AND s.actual IS NOT NULL)
+                  OR (s.actual IS NULL AND j.token=s.token AND j.lease>?))""",
+           (user_id, scope, time.time())).fetchone()
     return {"requests": counts["calls"] if counts else 0, "tokens": counts["tokens"] if counts else 0,
             "request_limit": limits[0], "token_limit": limits[1],
             "reserved_requests": pending[0], "reserved_tokens": pending[1]}
@@ -462,8 +478,7 @@ def ai_usage():
         from .exams import accessible
         rules = json.loads(accessible(scope)["config"])
         limits = rules["requests"], rules["tokens"]
-    _prune_reservations()
-    settings = public_options(rules.get("model") or assistant_model())
+    settings = public_options(rules.get("model") or (ASTRA_MODEL if astra_enabled() else None))
     model = rules.get("model", settings["name"])
     return ok({**_usage(uid(), scope, limits), "strength": _effective_strength(rules), "model": model,
                "available": settings["available"] and model == settings["name"]})
@@ -493,7 +508,7 @@ def _quota_call(row, token, step, rules, messages, check):
     prompt_bound = sum(len(m["content"].encode()) + 16 for m in messages) + 16
     fingerprint = hashlib.sha256(obj([frozen, messages]).encode()).hexdigest()
     conn.execute("BEGIN IMMEDIATE")
-    _prune_reservations()
+    conn.execute("DELETE FROM evaluation_model_steps WHERE actual IS NULL AND NOT " + LIVE_RESERVATION, (time.time(),))
     previous = conn.execute("""SELECT * FROM evaluation_model_steps WHERE job_id=? AND step=?""",
                             (row["id"], step)).fetchone()
     if previous and previous["actual"] is not None:
@@ -619,9 +634,10 @@ def _save_grade_stage(row, token, result, label):
 
 def _grade(row, token, check):
     from .catalog import get_private_tests
+    from .assessments import unpack
     conn = db()
     sub = conn.execute("SELECT payload,kind FROM submissions WHERE id=?", (row["submission_id"],)).fetchone()
-    snapshot = json.loads(sub["payload"])
+    snapshot = unpack(sub["payload"])
     problem = snapshot["problemSnapshot"]
     result = json.loads(row["result"] or "{}")
     settings = json.loads(row["payload"])
@@ -856,7 +872,7 @@ def monitoring():
 @bp.post("/admin/tasks/<jid>/retry")
 @bp.post("/admin/tasks/<jid>/manual-review")
 def reset_job(jid):
-    row = _job(jid)
+    row = _job(jid, with_payload=True)
     _authorize(row, management=True)
     data = body()
     reason = data.get("reason")
@@ -865,8 +881,7 @@ def reset_job(jid):
     manual = request.path.endswith("manual-review")
     if row["kind"] != "grade" or row["state"] not in ("failed", "review"):
         fail(409, "仅可处理失败或待复核的正式评测任务。")
-    if not db().in_transaction:
-        db().execute("BEGIN IMMEDIATE")
+    reserve_write()
     sub = db().execute("SELECT status FROM submissions WHERE id=?", (row["submission_id"],)).fetchone()
     if not sub or sub["status"] not in ("PENDING_REVIEW", "SYSTEM_FAILED"):
         fail(409, "成绩已完成或评测状态已变更。")

@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import LoadState from "../components/LoadState.vue";
 import PageHeading from "../components/PageHeading.vue";
-import { ref, computed, onMounted, watch } from "vue";
+import { ref, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { useRouter } from "vue-router";
 import { state } from "../store";
 import { formatTime } from "../domain";
 import { request } from "../services/api";
-import { errorText, allPages, showError } from "../services/management";
+import { errorText, showError } from "../services/management";
 import type { Audit, Role } from "../types";
 import Icon from "../components/Icon.vue";
 type AdminUser = { id:string; username:string; name:string; role:Role; enabled:boolean };
@@ -15,28 +15,46 @@ const loadError = ref("");
 const router = useRouter();
 const tab = ref("用户管理");
 const search = ref("");
-const accounts = ref<AdminUser[]>([]);
+const users = ref<AdminUser[]>([]);
 const audits = ref<Audit[]>([]);
-const users = computed(() => {
-  const q = search.value.trim().toLowerCase();
-  return accounts.value.filter(u => (u.username + " " + u.name + " " + u.id).toLowerCase().includes(q));
-});
 const loading = ref(true);
-async function load() {
-  const current = tab.value;
+const table = ref<HTMLElement>();
+const nextPage = ref(0);
+let revision = 0;
+
+async function load(page = 1) {
+  const current = ++revision;
+  nextPage.value = 0;
   loadError.value = "";
-  loading.value = true;
+  loading.value = page === 1;
+  async function read<T>(path: string, rows: T[]) {
+    const result = await request<{items: T[]; total: number}>(
+      "GET", "/admin/" + path + "page=" + page + "&page_size=50",
+    );
+    if (current !== revision) return;
+    if (page === 1) rows.length = 0;
+    rows.push(...result.items);
+    if (result.items.length && rows.length < result.total) nextPage.value = page + 1;
+  }
   try {
-    if (current === "用户管理") accounts.value = await allPages<AdminUser>("/admin/users");
-    if (current === "操作审计") audits.value = await allPages<Audit>("/admin/audits");
+    if (tab.value === "用户管理") await read("users?search=" + encodeURIComponent(search.value.trim()) + "&", users.value);
+    if (tab.value === "操作审计") await read("audits?", audits.value);
   } catch (e) {
-    if (current === tab.value) loadError.value = errorText(e);
+    if (current === revision) loadError.value = errorText(e);
   } finally {
-    if (current === tab.value) loading.value = false;
+    if (current === revision) loading.value = false;
   }
 }
+watch([table, nextPage], ([body, page], _, cleanup) => {
+  if (!page || !body?.lastElementChild) return;
+  const observer = new IntersectionObserver(([entry]) => {
+    if (entry.isIntersecting && page === nextPage.value) void load(page);
+  }, { rootMargin: "300px" });
+  observer.observe(body.lastElementChild);
+  cleanup(() => observer.disconnect());
+}, { flush: "post" });
 async function change(id: string, mode: "role" | "status") {
-  const u = accounts.value.find(a => a.id === id);
+  const u = users.value.find(a => a.id === id);
   if (!u) return;
   try {
     const { value } = await ElMessageBox.prompt(
@@ -45,13 +63,19 @@ async function change(id: string, mode: "role" | "status") {
       { inputPlaceholder: "填写操作原因", inputValidator: (v) => !!v?.trim() || "必须填写原因" },
     );
     const values = mode === "role" ? {role:u.role === "teacher" ? "student" : "teacher"} : {enabled:!u.enabled};
-    await request("PATCH", "/admin/users/" + encodeURIComponent(id) + "/" + mode, {...values,reason:value.trim()});
-    await load();
+    const updated = await request<Partial<AdminUser>>("PATCH", "/admin/users/" + encodeURIComponent(id) + "/" + mode,
+      {...values, reason:value.trim()});
+    Object.assign(u, updated);
     ElMessage.success("变更已保存");
   } catch (e) { showError(e); }
 }
-onMounted(load);
-watch(tab, load);
+watch([tab, search], ([t], [previous], cleanup) => {
+  if (t !== previous) return void load();
+  revision++;
+  nextPage.value = 0;
+  const timer = setTimeout(load, 180);
+  cleanup(() => clearTimeout(timer));
+}, { immediate: true });
 </script>
 <template>
   <PageHeading scene="shield" compact>
@@ -80,7 +104,7 @@ watch(tab, load);
         clearable
       />
     </div>
-    <LoadState v-if="loading || loadError" :error="loadError" @retry="load" />
+    <LoadState v-if="loading || loadError" :error="loadError" @retry="load()" />
     <template v-else-if="tab === '用户管理'"
       ><div class="table-scroll">
         <table class="stacked-table">
@@ -93,7 +117,7 @@ watch(tab, load);
               <th>操作</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody ref="table">
             <tr v-for="u in users" :key="u.id">
               <td>
                 <span class="person-cell"
@@ -181,7 +205,7 @@ watch(tab, load);
             <th>原因与变更记录</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody ref="table">
           <tr v-for="a in audits" :key="a.id">
             <td data-label="操作时间">{{ formatTime(a.time) }}</td>
             <td data-label="操作人">{{ a.actor }}</td>
@@ -193,7 +217,8 @@ watch(tab, load);
       <el-empty
         v-if="!audits.length"
         description="还没有管理操作，变更后将在这里留下记录"
-    /></template>
+      />
+    </template>
   </section>
 </template>
 

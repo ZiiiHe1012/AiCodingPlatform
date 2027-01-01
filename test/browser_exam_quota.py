@@ -40,9 +40,10 @@ class BrowserExamQuota(BrowserTestCase):
         for i in range(2):
             expect(boxes.nth(i).locator("input")).to_be_checked()
         page.get_by_role("button", name="下一步").click()
-        with page.expect_response(lambda r: r.url.endswith("/publish") and r.request.method == "POST") as result:
+        with page.expect_response(lambda r: r.url.endswith("/publish?view=summary") and r.request.method == "POST") as result:
             page.get_by_role("button", name="确认发布考试").click()
         self.assertTrue(result.value.ok)
+        self.assertNotIn("files", result.value.json()["data"]["snapshots"][0])
         expect(page.get_by_role("row").filter(has_text=self.username)).to_contain_text("未进入")
         expect(page.get_by_role("heading", name="Quota", level=1)).to_be_visible()
         exam, = self.request(self.student_client, "GET", "/exams")

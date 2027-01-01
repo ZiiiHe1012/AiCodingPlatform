@@ -8,6 +8,7 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
   let renew;
   let freshDocument = true;
   let draft = null;
+  let historyPage = 0;
   let serverEpoch = Date.now() - performance.now();
   function syncClock(iso) {
     if (iso) serverEpoch = Date.parse(iso) - performance.now();
@@ -22,6 +23,16 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
       ...(session ? {'X-Exam-Session':session} : {}),
       ...headers,
     });
+  }
+  async function renewSession() {
+    const eid = activeExam;
+    if (!eid) return;
+    const lease = await request('/exams/'+eid+'/sessions','POST',{client_id:clientId, fresh_document:freshDocument});
+    if (activeExam === eid) {
+      freshDocument = false;
+      syncClock(lease.server_time);
+      session = lease.session_id;
+    }
   }
   function endSession() {
     clearInterval(renew);
@@ -48,6 +59,8 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
       }
     }
     Object.assign(state,{problems:[], exams:[], classes:[], submissions:[], banks:[], users:[], keys:[], audits:[], aiUsage:{}});
+    historyPage = 0;
+    state.learning = state.historyTotal = undefined;
     draft = null;
     profile = null;
   }
@@ -71,6 +84,17 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
     else rows.unshift(value);
     return value;
   }
+  const submissionSummary = id => request('/submissions/'+encodeURIComponent(id)+'?view=summary');
+  async function moreHistory() {
+    const rows = state.submissions, page = historyPage + 1;
+    if (page > 1 && rows.length >= state.historyTotal) return;
+    const result = await request('/submissions?view=summary&page='+page);
+    if (rows !== state.submissions || page !== historyPage+1) return;
+    historyPage = page;
+    state.historyTotal = result.total;
+    const seen = new Set(rows.map(row=>row.id));
+    rows.push(...result.items.filter(row=>!seen.has(row.id)));
+  }
   async function route(to) {
     let user;
     try { user = await request('/users/me'); }
@@ -93,11 +117,19 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
     if (home || builder || ['/classes','/banks'].includes(to.path)) {
       tasks.push(request('/classes').then(rows=>state.classes=rows));
     }
-    if (home || reports || ['/exams','/grades','/leaderboard','/classes'].includes(to.path)) {
+    if (home || (reports && !historyPage) || ['/exams','/grades','/leaderboard','/classes'].includes(to.path)) {
       tasks.push(request('/exams').then(rows=>{ state.exams=rows; syncClock(rows[0]?.serverTime); }));
     }
-    if (reports || (home && user.role === 'student')) {
-      tasks.push(request('/submissions?view=summary').then(rows=>state.submissions=rows));
+    if (!reports) historyPage = 0;
+    if (reports && !historyPage) {
+      state.submissions = [];
+      tasks.push(moreHistory());
+    }
+    if (home && user.role === 'student') {
+      tasks.push(request('/submissions?view=activity').then(({recent,...learning})=>{
+        state.learning = learning;
+        state.submissions = recent;
+      }));
     }
     await Promise.all(tasks);
     const workspace = to.path.startsWith('/workspace/');
@@ -105,33 +137,30 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
     const eid = workspace ? to.params.examId || to.query.exam
       : to.path.startsWith('/exams/') && to.name !== 'exam-builder' && to.params.id;
     if (activeExam && (!workspace || activeExam!==eid)) endSession();
+    let exam;
     if (eid) {
-      const paper = await request('/exams/'+encodeURIComponent(eid));
-      syncClock(paper.serverTime);
-      upsert(state.exams,paper);
+      const view = workspace && !overview ? '?problem='+encodeURIComponent(to.params.id) : '?view=summary';
+      exam = await request('/exams/'+encodeURIComponent(eid)+view);
+      syncClock(exam.serverTime);
+      if (!workspace || overview || !exam.participating || !exam.problemIds.includes(to.params.id)) {
+        upsert(state.exams,exam);
+        if (!overview) return user;
+      }
     }
     if (workspace) {
       const pid = to.params.id;
-      const exam = eid && state.exams.find(e=>e.id===eid);
-      if (exam && (!exam.participating || !exam.problemIds.length || (!overview && !exam.problemIds.includes(pid)))) return user;
+      if (exam && (!exam.participating || !exam.problemIds.length)) return user;
       if(exam && !exam.receipt && !session) {
         activeExam = eid;
-        const acquire = async () => {
-          const lease = await request('/exams/'+eid+'/sessions','POST',{client_id:clientId, fresh_document:freshDocument});
-          freshDocument = false;
-          if(activeExam===eid) {
-            syncClock(lease.server_time);
-            session = lease.session_id;
-          }
-        };
-        await acquire();
-        clearInterval(renew); renew=setInterval(()=>acquire().catch(()=>{}),30000);
+        await renewSession();
+        clearInterval(renew);
+        renew=setInterval(()=>renewSession().catch(()=>{}),30000);
       }
       if (overview) return user;
       const scope=eid || 'practice-'+pid;
       const key=profile.id+':'+scope+':'+pid;
       const [saved, usage, project] = await Promise.all([
-        exam?.receipt ? null : request('/drafts/'+encodeURIComponent(key)).catch(error=>{
+        exam ? exam.currentDraft : request('/drafts/'+encodeURIComponent(key)+'?view=changes').catch(error=>{
           if (error.status!==404) throw error;
           return null;
         }),
@@ -139,13 +168,31 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
         exam ? null : request('/problems/'+encodeURIComponent(pid)),
       ]);
       draft = saved;
+      if (saved?.baseVersion) {
+        const template = exam ? exam.snapshots[0] : project;
+        if (template.version !== saved.baseVersion) {
+          if (exam) throw new Error('草稿对应的题目版本已变化');
+          draft = await request('/drafts/'+encodeURIComponent(key));
+        } else {
+          draft = {...saved, files:{...template.files, ...saved.files}};
+          delete draft.baseVersion;
+        }
+      }
+      if (exam) {
+        delete exam.currentDraft;
+        upsert(state.exams, exam);
+      }
       if (project) upsert(state.problems, project);
       state.aiUsage[profile.id+':'+scope]=usage;
     }
     if (reports) {
-      const id = to.params.id || state.submissions.find(row=>row.userId===user.id)?.id;
+      let id = to.params.id;
+      if (!id && to.query.exam) {
+        const rows = await request('/submissions?view=summary&exam='+encodeURIComponent(to.query.exam));
+        id = rows.find(row=>row.kind==='final')?.id;
+      } else if (!id) id = state.submissions[0]?.id;
       if (id) {
-        try { upsert(state.submissions, await request('/submissions/'+encodeURIComponent(id))); }
+        try { upsert(state.submissions, await submissionSummary(id)); }
         catch (error) { if (error.status !== 404 && error.status !== 403) throw error; }
       }
     }
@@ -184,8 +231,19 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
   async function job(path, data, update) {
     const accepted=await request(path,'POST',{...data, browser:!!executeBrowserTask, async:true});
     update?.({id:accepted.id,status:'queued',events:[]});
+    let failures = 0;
     for (;;) {
-      const task=await request('/jobs/'+accepted.id);
+      let task;
+      try {
+        task = await request('/jobs/'+accepted.id);
+        failures = 0;
+      } catch (error) {
+        // The server already accepted the job. Retry only its status request.
+        if (![502,503,504].includes(error.status) || (navigator.onLine && ++failures > 4)) throw error;
+        if (navigator.onLine) await new Promise(resolve=>setTimeout(resolve,1500));
+        else await new Promise(resolve=>window.addEventListener('online',resolve,{once:true}));
+        continue;
+      }
       update?.(task);
       if(task.browser_task) {
         await runInTab(accepted.id,task.browser_task);
@@ -198,30 +256,33 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
       await new Promise(resolve=>setTimeout(resolve,750));
     }
   }
+  function changes(problem, files) {
+    if (!problem.codeLines || !problem.files || !Object.keys(problem.files).every(k=>k in files))
+      return {files};
+    return {baseVersion:problem.version,
+      files:Object.fromEntries(Object.entries(files).filter(([k,v])=>v!==problem.files[k]))};
+  }
   const remote={
     login:(username,password,remember)=>authenticate('login',{username,password,remember}),
     register:(username,password,nickname,remember,code)=>authenticate('register',{username,password,nickname,remember,code}),
     async saveDraft(key,value) {
       const url='/drafts/'+encodeURIComponent(key);
       const problem=workspaceProblem(key.split(':')[2],activeExam);
-      if (!problem.codeLines || !problem.files || !Object.keys(problem.files).every(k=>k in value.files))
-        return request(url,'PUT',value);
-      const files=Object.fromEntries(Object.entries(value.files).filter(([k,v])=>v!==problem.files[k]));
-      const saved=await request(url,'PUT',{...value,baseVersion:problem.version,files});
+      const saved=await request(url,'PUT',{...value,...changes(problem,value.files)});
       return {...value,...saved};
     },
     async submit(pid,files,explanation,idempotencyKey,eid,history=[]) {
       return upsert(state.submissions,await request('/submissions','POST',{problem_version_id:reference(pid,eid),
-        files,explanation,exam_id:eid,ai_history:history},{'Idempotency-Key':idempotencyKey}));
+        ...changes(workspaceProblem(pid,eid),files),explanation,exam_id:eid,ai_history:history},{'Idempotency-Key':idempotencyKey,Prefer:'return=minimal'}));
     },
     submission:id=>request('/submissions/'+id),
-    async review(id,reason) { await request('/submissions/'+id+'/reviews','POST',{reason}); upsert(state.submissions,await remote.submission(id)); },
+    async review(id,reason) { await request('/submissions/'+id+'/reviews','POST',{reason}); upsert(state.submissions,await submissionSummary(id)); },
     async createExam(exam) {
-      const created=await request(exam.personal?'/mock-exams':'/exams','POST',exam);
+      const created=await request((exam.personal?'/mock-exams':'/exams')+'?view=summary','POST',exam);
       exam.id=created.id;
       return upsert(state.exams,created);
     },
-    handIn:(eid, drafts, options={})=>request('/exams/'+eid+'/answer-sheet','POST',options),
+    handIn:(eid, drafts, options={})=>request('/exams/'+eid+'/answer-sheet?view=summary','POST',options),
     run:(pid,files)=>job('/runs',{problem_version_id:reference(pid,activeExam),exam_id:activeExam,files}),
     ai:(message,files,scope,pid,active_file)=>job('/ai/messages',{message,files,scope,active_file,
       problem_version_id:reference(pid,activeExam),exam_id:activeExam}),
@@ -229,12 +290,11 @@ export function connectBackend(api, state, transport, executeBrowserTask) {
   Object.assign(api,remote);
   const sandboxPath=(scope,pid)=>'/workspaces/'+encodeURIComponent(scope)+'/'+encodeURIComponent(pid);
   return {
-    route, get live(){return !!profile;},
+    route, moreHistory, submissionSummary, renewSession, get live(){return !!profile;},
     get serverNow(){return serverEpoch + performance.now();},
     get draft(){return draft;},
     answerSummary:id=>request('/exams/'+encodeURIComponent(id)+'/answer-summary'),
     get examReadOnly(){return !!activeExam && !session;},
-    workspace:(scope,pid)=>request(sandboxPath(scope,pid)+(executeBrowserTask ? '?runtime=browser' : '')),
     pairLocalRunner:()=>request('/local-runner/pair','POST',{}),
     preview:(scope,pid,version,actions)=>request(sandboxPath(scope,pid)+'/preview','POST',{version,actions}),
     versions:key=>request('/drafts/'+encodeURIComponent(key)+'/versions'),
