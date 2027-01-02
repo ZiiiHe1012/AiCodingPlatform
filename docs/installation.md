@@ -1,10 +1,8 @@
 # CodeLab 服务器部署
 
-需要将 Web 主服务和评测环境都放入容器时，请按 [Web 容器部署](web-container.md) 操作。以下保留原有宿主机安装方式，两种方式只能有一个实例处理同一套考试数据。
+只在自己电脑上体验，请看 [本地启动](../README.md#本地启动)。下面以一台全新的 Ubuntu 24.04 服务器为例。已有课堂请先备份，按[迁移说明](web-container.md#3-迁移已有课堂)操作，不要重复初始化。
 
-只在自己电脑上体验，请看 [本地启动](../README.md#本地启动)。下面以一台全新的 Ubuntu 24.04 服务器为例。已有部署请先备份数据库，保留原配置，不要重复初始化。
-
-**开始前**，准备域名或公网 IP，开放 TCP 80 和 443。按官方说明安装 [Docker Engine](https://docs.docker.com/engine/install/ubuntu/)（含 Buildx 和 `docker-ce-rootless-extras`）和 [Caddy](https://caddyserver.com/docs/install)。仓库已包含前端，服务器无需安装 Node.js。
+**开始前**，准备域名或公网 IP，开放 TCP 80 和 443。按官方说明安装 [Docker Engine](https://docs.docker.com/engine/install/ubuntu/)（含 Buildx、Compose 插件和 `docker-ce-rootless-extras`）和 [Caddy](https://caddyserver.com/docs/install)。仓库已包含前端，服务器无需安装 Node.js。
 
 ## 1. 准备账号
 
@@ -20,14 +18,40 @@ sudo loginctl enable-linger codelab
 sudo machinectl shell codelab@
 ```
 
-## 2. 安装应用
+## 2. 准备代码和 Docker
 
-接下来用 `codelab` 执行。若已将源码包放在该账号的家目录，将 `git clone` 那一行换成 `tar -xzf ~/codelab-source.tar.gz -C /opt/codelab`。
+接下来用 `codelab` 获取代码并启用 [rootless Docker](https://docs.docker.com/engine/security/rootless/)。若已将源码包放在该账号的家目录，将 `git clone` 那一行换成 `tar -xzf ~/codelab-source.tar.gz -C /opt/codelab`。
 
 ```sh
 umask 077
 git clone --branch main https://github.com/ZiiiHe1012/AiCodingPlatform.git /opt/codelab
 cd /opt/codelab
+dockerd-rootless-setuptool.sh install
+systemctl --user enable --now docker
+export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
+```
+
+## 3. 启动服务
+
+在同一终端选择一种方式启动 Web 服务。首次构建评测镜像需要下载依赖，建议为 Docker 预留至少 10 GiB 空间。
+
+### Web 容器部署
+
+`init` 仅在首次部署时执行，按提示为 `admin` 和 `teacher` 设置不同的密码。
+
+```sh
+docker build -t codelab-runner:6 backend/runner
+deploy/web.sh build
+deploy/web.sh init
+deploy/web.sh up
+curl -fsS http://127.0.0.1:4173/api/v1/health
+```
+
+看到 `"status":"ok"` 后直接进入[第 4 步](#4-配置-https)。若提示无法共享宿主机网络，按[本机转发配置](web-container.md#11-宿主机和容器的回环地址互不连通时)操作。
+
+### 宿主机部署
+
+```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r deploy/requirements.txt
 install -d -m 0700 ~/.config/systemd/user
@@ -40,14 +64,7 @@ set +a
 
 按提示为管理员 `admin` 和教师 `teacher` 设置不同的密码。[默认配置](../deploy/codelab.env)将数据库和备份保存在 `/var/lib/codelab/`，与代码分开。
 
-## 3. 启动服务
-
-在同一终端启用 [rootless Docker](https://docs.docker.com/engine/security/rootless/)，构建评测镜像并启动平台。首次构建需要下载依赖，建议为 Docker 留出至少 10 GiB 空间。
-
 ```sh
-dockerd-rootless-setuptool.sh install
-systemctl --user enable --now docker
-export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
 docker build -t "$CODELAB_RUNNER_IMAGE" backend/runner
 install -m 0644 deploy/codelab.service ~/.config/systemd/user/codelab.service
 systemctl --user daemon-reload
